@@ -91,9 +91,13 @@ async function open(language: string, replies: Reply[] | ((n: number) => Reply) 
   };
 }
 
-/** Lets the page take `count` more tries (each: the reply, then the 3 s wait). */
+// How long the page waits between tries, read from the page itself (a copy
+// of the number here went stale when the page's changed).
+const RETRY_MS = Number(/var RETRY_MS = (\d+);/.exec(script)![1]);
+
+/** Lets the page take `count` more tries (each: the reply, then the page's wait). */
 async function tries(count: number) {
-  for (let i = 0; i < count; i += 1) await vi.advanceTimersByTimeAsync(3_010);
+  for (let i = 0; i < count; i += 1) await vi.advanceTimersByTimeAsync(RETRY_MS + 10);
 }
 
 /** Names that read the same in every language. */
