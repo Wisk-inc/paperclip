@@ -132,7 +132,7 @@ find_automa_processes() {
     pid="${dir#/proc/}"
     [ "$pid" != "$$" ] || continue
     args=()
-    mapfile -d '' args < "$dir/cmdline" 2>/dev/null || continue
+    { mapfile -d '' args < "$dir/cmdline"; } 2>/dev/null || continue
     line="${args[*]}"
     case "$line" in
       *"$server_dir/node_modules/paperclipai/dist/index.js"*|*"$PREFIX/bin/automa run"*|*"$PREFIX/bin/automa onboard"*) automa_pids+=("$pid") ;;
@@ -140,10 +140,13 @@ find_automa_processes() {
   done
 }
 # Whether process $1 is gone: ended, or ended and only waiting to be collected.
+# (Reading a process's files is wrapped in braces throughout: a process can end
+# between being listed and being read, and the shell's "No such file" for it
+# would otherwise reach the screen before the redirect that silences it.)
 process_gone() {
   kill -0 "$1" 2>/dev/null || return 0
   local stat=""
-  read -r stat < "/proc/$1/stat" 2>/dev/null || return 0
+  { read -r stat < "/proc/$1/stat"; } 2>/dev/null || return 0
   case "${stat##*) }" in Z*) return 0 ;; esac
   return 1
 }
@@ -566,7 +569,7 @@ running_pid() {
   # follows a start) is not Automa, and made every command say "already
   # running" while nothing was.
   args=()
-  mapfile -d '' args < "/proc/\$pid/cmdline" 2>/dev/null || return 1
+  { mapfile -d '' args < "/proc/\$pid/cmdline"; } 2>/dev/null || return 1
   line="\${args[*]}"
   case "\$line" in
     *"/bin/automa run"*|*"/bin/automa onboard"*|*"/paperclipai/dist/index.js"*) ;;
@@ -586,7 +589,7 @@ find_automa_processes() {
     pid="\${dir#/proc/}"
     [ "\$pid" != "\$\$" ] || continue
     args=()
-    mapfile -d '' args < "\$dir/cmdline" 2>/dev/null || continue
+    { mapfile -d '' args < "\$dir/cmdline"; } 2>/dev/null || continue
     line="\${args[*]}"
     case "\$line" in
       *"$server_dir/node_modules/paperclipai/dist/index.js"*|*"$PREFIX/bin/automa run"*|*"$PREFIX/bin/automa onboard"*) automa_pids+=("\$pid") ;;
@@ -597,7 +600,7 @@ find_automa_processes() {
 process_gone() {
   kill -0 "\$1" 2>/dev/null || return 0
   local stat=""
-  read -r stat < "/proc/\$1/stat" 2>/dev/null || return 0
+  { read -r stat < "/proc/\$1/stat"; } 2>/dev/null || return 0
   case "\${stat##*) }" in Z*) return 0 ;; esac
   return 1
 }

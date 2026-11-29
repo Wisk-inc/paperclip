@@ -1342,6 +1342,26 @@ describe("the automa command's backup and restore", () => {
         expect(status.out).toContain("An Automa process has been running for 10 min without answering. automa run stops it and starts Automa again.");
       }, 60_000);
 
+      it("says nothing when a process ends while Automa's processes are being looked through", async () => {
+        await installAutoma();
+        const launcher = await readFile(automa(), "utf8");
+        const installer = await readFile(path.join(MOBILE_TERMUX, "install.sh"), "utf8");
+        // "< file 2>/dev/null" opens the file before the redirect that silences the shell's
+        // complaint, so a process that just ended put "No such file or directory" on the screen.
+        for (const script of [launcher, installer]) expect(script).not.toMatch(/<\s*"[^"\n]*(cmdline|stat)"\s*2>\/dev\/null/);
+        // Looked through for real, with processes coming and going all the while: not a word of it shows.
+        const churn = spawn("bash", ["-c", "while true; do (sleep 0.01 &) ; done"], { stdio: "ignore" });
+        processes.push(churn);
+        try {
+          for (let i = 0; i < 5; i += 1) {
+            const stopped = await runFile(automa(), ["stop"], { env: nothingAnswers });
+            expect(stopped.out).not.toContain("No such file or directory");
+          }
+        } finally {
+          churn.kill("SIGKILL");
+        }
+      }, 60_000);
+
       it("never waits without a limit on the port: every check of it gives up after seconds", async () => {
         await installAutoma();
         const launcher = await readFile(automa(), "utf8");
