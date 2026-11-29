@@ -9,6 +9,26 @@ import { redactSensitiveText } from "../redaction.js";
 
 export const RAILWAY_SSH_SECRET_PATH = "railway.ssh_private_key";
 
+// OpenSSH is started by its full path in a fixed system directory, never looked
+// up on the caller's PATH. Android has no /usr/bin: there Paperclip runs inside
+// Termux (the Automa phone app), which keeps its programs under its own prefix.
+// PREFIX is accepted only when it is exactly such a Termux prefix.
+const TERMUX_PREFIX = /^\/data\/(?:data|user\/\d+)\/com\.termux\/files\/usr$/;
+const TERMUX_DEFAULT_PREFIX = "/data/data/com.termux/files/usr";
+
+export function railwayOpenSshRuntime(
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): { directory: string; path: string; missingHint: string } {
+  const prefix = TERMUX_PREFIX.test(env.PREFIX ?? "") ? env.PREFIX! : platform === "android" ? TERMUX_DEFAULT_PREFIX : null;
+  if (!prefix) return { directory: "/usr/bin", path: "/usr/bin:/bin", missingHint: "" };
+  return {
+    directory: `${prefix}/bin`,
+    path: `${prefix}/bin`,
+    missingHint: " On this phone, run \"pkg install openssh\" in Termux, then try again.",
+  };
+}
+
 export function validateRailwayKnownHosts(value: string): string {
   if (value.length > 8192) throw new RailwayError("railway_ssh_host_key_invalid", "The Railway host key is too long.", 400);
   const lines = value.trim().split(/\r?\n/);
@@ -19,13 +39,14 @@ export function validateRailwayKnownHosts(value: string): string {
 }
 
 export async function generateRailwaySshKey(): Promise<{ publicKey: string; privateKey: string }> {
+  const openSsh = railwayOpenSshRuntime();
   const directory = await mkdtemp(path.join(tmpdir(), "paperclip-railway-key-"));
   try {
     const keyPath = path.join(directory, "identity");
-    await promisify(execFile)("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "paperclip-railway", "-f", keyPath], { timeout: 10_000, env: { PATH: "/usr/bin:/bin" } });
+    await promisify(execFile)(`${openSsh.directory}/ssh-keygen`, ["-q", "-t", "ed25519", "-N", "", "-C", "paperclip-railway", "-f", keyPath], { timeout: 10_000, env: { PATH: openSsh.path } });
     return { publicKey: (await readFile(`${keyPath}.pub`, "utf8")).trim(), privateKey: await readFile(keyPath, "utf8") };
   } catch {
-    throw new RailwayError("railway_ssh_unavailable", "Generating a Railway key requires system OpenSSH (ssh-keygen) on the Paperclip runtime.", 422);
+    throw new RailwayError("railway_ssh_unavailable", `Generating a Railway key requires system OpenSSH (ssh-keygen) on the Paperclip runtime.${openSsh.missingHint}`, 422);
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
@@ -53,7 +74,8 @@ export async function runRailwaySshCommand(input: RailwaySshInput & { privateKey
     input.signal.throwIfAborted();
     return await new Promise<{ exitCode: number | null; stdout: string; stderr: string; truncated: boolean; timedOut: boolean }>((resolve, reject) => {
       // No developer SSH config/agent, CLI login, provider token or ambient env.
-      const child = spawn("/usr/bin/ssh", railwaySshArguments(directory, input.deploymentInstanceId), { env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" }, stdio: ["pipe", "pipe", "pipe"] });
+      const openSsh = railwayOpenSshRuntime();
+      const child = spawn(`${openSsh.directory}/ssh`, railwaySshArguments(directory, input.deploymentInstanceId), { env: { PATH: openSsh.path, LANG: "C.UTF-8" }, stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "", stderr = "", bytes = 0, truncated = false, timedOut = false, deliveryFailed = false;
       const marker = `paperclip_railway_completed_${randomBytes(16).toString("hex")}`;
       const stop = () => { child.kill("SIGKILL"); };
@@ -71,7 +93,7 @@ export async function runRailwaySshCommand(input: RailwaySshInput & { privateKey
       input.signal.addEventListener("abort", abort, { once: true });
       if (input.signal.aborted) abort();
       const cleanup = () => { clearTimeout(timer); input.signal.removeEventListener("abort", abort); };
-      child.once("error", () => { cleanup(); reject(new RailwayError("railway_ssh_unavailable", "System OpenSSH is unavailable on this Paperclip runtime.", 422)); });
+      child.once("error", () => { cleanup(); reject(new RailwayError("railway_ssh_unavailable", `System OpenSSH is unavailable on this Paperclip runtime.${openSsh.missingHint}`, 422)); });
       child.once("close", (exitCode) => {
         cleanup();
         if (input.signal.aborted) { reject(input.signal.reason); return; }

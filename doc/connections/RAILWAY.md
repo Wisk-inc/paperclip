@@ -101,6 +101,14 @@ control socket. Files are removed on success, error, timeout and cancellation.
 The process must confirm remote command completion; SSH exit code zero alone is
 insufficient. Noninteractive commands receive no stdin.
 
+The executable is `/usr/bin/ssh` (and `/usr/bin/ssh-keygen` for the key). Android
+has no `/usr/bin`: on a phone, where Paperclip runs inside Termux, the same two
+programs are started from Termux's own prefix instead
+(`/data/data/com.termux/files/usr/bin`). `PREFIX` is honored only when it is
+exactly a Termux prefix, so the directory still never comes from `PATH` or an
+arbitrary variable. OpenSSH is not part of the phone install; the error names the
+command that adds it (`pkg install openssh`).
+
 SSH connects to a deployed service **container**, not the underlying Railway host.
 The SSH username is a deployment **instance** ID, checked against that deployment.
 Commands can read secrets, change data, and make network calls. They can accomplish
@@ -173,13 +181,17 @@ manifest contains runtime artwork paths; this record retains source provenance.
 - Railway unavailable/rate-limited: wait, inspect status, then retry deliberately.
 - SSH not configured or host-key mismatch: verify enrollment and host identity
   through the provider; update the connection setup. Do not disable host checks.
+- System OpenSSH unavailable (`railway_ssh_unavailable`): install the OpenSSH
+  client on the machine that runs Paperclip. On an Android phone, run
+  `pkg install openssh` in Termux.
 
 ## Verification and release gate
 
 `railway.test.ts` covers fixed API dispatch, bounds, errors, target checks and
 credential redaction, including source-deployment denial with no upstream request.
 `railway-ssh.test.ts` covers isolated SSH state, completion,
-output limits, timeout, cancellation and cleanup. `railway-connection.test.ts`
+output limits, timeout, cancellation and cleanup, and where OpenSSH is started
+from on an Android phone. `railway-connection.test.ts`
 uses observed metadata with synthetic provider responses to exercise the shared
 OAuth/catalog/grant/gateway lifecycle and denies retired source-deployment catalog
 entries before refresh. The fixture explicitly does not claim an
