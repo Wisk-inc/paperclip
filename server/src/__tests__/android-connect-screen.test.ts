@@ -111,9 +111,14 @@ function load(
   };
 }
 
-/** Lets the page take `tries` more tries (each: the reply, then the 3 s wait). */
+// How long the page waits between tries, read from the page itself: a copy
+// of the number here went stale when the page's changed, and seven of these
+// tests then advanced the clock too little and failed.
+const RETRY_MS = Number(/var RETRY_MS = (\d+);/.exec(script)![1]);
+
+/** Lets the page take `tries` more tries (each: the reply, then the page's wait). */
 async function tries(count: number) {
-  for (let i = 0; i < count; i += 1) await vi.advanceTimersByTimeAsync(3_010);
+  for (let i = 0; i < count; i += 1) await vi.advanceTimersByTimeAsync(RETRY_MS + 10);
 }
 
 describe("the connect screen waiting for Automa on this phone", () => {
@@ -211,6 +216,22 @@ describe("the connect screen waiting for Automa on this phone", () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(page.hidden("wait-help")).toBe(false);
     expect(page.text("wait-help")).toContain("Automa has been on this step for 5 min 01 s");
+  });
+
+  it("asks Termux once more when nothing has answered for minutes: a stuck Automa never answers by itself", async () => {
+    const page = load(() => SILENT);
+    await vi.advanceTimersByTimeAsync(20);
+    const asked = page.termuxStarts();
+    // Two minutes in: still waiting, nothing more asked.
+    await tries(36);
+    expect(page.termuxStarts()).toBe(asked);
+    // Past two and a half minutes of silence: once more, and only once.
+    await tries(14);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(page.termuxStarts()).toBe(asked + 1);
+    await tries(20);
+    expect(page.termuxStarts()).toBe(asked + 1);
+    expect(page.hidden("wait")).toBe(false);
   });
 
   it("stops after five minutes with nothing answering, and says what to do", async () => {

@@ -429,7 +429,8 @@ describe("the automa command's backup and restore", () => {
   const calls = () => readFile(path.join(root, "calls.log"), "utf8").catch(() => "");
 
   /** Runs the real installer in the fake phone, with stand-ins for Node, PostgreSQL and npm. */
-  async function installAutoma({ nodeMissing = false, pgMajor = 17, env = {} as Record<string, string>, beforeInstall = async () => {} } = {}) {
+  const configFile = () => path.join(root, "paperclip", "instances", "default", "config.json");
+  async function installAutoma({ nodeMissing = false, pgMajor = 17, env = {} as Record<string, string>, beforeInstall = async () => {}, firstStart = false } = {}) {
     const bundle = path.join(root, "bundle");
     await mkdir(path.join(bundle, "packages", "server", "package"), { recursive: true });
     await writeFile(path.join(bundle, "packages", "server", "package", "package.json"), "{}\n");
@@ -439,20 +440,31 @@ describe("the automa command's backup and restore", () => {
     }
     await mkdir(path.join(root, "pgdata"), { recursive: true });
     await mkdir(path.join(root, "tmp"), { recursive: true });
+    // Automa was set up on this phone before (its settings are there), unless a test says it is the first start of all.
+    if (!firstStart) {
+      await mkdir(path.dirname(configFile()), { recursive: true });
+      await writeFile(configFile(), "{}\n");
+    }
     await writeFile(path.join(root, "pgdata", "PG_VERSION"), `${pgMajor}\n`);
     await writeFile(path.join(root, "pgdata", "pg_hba.conf"), "host all all 127.0.0.1/32 scram-sha-256\n");
     await writeFile(path.join(root, "pkg-works"), "");
     await symlink("/bin/bash", path.join(prefix, "bin", "bash"));
     // Without Node, pkg installs it (the stand-in) when asked for nodejs-lts.
     // The launcher's own follow script, and the troubleshooter's health check,
-    // run on the real Node. The server is a stand-in that logs its start (with
-    // what the launcher hands it) and ends with the next code in server-exits,
-    // else the one in server-exit (0); with server-blocks it runs until stopped.
+    // run on the real Node. The launcher's and installer's own question "does
+    // Automa answer on its port?" is answered by server-up: there means yes
+    // (ready, or the word it holds, such as starting), absent means nothing
+    // answers. The server is a stand-in that logs its start (with what the
+    // launcher hands it) and ends with the next code in server-exits, else the
+    // one in server-exit (0); with server-blocks it runs until stopped, and
+    // with server-ignores-stop not even when asked to (a frozen or hung server).
     await fake("node", [
       `case "$*" in`,
+      `  *"127.0.0.1:3100/api/health"*) [ -f "${root}/server-up" ] || exit 1; state="$(cat "${root}/server-up")"; echo "\${state:-ready}"; exit 0;;`,
       `  *automa-follow-start.mjs*|*AbortSignal.timeout*) exec "${process.execPath}" "$@";;`,
       `  *dist/index.js*)`,
       `    echo "server $* safe=\${PAPERCLIP_SAFE_MODE:-} reason=\${AUTOMA_SAFE_REASON:-} launcher=\${AUTOMA_LAUNCHER:-} pool=\${DATABASE_POOL_MAX:-} idle=\${DATABASE_IDLE_TIMEOUT_SECONDS:-} nobrowser=\${PAPERCLIP_NO_BROWSER:-} migrate=\${PAPERCLIP_MIGRATION_AUTO_APPLY:-}" >> "${root}/calls.log"`,
+      `    if [ -f "${root}/server-ignores-stop" ]; then trap '' TERM INT HUP; while true; do sleep 1; done; fi`,
       `    if [ -f "${root}/server-blocks" ]; then sleep 300 & nap=$!; trap 'kill $nap 2>/dev/null; exit 0' TERM; wait $nap; exit 0; fi`,
       `    if [ -s "${root}/server-exits" ]; then code="$(head -n 1 "${root}/server-exits")"; sed -i 1d "${root}/server-exits"; exit "$code"; fi`,
       `    exit "$(cat "${root}/server-exit" 2>/dev/null || echo 0)";;`,
@@ -617,8 +629,8 @@ describe("the automa command's backup and restore", () => {
     async function updateWithFailingDownloads(failures: number, version = "9.9.10") {
       await installAutoma();
       await writeFile(path.join(serverDir(), "old-server"), "9.9.9");
-      // Named like the launcher's own process: only a real Automa is stopped.
-      running = spawn("sleep", ["300"], { stdio: "ignore", argv0: "automa-run" });
+      // Its command line is the launcher's own: only a real Automa is stopped.
+      running = spawn("sleep", ["300"], { stdio: "ignore", argv0: `${automa()} run` });
       await writeFile(path.join(root, "home", ".automa", "automa.pid"), `${running.pid}\n`);
       await writeFile(path.join(root, "bundle", "VERSION"), `${version}\n`);
       await writeFile(path.join(root, "npm-failures"), String(failures));
@@ -941,9 +953,14 @@ describe("the automa command's backup and restore", () => {
     async function healthAnswers(bodies: unknown[]) {
       const http = await import("node:http");
       let next = 0;
-      health = http.createServer((_req, res) => {
+      health = http.createServer((req, res) => {
         const body = bodies[Math.min(next, bodies.length - 1)];
         next += 1;
+        // null: nothing answers this time.
+        if (body === null) {
+          req.socket.destroy();
+          return;
+        }
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify(body));
       });
@@ -959,7 +976,7 @@ describe("the automa command's backup and restore", () => {
     it("automa run follows the one the app started until it is ready, then opens the app", async () => {
       await installAutoma();
       await fake("am", `echo "am $*" >> "${root}/calls.log"`);
-      const supervisor = background("automa-run");
+      const supervisor = background(`${automa()} run`);
       await writeFile(pidFile(), `${supervisor.pid}\n`);
       const url = await healthAnswers([starting("Checking assigned tasks", 13), starting("Tidying up", 18), { status: "ok" }]);
 
@@ -1138,8 +1155,205 @@ describe("the automa command's backup and restore", () => {
       expect((await readdir(backups())).filter((name) => name.startsWith("automa-before-9.9.10-"))).toHaveLength(1);
       const starts = await serverStarts();
       expect(starts).toHaveLength(1);
-      expect(starts[0]).toMatch(/dist\/index\.js onboard --yes .* migrate=true$/);
+      // Through the launcher that keeps it up (automa run), not the server on its own.
+      expect(starts[0]).toMatch(/dist\/index\.js run .* launcher=1 .* migrate=true$/);
+      expect(await readFile(path.join(root, "home", ".automa", "events.log"), "utf8")).toContain(" started\n");
     }, 60_000);
+
+    it("the first start of all sets Automa up under the launcher, and later starts are plain runs", async () => {
+      await installAutoma({ firstStart: true });
+      // The stand-in server writes its settings the way onboard --yes does.
+      const first = await runFile(path.join(root, "bundle", "install.sh"), []);
+      expect(first.code, first.out).toBe(0);
+      expect((await serverStarts())[0]).toMatch(/dist\/index\.js onboard --yes .* launcher=1 /);
+      await mkdir(path.dirname(configFile()), { recursive: true });
+      await writeFile(configFile(), "{}\n");
+      const second = await runFile(automa(), ["run"]);
+      expect(second.code, second.out).toBe(0);
+      expect((await serverStarts())[1]).toMatch(/dist\/index\.js run .* launcher=1 /);
+    }, 60_000);
+
+    describe("an Automa that is there but does not answer", () => {
+      const nothingAnswers = { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health", AUTOMA_FOLLOW_POLL_MS: "20", AUTOMA_FOLLOW_SILENT_MS: "300", AUTOMA_STOP_WAIT: "2" };
+      const childFile = () => path.join(root, "home", ".automa", "automa.child");
+      /** A launcher that has been there for `seconds`, and whose server says nothing. */
+      async function silentLauncher(seconds: number) {
+        const launcher = background(`${automa()} run`);
+        await writeFile(pidFile(), `${launcher.pid}\n`);
+        await writeFile(childFile(), `${launcher.pid} ${Math.floor(Date.now() / 1000) - seconds}\n`);
+        return launcher;
+      }
+      /** A process that does not stop when asked, with the command line `argv0` (a frozen or hung Automa). */
+      function deaf(argv0: string) {
+        const child = spawn("bash", ["-c", "trap '' TERM INT HUP; while true; do sleep 1; done", argv0], { stdio: "ignore" });
+        processes.push(child);
+        return child;
+      }
+
+      it("the installer's last step follows an Automa that is already running until it is ready, instead of ending while nothing shows", async () => {
+        await installAutoma();
+        await fake("am", `echo "am $*" >> "${root}/calls.log"`);
+        const launcher = await silentLauncher(20);
+        const url = await healthAnswers([starting("Checking assigned tasks", 13), { status: "ok" }]);
+        const installed = await runFile(path.join(root, "bundle", "install.sh"), [], { env: { AUTOMA_HEALTH_URL: url, AUTOMA_FOLLOW_POLL_MS: "20" } });
+        expect(installed.code, installed.out).toBe(0);
+        expect(installed.out).toContain("Automa is already running in the background");
+        expect(installed.out).toContain("Automa is starting up: Checking assigned tasks (step 13 of 23)…");
+        expect(installed.out).toContain("Automa is running and ready on http://127.0.0.1:3100");
+        expect(alive(launcher.pid)).toBe(true);
+        expect(await serverStarts()).toHaveLength(0);
+      }, 60_000);
+
+      it("automa run replaces at once an Automa that has said nothing for minutes", async () => {
+        await installAutoma();
+        const launcher = await silentLauncher(900);
+        const ran = await runFile(automa(), ["run"], { env: nothingAnswers });
+        expect(ran.code, ran.out).toBe(0);
+        expect(ran.out).toContain("An Automa has been running for 15 min without answering, so it is stopped and Automa starts again here.");
+        // Nothing to follow: it is not waited on first.
+        expect(ran.out).not.toContain("Following its start");
+        expect(alive(launcher.pid)).toBe(false);
+        expect(await serverStarts()).toHaveLength(1);
+      }, 60_000);
+
+      it("the installer's last step replaces an Automa that never answers, and starts Automa", async () => {
+        await installAutoma();
+        // Started a moment ago, so it is followed first: it may only be slow.
+        const launcher = await silentLauncher(40);
+        const installed = await runFile(path.join(root, "bundle", "install.sh"), [], { env: nothingAnswers });
+        expect(installed.code, installed.out).toBe(0);
+        // What used to be the whole answer: "Automa is already running", and the prompt again.
+        expect(installed.out).toContain("Automa is already running in the background");
+        expect(installed.out).toMatch(/Automa has not answered for \d+ seconds\./);
+        expect(installed.out).toContain("That Automa does not come up, so it is stopped and Automa starts again here.");
+        expect(installed.out).not.toContain("Start it again with: automa run");
+        expect(alive(launcher.pid)).toBe(false);
+        expect(await serverStarts()).toHaveLength(1);
+        expect(await events()).toContain("replaced an Automa that did not come up");
+      }, 60_000);
+
+      it("automa run takes over from one that keeps stopping while it starts", async () => {
+        await installAutoma();
+        const launcher = await silentLauncher(40);
+        // It answers, then nothing, three times over: a launcher whose server keeps stopping.
+        const url = await healthAnswers([starting("Tidying up", 1), null, starting("Tidying up", 1), null, starting("Tidying up", 1), null]);
+        const ran = await runFile(automa(), ["run"], { env: { ...nothingAnswers, AUTOMA_HEALTH_URL: url, AUTOMA_FOLLOW_SILENT_MS: "60000" } });
+        expect(ran.code, ran.out).toBe(0);
+        expect(ran.out).toContain("Automa stopped 3 times while it was starting.");
+        expect(ran.out).toContain("so it is stopped and Automa starts again here");
+        expect(alive(launcher.pid)).toBe(false);
+        expect(await serverStarts()).toHaveLength(1);
+      }, 60_000);
+
+      it("automa start (the app's Start) leaves a young start alone and replaces one that has said nothing for minutes", async () => {
+        await installAutoma();
+        const young = await silentLauncher(30);
+        const left = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(left.out).toContain("Automa is already running.");
+        expect(alive(young.pid)).toBe(true);
+        expect(await serverStarts()).toHaveLength(0);
+
+        // The same one, minutes later, still silent.
+        await writeFile(childFile(), `${young.pid} ${Math.floor(Date.now() / 1000) - 420}\n`);
+        const replaced = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(replaced.out).toContain("The Automa that was running has not answered for 7 min, so it is stopped and started again.");
+        expect(replaced.out).toContain("Automa is starting (log:");
+        expect(alive(young.pid)).toBe(false);
+        await vi.waitFor(async () => expect(await serverStarts()).toHaveLength(1), { timeout: 20_000, interval: 100 });
+        expect(await events()).toContain("replaced an Automa that had not answered for 4");
+
+        // One that answers is never replaced, however long it has been up.
+        const old = await silentLauncher(100_000);
+        await writeFile(path.join(root, "server-up"), "starting");
+        const kept = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(kept.out).toContain("Automa is already running.");
+        expect(alive(old.pid)).toBe(true);
+      }, 60_000);
+
+      it("automa stop ends an Automa that ignores being asked, and one no pid file names", async () => {
+        await installAutoma();
+        // Frozen or hung: it does not act on being asked to stop.
+        const launcher = deaf(`${automa()} run`);
+        await writeFile(pidFile(), `${launcher.pid}\n`);
+        // A server whose launcher is gone: in no pid file, still holding the port.
+        const orphan = deaf(`${path.join(root, "home", ".automa", "server", "node_modules", "paperclipai", "dist", "index.js")} run`);
+        await vi.waitFor(() => expect(alive(launcher.pid) && alive(orphan.pid)).toBe(true));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const stopped = await runFile(automa(), ["stop"], { env: nothingAnswers });
+        expect(stopped.out).toContain("Automa did not stop when asked, so it is ended now.");
+        expect(stopped.out).toContain("Automa stopped.");
+        await vi.waitFor(() => expect(alive(launcher.pid) || alive(orphan.pid)).toBe(false));
+        await expect(readFile(pidFile(), "utf8")).rejects.toThrow();
+        // Nothing left: said so, and nothing else is touched.
+        const again = await runFile(automa(), ["stop"], { env: nothingAnswers });
+        expect(again.out).toContain("Automa is not running in the background.");
+      }, 60_000);
+
+      it("automa start clears away a server left without its launcher that holds the port and says nothing", async () => {
+        await installAutoma();
+        const orphan = background(`${path.join(root, "home", ".automa", "server", "node_modules", "paperclipai", "dist", "index.js")} run`);
+        const started = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(started.out).toContain("Automa is starting (log:");
+        expect(alive(orphan.pid)).toBe(false);
+        expect(await events()).toContain("stopped an Automa left running without its launcher");
+        await vi.waitFor(async () => expect(await serverStarts()).toHaveLength(1), { timeout: 20_000, interval: 100 });
+        // One that answers is in use (started another way): it stays.
+        await runFile(automa(), ["stop"], { env: nothingAnswers });
+        const serving = background(`${path.join(root, "home", ".automa", "server", "node_modules", "paperclipai", "dist", "index.js")} run`);
+        await writeFile(path.join(root, "server-up"), "");
+        const kept = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(kept.out).toContain("Automa is already running on http://127.0.0.1:3100 (started another way).");
+        expect(alive(serving.pid)).toBe(true);
+      }, 60_000);
+
+      it("a command line that only mentions automa is not a running Automa", async () => {
+        await installAutoma();
+        // A connection to the automa database took over the number in automa.pid.
+        const connection = background("postgres: u0_a321 automa 127.0.0.1(48222) idle");
+        await writeFile(pidFile(), `${connection.pid}\n`);
+        const stopped = await runFile(automa(), ["stop"], { env: nothingAnswers });
+        expect(stopped.out).toContain("Automa is not running in the background.");
+        expect(alive(connection.pid)).toBe(true);
+        await writeFile(pidFile(), `${connection.pid}\n`);
+        const started = await runFile(automa(), ["start"], { env: nothingAnswers });
+        expect(started.out).toContain("Automa is starting (log:");
+        expect(started.out).not.toContain("already running");
+        expect(alive(connection.pid)).toBe(true);
+      }, 60_000);
+
+      it("automa stop and Ctrl+C end a launcher whose server ignores being asked", async () => {
+        await installAutoma();
+        await writeFile(path.join(root, "server-ignores-stop"), "");
+        const run = supervise(["run"], nothingAnswers);
+        await vi.waitFor(async () => expect(await serverStarts()).toHaveLength(1), { timeout: 20_000, interval: 100 });
+        const stopped = await runFile(automa(), ["stop"], { env: nothingAnswers });
+        expect(stopped.out).toContain("Automa stopped.");
+        expect(await run.ended).not.toBeUndefined();
+        expect(alive(run.child.pid)).toBe(false);
+        await expect(readFile(childFile(), "utf8")).rejects.toThrow();
+      }, 60_000);
+
+      it("automa status says so when a process is there and says nothing, with the way out", async () => {
+        await installAutoma();
+        await silentLauncher(600);
+        const status = await runFile(automa(), ["status"], { env: nothingAnswers });
+        expect(status.code).toBe(1);
+        expect(status.out).toContain("Automa is not answering.");
+        expect(status.out).toContain("An Automa process has been running for 10 min without answering. automa run stops it and starts Automa again.");
+      }, 60_000);
+
+      it("never waits without a limit on the port: every check of it gives up after seconds", async () => {
+        await installAutoma();
+        const launcher = await readFile(automa(), "utf8");
+        const installer = await readFile(path.join(MOBILE_TERMUX, "install.sh"), "utf8");
+        for (const script of [launcher, installer]) {
+          const checks = script.match(/fetch\('http:\/\/127\.0\.0\.1:3100\/api\/health'[^)]*\)/g) ?? [];
+          expect(checks.length).toBeGreaterThan(0);
+          // A server Android froze holds the port and says nothing: without a limit the check hung with it.
+          for (const check of checks) expect(check).toContain("AbortSignal.timeout(");
+        }
+      }, 60_000);
+    });
 
     it("says Android ended the server (signal 9) and what stops that, and keeps a record", async () => {
       await installAutoma();
@@ -1525,6 +1739,54 @@ describe("the automa command's backup and restore", () => {
           timeout: 20_000,
           interval: 100,
         });
+      }, 60_000);
+
+      it("says when an Automa is there and has said nothing for minutes, and --start replaces it instead of asking it", async () => {
+        await installAutoma();
+        await phone();
+        const silent = { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health", AUTOMA_STOP_WAIT: "2" };
+        // Its launcher is there, its server has been up for eight minutes, and nothing answers.
+        const launcher = background(`${automa()} run`);
+        await writeFile(pidFile(), `${launcher.pid}\n`);
+        await writeFile(path.join(automaHome(), "automa.child"), `${launcher.pid} ${Math.floor(Date.now() / 1000) - 480}\n`);
+
+        const report = await troubleshoot([], silent);
+        expect(report.code).toBe(1);
+        expect(report.out).toContain("An Automa process has been running for 8 min without answering.");
+        expect(report.out).toContain("Stop it and start Automa again: automa restart");
+        expect(report.out).not.toContain("its launcher is running and starts it again");
+        expect(alive(launcher.pid)).toBe(true);
+
+        // The app's Troubleshoot button: the stuck one is stopped, and Automa starts.
+        const fixed = await troubleshoot(["--start", "--no-follow"], silent);
+        expect(fixed.out).toContain("Stopping Automa...");
+        expect(fixed.out).toContain("Automa is starting (log:");
+        expect(alive(launcher.pid)).toBe(false);
+        await vi.waitFor(async () => expect((await calls()).split("\n").filter((line) => line.startsWith("server "))).toHaveLength(1), {
+          timeout: 20_000,
+          interval: 100,
+        });
+
+        // One that started a moment ago is only starting: left alone, and said to be.
+        await runFile(automa(), ["stop"], { env: silent });
+        const young = background(`${automa()} run`);
+        await writeFile(pidFile(), `${young.pid}\n`);
+        await writeFile(path.join(automaHome(), "automa.child"), `${young.pid} ${Math.floor(Date.now() / 1000) - 20}\n`);
+        const early = await troubleshoot([], silent);
+        expect(early.out).toContain("Automa isn't answering yet; its launcher is running and starts it again when it stops.");
+        expect(alive(young.pid)).toBe(true);
+      }, 60_000);
+
+      it("reads a taken port in the server's own words", async () => {
+        await installAutoma();
+        await phone();
+        await writeFile(
+          path.join(automaHome(), "server.log.1"),
+          "Paperclip server failed to start.\nPort 3100 is already in use by another program, so Automa did not start.\n",
+        );
+        const result = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
+        expect(result.out).toContain("The log says: port 3100 was taken by something else.");
+        expect(result.out).toContain("Run: automa restart\n");
       }, 60_000);
     });
 

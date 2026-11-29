@@ -257,11 +257,25 @@ state="$(node -e '
       console.log(`http-${res.status}`);
     }, () => console.log("silent"));
 ' "$health_url" 2>/dev/null)"
+# The launcher (or the server) automa.pid names, when it really is one: a
+# command line that merely mentions automa is not Automa.
 launcher_pid=""
 if pid="$(cat "$automa_home/automa.pid" 2>/dev/null)" && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null &&
-  { tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null | grep -q automa; then
+  { tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null | grep -Eq '/bin/automa (run|onboard)|/paperclipai/dist/index\.js'; then
   launcher_pid="$pid"
 fi
+# How long its server has been up, in seconds (the launcher notes each server
+# it starts in automa.child; one started without it is as old as automa.pid).
+server_age=""
+if [ -n "$launcher_pid" ]; then
+  since=""
+  if [ -f "$automa_home/automa.child" ]; then read -r _ since < "$automa_home/automa.child" || true; fi
+  case "$since" in ''|*[!0-9]*) since="$(stat -c %Y "$automa_home/automa.pid" 2>/dev/null || true)" ;; esac
+  case "$since" in ''|*[!0-9]*) ;; *) server_age=$(( $(date +%s) - since )) ;; esac
+fi
+# Set when an Automa is there and will not come up by itself: --start then
+# stops it and starts a new one, instead of asking the one that is stuck.
+stuck=0
 case "$state" in
   ready) ok "Automa is running and ready on http://127.0.0.1:3100" ;;
   safe:crashes)
@@ -276,8 +290,14 @@ case "$state" in
   http-*) bad "Something answers on Automa's port (3100) but not like Automa (${state})." ;;
   *)
     if node -e 'const s = require("net").connect(3100, "127.0.0.1"); s.on("connect", () => process.exit(0)); s.on("error", () => process.exit(1)); setTimeout(() => process.exit(1), 3000);' 2>/dev/null; then
+      stuck=1
       bad "Something holds Automa's port (3100) but doesn't answer: a stuck Automa, or another program."
       hint "automa restart stops and starts Automa; if that doesn't help, restart the phone."
+    elif [ -n "$launcher_pid" ] && [ -n "$server_age" ] && [ "$server_age" -ge 120 ]; then
+      # Minutes without an answer is not "starting": Android froze it, or it hangs.
+      stuck=1
+      bad "An Automa process has been running for $((server_age / 60)) min without answering."
+      hint "It will not start to by itself. Stop it and start Automa again: automa restart"
     elif [ -n "$launcher_pid" ]; then
       note "Automa isn't answering yet; its launcher is running and starts it again when it stops."
     else
@@ -313,7 +333,7 @@ if [ -n "$logs" ]; then
     bad "The log says: $message"
     hint "$advice"
   }
-  explain_log 'EADDRINUSE' "port 3100 was taken by something else." "automa restart; if it keeps happening, restart the phone."
+  explain_log 'EADDRINUSE|Port 3100 is already in use' "port 3100 was taken by something else." "automa restart stops every Automa in this Termux and starts it again; if another program holds the port, restarting the phone ends it. Run: automa restart"
   explain_log 'ENOSPC|No space left on device' "the phone ran out of storage." "See Storage above."
   explain_log 'heap out of memory|Allocation failed' "Automa ran out of memory." "Close other apps; safe mode (automa restart --safe) uses much less."
   explain_log 'ECONNREFUSED[^ ]* 127\.0\.0\.1:5432|database system is (starting up|shutting down)' "the database wasn't reachable." "See Database above; automa troubleshoot --start starts both."
@@ -374,7 +394,8 @@ if [ "$start_after" = 1 ]; then
       # what may be the cause (agents, schedules, plugins).
       [ "$fell_back" -eq 0 ] || mode="--safe"
       [ -z "$mode" ] || echo "Automa kept stopping while it started, so it starts in safe mode."
-      "$automa" start $mode
+      # One that is stuck is stopped first: automa start would find it "already running".
+      if [ "$stuck" = 1 ]; then "$automa" restart $mode; else "$automa" start $mode; fi
       if [ "$follow" = 1 ] && node "$automa_home/bin/automa-follow-start.mjs"; then
         command -v am >/dev/null 2>&1 && am start -n com.corxlabs.automa/.MainActivity >/dev/null 2>&1
         echo "Switch back to the Automa app: it connects by itself."

@@ -119,16 +119,55 @@ start_pg() {
   pg_ctl -D "$pgdata" -l "$pgdata/server.log" -w start >/dev/null
 }
 
-# The process number in automa.pid when it really is a running Automa: after
-# Android ends Termux the file stays behind, and its number can come back as
-# another process (which then got Automa's stop signal, or made `automa run`
-# say "already running" and quit).
-running_automa_pid() {
-  local pid
-  pid="$(cat "$automa_home/automa.pid" 2>/dev/null)" || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-  { tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null | grep -q automa || return 1
-  printf '%s\n' "$pid"
+# Every Automa process of this Termux, in the array automa_pids: launchers that
+# keep a server running (automa run) and servers. Read from the process list,
+# not from automa.pid: a server whose launcher Android ended, or one a failed
+# start left behind, is in no pid file and still holds the port the new server
+# needs. Only this install's own paths count (and never this script).
+automa_pids=()
+find_automa_processes() {
+  automa_pids=()
+  local dir pid args line
+  for dir in /proc/[0-9]*; do
+    pid="${dir#/proc/}"
+    [ "$pid" != "$$" ] || continue
+    args=()
+    mapfile -d '' args < "$dir/cmdline" 2>/dev/null || continue
+    line="${args[*]}"
+    case "$line" in
+      *"$server_dir/node_modules/paperclipai/dist/index.js"*|*"$PREFIX/bin/automa run"*|*"$PREFIX/bin/automa onboard"*) automa_pids+=("$pid") ;;
+    esac
+  done
+}
+# Whether process $1 is gone: ended, or ended and only waiting to be collected.
+process_gone() {
+  kill -0 "$1" 2>/dev/null || return 0
+  local stat=""
+  read -r stat < "/proc/$1/stat" 2>/dev/null || return 0
+  case "${stat##*) }" in Z*) return 0 ;; esac
+  return 1
+}
+# Stops every Automa of this Termux before the new server takes the old one's
+# place: asked first (a launcher then stops its server), ended after half a
+# minute. One that Android froze, or that hangs while it shuts down, ignores
+# being asked; left running it kept the port, and the new server never started.
+stop_automa_for_update() {
+  local pid left
+  find_automa_processes
+  [ "${#automa_pids[@]}" -gt 0 ] || return 0
+  say "Stopping the running Automa server so the update takes effect"
+  for pid in "${automa_pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+  for _ in $(seq 1 "${AUTOMA_STOP_WAIT:-30}"); do
+    left=0
+    for pid in "${automa_pids[@]}"; do process_gone "$pid" || left=1; done
+    [ "$left" = 1 ] || break
+    sleep 1
+  done
+  if [ "$left" = 1 ]; then
+    echo "It did not stop when asked, so it is ended now." >&2
+    for pid in "${automa_pids[@]}"; do process_gone "$pid" || kill -KILL "$pid" 2>/dev/null || true; done
+    sleep 1
+  fi
 }
 
 # PostgreSQL's lock file outlives a Termux that Android ended. After a phone
@@ -187,7 +226,7 @@ termux_pkg_install() { bash "$automa_home/bin/automa-pkg-install" "$@"; }
 # update leaves the old server running).
 release_wake_lock() {
   if [ -s "$automa_home/automa.pid" ] && kill -0 "$(cat "$automa_home/automa.pid")" 2>/dev/null; then return 0; fi
-  if node -e "fetch('http://127.0.0.1:3100/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then return 0; fi
+  if node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then return 0; fi
   command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock || true
 }
 if command -v termux-wake-lock >/dev/null 2>&1; then
@@ -429,14 +468,11 @@ else
   printf '%s\n' "$version" > "$next_dir/.automa-version"
   # A running Automa keeps the old code loaded, so it stops only now, just
   # before the new server takes its place; the new one starts at the end of this install.
-  if running_pid="$(running_automa_pid)"; then
-    say "Stopping the running Automa server so the update takes effect"
-    kill -TERM "$running_pid" 2>/dev/null || true
-    for _ in $(seq 1 30); do kill -0 "$running_pid" 2>/dev/null || break; sleep 1; done
-  fi
-  rm -f "$automa_home/automa.pid"
-  if node -e "fetch('http://127.0.0.1:3100/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" 2>/dev/null; then
-    echo "An Automa server is still running (started in another Termux session?). Stop it there with Ctrl+C, or the old version keeps answering until the phone restarts." >&2
+  stop_automa_for_update
+  rm -f "$automa_home/automa.pid" "$automa_home/automa.child"
+  # Every Automa of this Termux is stopped now; what still answers is not one of them.
+  if node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" 2>/dev/null; then
+    echo "Something still answers on port 3100 after Automa was stopped, and the new server cannot start while it does. Restarting the phone ends it; then run: automa run" >&2
   fi
   rm -rf "$server_dir.prev"
   if [ -d "$server_dir" ]; then mv "$server_dir" "$server_dir.prev"; fi
@@ -505,20 +541,104 @@ link_app() {
     --es com.corxlabs.automa.CONNECT http://127.0.0.1:3100 \\
     --es com.corxlabs.automa.SECRET "\$PAPERCLIP_LOCAL_TRUSTED_SECRET" >/dev/null 2>&1
 }
+# What answers on Automa's port: "ready", "starting" (Automa answers while it
+# works through its start), or nothing. It never waits long: a server that
+# Android froze, or one that hangs, still holds the port and says nothing, and
+# a check without a limit hung with it for minutes (automa start never came back).
+automa_state() {
+  node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(\${1:-5000}) }).then(async (r) => { if (!r.ok) return; const b = await r.json().catch(() => null); console.log(b && b.status === 'ok' ? 'ready' : 'starting'); }, () => {})" 2>/dev/null || true
+}
 # Whether an Automa answers on its port: one started another way (an older
 # launcher, another Termux session) has no pid file but still holds the port.
-automa_answers() {
-  node -e "fetch('http://127.0.0.1:3100/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1
-}
+automa_answers() { [ -n "\$(automa_state)" ]; }
+# Nothing answers, asked twice, the second time with more patience: what a
+# decision to stop an Automa rests on, so one that is only slow is left alone.
+automa_silent() { [ -z "\$(automa_state)" ] && [ -z "\$(automa_state 12000)" ]; }
 # The process number in automa.pid when it really is a running Automa: the
 # file outlives a Termux that Android ended, and its number can come back as
 # another process (which then got the stop signal, or made automa run quit).
 running_pid() {
-  local pid
+  local pid args line
   pid="\$(cat "$automa_home/automa.pid" 2>/dev/null)" || return 1
   [ -n "\$pid" ] && kill -0 "\$pid" 2>/dev/null || return 1
-  { tr '\\0' ' ' < "/proc/\$pid/cmdline"; } 2>/dev/null | grep -q automa || return 1
+  # The launcher or the server itself. A command line that merely mentions
+  # automa (a connection to the automa database, the installer, a script that
+  # follows a start) is not Automa, and made every command say "already
+  # running" while nothing was.
+  args=()
+  mapfile -d '' args < "/proc/\$pid/cmdline" 2>/dev/null || return 1
+  line="\${args[*]}"
+  case "\$line" in
+    *"/bin/automa run"*|*"/bin/automa onboard"*|*"/paperclipai/dist/index.js"*) ;;
+    *) return 1 ;;
+  esac
   printf '%s\\n' "\$pid"
+}
+# Every Automa process of this Termux other than this one, in the array
+# automa_pids: launchers that keep a server running (automa run) and servers.
+# Read from the process list: a server whose launcher Android ended, or one a
+# failed start left behind, is in no pid file and still holds the port.
+automa_pids=()
+find_automa_processes() {
+  automa_pids=()
+  local dir pid args line
+  for dir in /proc/[0-9]*; do
+    pid="\${dir#/proc/}"
+    [ "\$pid" != "\$\$" ] || continue
+    args=()
+    mapfile -d '' args < "\$dir/cmdline" 2>/dev/null || continue
+    line="\${args[*]}"
+    case "\$line" in
+      *"$server_dir/node_modules/paperclipai/dist/index.js"*|*"$PREFIX/bin/automa run"*|*"$PREFIX/bin/automa onboard"*) automa_pids+=("\$pid") ;;
+    esac
+  done
+}
+# Whether process \$1 is gone: ended, or ended and only waiting to be collected.
+process_gone() {
+  kill -0 "\$1" 2>/dev/null || return 0
+  local stat=""
+  read -r stat < "/proc/\$1/stat" 2>/dev/null || return 0
+  case "\${stat##*) }" in Z*) return 0 ;; esac
+  return 1
+}
+# Stops every Automa of this Termux: asked first (a launcher then stops its
+# server and tidies up), ended after \$1 seconds (20). One that Android froze,
+# or that hangs, ignores being asked: it kept the port, and every later start
+# found Automa "already running" without anything answering. True when there
+# was something to stop.
+stop_all() {
+  local limit="\${1:-20}" pid left=0 pids
+  find_automa_processes
+  pids=("\${automa_pids[@]}")
+  if [ "\${#pids[@]}" -eq 0 ]; then
+    rm -f "$automa_home/automa.pid" "$automa_home/automa.child"
+    return 1
+  fi
+  for pid in "\${pids[@]}"; do kill -TERM "\$pid" 2>/dev/null || true; done
+  for _ in \$(seq 1 "\$limit"); do
+    left=0
+    for pid in "\${pids[@]}"; do process_gone "\$pid" || left=1; done
+    [ "\$left" = 1 ] || break
+    sleep 1
+  done
+  if [ "\$left" = 1 ]; then
+    echo "Automa did not stop when asked, so it is ended now." >&2
+    for pid in "\${pids[@]}"; do process_gone "\$pid" || kill -KILL "\$pid" 2>/dev/null || true; done
+    sleep 1
+  fi
+  rm -f "$automa_home/automa.pid" "$automa_home/automa.child"
+  return 0
+}
+# How many seconds the server of the running Automa has been up (between two
+# tries: how long the launcher has waited). The launcher notes each server it
+# starts in automa.child; a server started without it (automa onboard) is as
+# old as automa.pid.
+server_age() {
+  local since=""
+  if [ -f "$automa_home/automa.child" ]; then read -r _ since < "$automa_home/automa.child" || true; fi
+  case "\$since" in ''|*[!0-9]*) since="\$(stat -c %Y "$automa_home/automa.pid" 2>/dev/null)" || return 1 ;; esac
+  case "\$since" in ''|*[!0-9]*) return 1 ;; esac
+  echo "\$((\$(date +%s) - since))"
 }
 # PostgreSQL's lock file outlives a Termux that Android ended; after a phone
 # restart its number can belong to something else and PostgreSQL refuses to
@@ -603,11 +723,14 @@ note_unclean_end() {
 }
 # Follows the Automa that is already running until it is ready (printing the
 # startup steps it reports), then has the app open the board.
+# True once it is ready; false when it never answered, or kept stopping.
 follow_running() {
   echo "Following its start; Ctrl+C stops following, not Automa."
-  if node "$automa_home/bin/automa-follow-start.mjs"; then
+  if AUTOMA_FOLLOW_CALLER=launcher node "$automa_home/bin/automa-follow-start.mjs"; then
     [ -n "\${AUTOMA_NO_APP:-}" ] || link_app || true
+    return 0
   fi
+  return 1
 }
 # A complete copy of the database in \$1. It is written beside it first, so a
 # dump that fails (no space left, say) never leaves a file that looks like a backup.
@@ -652,12 +775,24 @@ case "\${1:-}" in
     # Already up: nothing to do. Otherwise the supervisor below runs in the
     # background, its output in ~/.automa/server.log.
     if running_pid >/dev/null; then
-      if [ -n "\$safe" ]; then echo "Automa is already running. To start it in safe mode instead: automa restart --safe"; else echo "Automa is already running."; fi
-      exit 0
-    fi
-    if automa_answers; then
+      # Running and answering, or started only minutes ago: nothing to do. One
+      # that has said nothing for minutes will not start to (Android froze it,
+      # or it hangs): left alone, the app waited on it for good, so it is
+      # stopped and Automa starts again.
+      age="\$(server_age || true)"
+      if [ -z "\$age" ] || [ "\$age" -lt "\${AUTOMA_STUCK_AFTER:-300}" ] || ! automa_silent; then
+        if [ -n "\$safe" ]; then echo "Automa is already running. To start it in safe mode instead: automa restart --safe"; else echo "Automa is already running."; fi
+        exit 0
+      fi
+      echo "The Automa that was running has not answered for \$((age / 60)) min, so it is stopped and started again."
+      log_event "replaced an Automa that had not answered for \${age}s"
+      stop_all "\${AUTOMA_STOP_WAIT:-20}" || true
+    elif ! automa_silent; then
       echo "Automa is already running on http://127.0.0.1:3100 (started another way)."
       exit 0
+    elif stop_all "\${AUTOMA_STOP_WAIT:-10}"; then
+      # No launcher and nothing answers: a server left behind without one only holds the port.
+      log_event "stopped an Automa left running without its launcher (it did not answer)"
     fi
     # The last start's output stays beside the new one (server.log.1): after a
     # crash it holds the error, which automa troubleshoot and automa logs read.
@@ -669,21 +804,17 @@ case "\${1:-}" in
   restart)
     # Stops the Automa that automa start or automa run started (waiting for
     # it to finish stopping), then starts it again in the background.
-    if pid="\$(running_pid)"; then
+    find_automa_processes
+    if [ "\${#automa_pids[@]}" -gt 0 ]; then
       echo "Stopping Automa..."
-      kill -TERM "\$pid" 2>/dev/null || true
-      for _ in \$(seq 1 60); do kill -0 "\$pid" 2>/dev/null || break; sleep 1; done
-      if kill -0 "\$pid" 2>/dev/null; then
-        echo "Automa did not stop within a minute; ending it now." >&2
-        command -v pkill >/dev/null 2>&1 && pkill -KILL -P "\$pid" 2>/dev/null || true
-        kill -KILL "\$pid" 2>/dev/null || true
-      fi
-      rm -f "$automa_home/automa.pid"
+      stop_all "\${AUTOMA_STOP_WAIT:-60}" || true
     fi
+    rm -f "$automa_home/automa.pid" "$automa_home/automa.child"
     # Its port frees a moment after it stops.
     for _ in \$(seq 1 15); do automa_answers || break; sleep 1; done
     if automa_answers; then
-      echo "An Automa started another way is still running on http://127.0.0.1:3100. Stop it there (Ctrl+C in its Termux session), then run: automa start" >&2
+      # Every Automa of this Termux is stopped: what answers is not one of them.
+      echo "Something else still answers on port 3100, so Automa cannot start there. Restarting the phone ends it; then run: automa start" >&2
       exit 1
     fi
     exec "\$0" start \${safe:+--safe}
@@ -715,14 +846,14 @@ case "\${1:-}" in
     exec env AUTOMA_HOME="$automa_home" bash "$automa_home/bin/automa-keep-alive" "\$@"
     ;;
   stop)
-    if pid="\$(running_pid)"; then
-      kill -TERM "\$pid"
-      rm -f "$automa_home/automa.pid"
+    # Every Automa of this Termux, also one no pid file names (its launcher
+    # ended without it), and it is gone when this returns: asked first, ended
+    # if it does not stop. A file left from before names no Automa: it goes,
+    # and nothing else is signalled.
+    if stop_all "\${AUTOMA_STOP_WAIT:-20}"; then
       command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock || true
       echo "Automa stopped."
     else
-      # A file left from before names no Automa: it goes, and nothing is signalled.
-      rm -f "$automa_home/automa.pid"
       echo "Automa is not running in the background."
     fi
     exit 0
@@ -732,8 +863,12 @@ case "\${1:-}" in
     # answering; then the launcher's last record.
     status=0
     node "$automa_home/bin/automa-follow-start.mjs" --once || status=\$?
-    if [ "\$status" -ne 0 ]; then
-      running_pid >/dev/null && echo "(Its output is in $automa_home/server.log when the Automa app started it.)"
+    if [ "\$status" -ne 0 ] && running_pid >/dev/null; then
+      # A process is there and says nothing: said plainly, with the way out.
+      if [ "\$status" -eq 1 ] && age="\$(server_age)" && [ "\$age" -ge 60 ]; then
+        echo "An Automa process has been running for \$((age / 60)) min without answering. automa run stops it and starts Automa again."
+      fi
+      echo "(Its output is in $automa_home/server.log when the Automa app started it.)"
     fi
     [ ! -s "$automa_home/events.log" ] || echo "Last: \$(tail -n 1 "$automa_home/events.log")"
     [ "\$status" -eq 0 ] && exit 0
@@ -863,19 +998,37 @@ if [ "\${1:-}" = "run" ]; then
   # follows that one's start until it is ready instead of ending at once
   # while the app still waited; automa stop stops it.
   if pid="\$(running_pid)" && [ "\$pid" != "\$\$" ]; then
-    echo "Automa is already running in the background (automa stop stops it)."
-    follow_running
+    age="\$(server_age || true)"
+    if [ -n "\$age" ] && [ "\$age" -ge "\${AUTOMA_STUCK_AFTER:-300}" ] && automa_silent; then
+      # Minutes without a word: it will not start to (Android froze it, or it
+      # hangs), so there is nothing to follow.
+      echo "An Automa has been running for \$((age / 60)) min without answering, so it is stopped and Automa starts again here." >&2
+      log_event "replaced an Automa that had not answered for \${age}s"
+    else
+      echo "Automa is already running in the background (automa stop stops it)."
+      if follow_running; then exit 0; fi
+      # It never answered, or keeps stopping while it starts. Following it again
+      # would only end the same way (and did: "already running", then nothing):
+      # it is stopped, and Automa starts here, where what it says shows.
+      echo "That Automa does not come up, so it is stopped and Automa starts again here." >&2
+      log_event "replaced an Automa that did not come up"
+    fi
+    stop_all "\${AUTOMA_STOP_WAIT:-20}" || true
+  elif ! automa_silent; then
+    # One started another way still holds the port: a second would only fail to start, again and again.
+    echo "Automa is already running on http://127.0.0.1:3100 (started another way; automa stop stops it)."
+    follow_running || true
     exit 0
-  fi
-  # One started another way still holds the port: a second would only fail to start, again and again.
-  if automa_answers; then
-    echo "Automa is already running on http://127.0.0.1:3100 (started another way; stop it there to start it here)."
-    follow_running
-    exit 0
+  elif stop_all "\${AUTOMA_STOP_WAIT:-10}"; then
+    # No launcher and nothing answers: a server left behind without one only holds the port.
+    echo "Stopped an Automa that was left running without its launcher and did not answer." >&2
+    log_event "stopped an Automa left running without its launcher (it did not answer)"
   fi
   note_unclean_end
   echo "\$\$" > "$automa_home/automa.pid"
   echo "\$\$" > "$automa_home/automa.running"
+  rm -f "$automa_home/automa.child"
+  config_file="\${PAPERCLIP_CONFIG:-\${PAPERCLIP_HOME:-\$HOME/.paperclip}/instances/\${PAPERCLIP_INSTANCE_ID:-default}/config.json}"
   # Nothing uses the database yet: one started without the phone settings gets them now.
   start_db tune || true
   # Keeps Automa up: when Android or a crash stops the server, it starts again.
@@ -884,11 +1037,17 @@ if [ "\${1:-}" = "run" ]; then
   finish() {
     # Each step may fail (the child already gone, or ended by the signal):
     # under set -e that ended this handler early, leaving automa.pid behind.
+    # A server Android froze (or one that hangs) does not act on being asked:
+    # after a quarter of a minute it is ended, or Ctrl+C and automa stop
+    # waited on it for good.
     if [ -n "\$child" ]; then
       kill -TERM "\$child" 2>/dev/null || true
+      for _ in \$(seq 1 "\${AUTOMA_STOP_WAIT:-15}"); do process_gone "\$child" && break; sleep 1; done
+      process_gone "\$child" || kill -KILL "\$child" 2>/dev/null || true
       wait "\$child" 2>/dev/null || true
     fi
     log_event "stopped (automa stop, Ctrl+C, or Automa finished)"
+    rm -f "$automa_home/automa.child"
     if [ "\$(cat "$automa_home/automa.pid" 2>/dev/null)" = "\$\$" ]; then rm -f "$automa_home/automa.pid"; fi
     # Its own marker even when automa stop already took automa.pid away.
     if [ "\$(cat "$automa_home/automa.running" 2>/dev/null)" = "\$\$" ]; then rm -f "$automa_home/automa.running"; fi
@@ -906,13 +1065,21 @@ if [ "\${1:-}" = "run" ]; then
     started_at=\$(date +%s)
     # AUTOMA_LAUNCHER: this loop starts the server again when it asks to
     # (exit 75, "Restart normally" on the board's safe mode banner).
+    # The first start of all sets Automa up (onboard --yes writes its settings,
+    # then starts the server like run does); every later one is a plain run.
+    # So the installer's last step is this launcher too, and the very first
+    # start is kept up, noted and stoppable like any other.
+    if [ -f "\$config_file" ]; then server_args=("\$@"); else server_args=(onboard --yes); fi
     if [ -n "\$safe_reason" ]; then
       echo "Starting Automa in safe mode: the board opens, while agents, schedules and plugins stay off until a normal start (Restart normally on the board, or automa restart)." >&2
-      PAPERCLIP_SAFE_MODE=1 AUTOMA_SAFE_REASON="\$safe_reason" AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\$@" &
+      PAPERCLIP_SAFE_MODE=1 AUTOMA_SAFE_REASON="\$safe_reason" AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
     else
-      AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\$@" &
+      AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
     fi
     child=\$!
+    # Which server this is and since when: automa start reads it to tell one
+    # that is only starting from one that has said nothing for minutes.
+    echo "\$child \$started_at" > "$automa_home/automa.child"
     code=0
     wait "\$child" || code=\$?
     child=""
@@ -954,6 +1121,7 @@ if [ "\${1:-}" = "run" ]; then
     # In the background, so automa stop (or Ctrl+C) ends the wait at once.
     sleep "\$wait_secs" &
     child=\$!
+    echo "- \$(date +%s)" > "$automa_home/automa.child"
     wait "\$child" || true
     child=""
     start_db || true
@@ -966,9 +1134,11 @@ if [ "\${1:-}" = "onboard" ]; then
   # board must not offer Restart normally (its exit 75 would only stop it).
   if running_pid >/dev/null; then
     echo "Automa is already running. Stop it with: automa stop"
+    follow_running || echo "It does not answer. To stop it and start Automa again here, run: automa run" >&2
     exit 0
   fi
   echo "\$\$" > "$automa_home/automa.pid"
+  rm -f "$automa_home/automa.child"
 fi
 exec node "$server_dir/node_modules/paperclipai/dist/index.js" "\$@"
 LAUNCHER
@@ -999,4 +1169,8 @@ say "The Automa app opens by itself: tap Connect there. Next time, open Termux a
 if [ "${AUTOMA_INSTALL_NO_START:-0}" = "1" ]; then
   exit 0
 fi
-exec automa onboard --yes
+# automa run, not the server on its own: it sets Automa up on the first start,
+# keeps it up when Android or an error stops it, and when an Automa is already
+# there it follows that one until it is ready (or replaces it when it never
+# answers) instead of saying "already running" and ending while nothing ran.
+exec automa run

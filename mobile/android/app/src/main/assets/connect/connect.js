@@ -198,6 +198,10 @@
   // what to do. While Automa answers that it is starting up, the page keeps
   // waiting: it shows what Automa is doing and for how long.
   var GIVE_UP_SILENT_MS = 5 * 60 * 1000;
+  // Nothing has answered for this long: Termux is asked once more to start
+  // Automa. One that is there but stuck (Android froze it, or it hangs) never
+  // answers by itself; `automa start` replaces it (Automa 1.9.20 on).
+  var ASK_TERMUX_AGAIN_MS = 150 * 1000;
   // Automa on one step this long is called out, with what to do.
   var STUCK_STEP_SECONDS = 5 * 60;
   // Each step owns a stretch of the bar. Within a step the bar creeps on
@@ -476,6 +480,12 @@
           setStep("answer", startedTermux ? "Waiting for Automa to answer…" : "Waiting for Automa on this phone to answer…");
           if (Date.now() - waitStarted > 39000 && waitHelp.hidden) {
             setSilenceHelp("This is taking longer than usual. Android may have closed Termux: open it and run automa run. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
+          }
+          // Still nothing after minutes, whoever started it: asked once more.
+          if (!askedRestart && Date.now() - silentSince > ASK_TERMUX_AGAIN_MS && canAskTermuxQuietly()) {
+            askedRestart = true;
+            startInTermux(function () { tryLater(address); });
+            return;
           }
         }
         if (Date.now() - silentSince < GIVE_UP_SILENT_MS) {
