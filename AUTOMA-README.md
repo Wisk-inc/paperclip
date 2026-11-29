@@ -3,7 +3,7 @@
 **A company run by AI agents, in an Android app.**
 Made in Jamaica by Nathan Lyttle (Corx Labs).
 
-Version **1.9.19** · Android 8.0 or newer · package `com.corxlabs.automa`
+Version **1.9.20** · Android 8.0 or newer · package `com.corxlabs.automa`
 
 You create an organization with a goal, hire AI agents into an org chart, give
 them work in plain words, and watch them plan it, do it, and check in when they
@@ -19,7 +19,7 @@ apps with a team of AI models), **Terminals** (real coding tools on the phone),
 ## Contents
 
 1. [What Automa is](#1-what-automa-is)
-2. [What's new in 1.9.19](#2-whats-new-in-1919)
+2. [What's new in 1.9.20](#2-whats-new-in-1920)
 3. [Install](#3-install)
 4. [First run](#4-first-run)
 5. [Core ideas](#5-core-ideas)
@@ -81,9 +81,66 @@ supplies the data.
 
 ---
 
-## 2. What's new in 1.9.19
+## 2. What's new in 1.9.20
+
+Automa starts even when an earlier Automa is still there and no longer answers.
+
+**Install it:** 1.9.20 is signed with the same key as 1.9.19, so it installs
+over 1.9.19 as an update. (Over 1.9.18 or older, uninstall the app first; your
+board lives in Termux and stays.) Then open the app, tap **Send to Termux** on
+the setup screen and paste the command in Termux. It stops whatever Automa is
+there, puts in the new server and starts it, showing what it does.
+
+**"Automa is already running", and nothing runs**
+- **What happened:** the installer ended with "Automa is already running. Stop
+  it with: automa stop" and gave the prompt back, while the app went on
+  waiting. An Automa process from before was still there, but it no longer
+  answered (Android can freeze a server, and a server can hang). Every
+  command trusted it: the app's Start got "already running", `automa run`
+  followed it for a minute and ended with "Start it again with: automa run",
+  which led to the same place. Nothing ever replaced it.
+- **`automa run` and the installer's last step** now follow an Automa that is
+  already running until it is ready, and say so. One that has said nothing
+  for five minutes, that never answers, or that stops three times while it
+  starts, is stopped, and Automa starts again right there, where everything
+  it says is on the screen.
+- **The app's Start** (`automa start`) replaces an Automa that has said
+  nothing for five minutes. The app's waiting screen asks Termux once more
+  after two and a half minutes of silence.
+- **`automa stop` and `automa restart`** end every Automa in Termux: also one
+  that ignores being asked to stop, and a server left running without its
+  launcher (in no record, still holding the port). They return when it is
+  gone. Ctrl+C no longer waits for good on a server that does not stop.
+- **An update** stops a frozen old server instead of leaving it on the port
+  the new one needs.
+- **"Already running" means Automa**: the launcher or the server itself, not
+  any process whose command line mentions automa (a connection to the automa
+  database counted before).
+- **No check waits without a limit.** Three checks of Automa's port had none,
+  so behind a server that held the port and said nothing, `automa start`
+  itself hung for minutes.
+- **The first start is kept up like every other.** The installer's last step
+  is `automa run` now: it sets Automa up the first time, starts it again when
+  Android or an error stops it, and keeps the record `automa logs` shows.
+- **`automa status` and `automa fix`** say when a process is there and says
+  nothing, and for how long; the Troubleshoot button then stops it and starts
+  Automa again.
+
+If Automa is stuck like this on 1.9.19 and you want it up before updating,
+run these in Termux (the first two end what is stuck):
+
+```
+pkill -9 -f paperclipai
+pkill -9 -f "automa run"
+rm -f ~/.automa/automa.pid
+automa run
+```
+
+### From 1.9.19
 
 The first start after an update no longer stops at a question nobody sees.
+(1.9.19 was the first release signed with the new key: over 1.9.18 or older,
+uninstall the app once.)
 
 **Install it:** 1.9.19 is signed with a new key, so Android can't install it
 over 1.9.18. Uninstall the Automa app, then install this one. Your board,
@@ -1922,6 +1979,7 @@ The full threat model is in `doc/AUTOMA-SECURITY.md`.
 | "App not installed" / "conflicts with an existing package" | The installed Automa was signed with a different key (1.9.18 or older: 1.9.19 has a new one). | Uninstall Automa, then install. Board data lives in Termux and is kept. |
 | "PostgreSQL has pending migrations (...). Refusing to start against a stale schema" after an update (1.9.18 or older) | The new version changes the database, and the start asked on the terminal, where Enter means No. Nothing was changed. | In Termux: `automa run` (it applies the change and starts). 1.9.19 and newer never ask. |
 | Termux "RunCommandService requires allow-external-apps" | Termux hasn't let the app run commands yet. | Use the app's one-tap fix, or run the installer again. |
+| Termux says **Automa is already running** but the app keeps waiting (1.9.19 or older) | An earlier Automa is still there and no longer answers; every command trusted it. | In Termux: `pkill -9 -f paperclipai`, `pkill -9 -f "automa run"`, `rm -f ~/.automa/automa.pid`, then `automa run`. 1.9.20 and newer replace it by themselves. |
 | The connect screen keeps waiting | Automa is still starting (the screen shows its current step and time), it stopped (the screen says so), or the address is wrong. | `automa status` in Termux shows the step; `automa run` follows the start; check the address (not the Wireless debugging one). |
 | "Automa needs Node.js 24.11 or newer" in Termux | Termux packages are old. | `pkg upgrade -y`, then run the install command again. |
 | Termux shows "[Process completed (signal 9)]", or Automa stops while you use it | Android ended Termux's processes: Android 12 and newer limit how many processes apps run in the background, and every Android ends apps when memory runs low. | `automa keep-alive` (once); set Termux's battery use to Unrestricted; close apps you aren't using. `automa logs` shows when it happened. |
@@ -2006,6 +2064,7 @@ Termux, Firebase), `doc/moan.md`, `doc/AUTOMA-SECURITY.md`.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 1.9.20 | 2026-11-29 | A start no longer ends at "Automa is already running" while nothing answers: `automa run` and the installer's last step follow a running Automa until it is ready and replace one that never answers or keeps stopping; the app's Start replaces one silent for five minutes; `automa stop` and `restart` end every Automa in Termux, also a frozen one; port checks have a time limit; the first start is kept up by the launcher. |
 | 1.9.19 | 2026-11-26 | The first start after an update applies the new version's database changes without asking (it asked on the terminal behind the app, and Enter meant No: "Refusing to start against a stale schema"); a refusal gives a phone command; `automa fix` advises `automa run` for it; Node.js 24.11 or newer, as the server needs; no browser tab on the phone. New signing key: uninstall the old app once. |
 | 1.9.18 | 2026-11-22 | `automa update` on a nearly full phone: checks the storage first, makes room with what is safe to clear and says what each step gained, stops before changing anything when there is still too little room (with how much is free and needed), and no longer reports a full phone as a dropped connection after three tries. One database copy per update instead of one per try. `automa fix` clears the same things. |
 | 1.9.17 | 2026-11-22 | App Studio's code screen: open files as tabs, a status line (line and column, language, saved), a key row on phones. A busy free model offers Try again and Ask another model instead (your tap switches; never a silent swap); a new chat starts on a model that is answering. App Inspector: a chat about the app or the open file, on the free models with no key or Claude with your key; an APK opened from a file is decoded in full, and **Decode again** repairs older projects. 50 fixes across App Studio, App Inspector and the free models. The ones you would have noticed: a free model at its daily limit is recognised at once instead of being retried as busy for half a minute; when the daily allowance most free models share is used up, all of them are marked at once and the model offered instead is one that still answers; saves are retried and never reported as someone else's change; switching apps no longer shows the first app's file; a sideways phone gets one pane at a time; and files that are not UTF-8 are read-only in App Inspector instead of being damaged by a save. App Inspector search reads `.toml` and `.tsv`. IMY 1.1.2: `imy import` skips `bazel-out` and `zig-out`. A few waits are longer for slow phones and networks. |

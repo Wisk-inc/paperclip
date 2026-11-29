@@ -1,6 +1,6 @@
 # Automa — your AI company, in your pocket
 
-**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.19
+**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.20
 
 Automa is an Android app that runs a whole company of AI agents for you. You hire
 agents, give them roles, chat with them like teammates, hand them tasks, let them
@@ -530,7 +530,7 @@ update, and a restore never loses the database. Set Termux's battery use to
 **You need:** Android 8.0 or newer, about 100 MB of storage, and internet for the
 AI features.
 
-1. Get the APK from the release zip, or from `releases/android/Automa-1.9.19.apk`
+1. Get the APK from the release zip, or from `releases/android/Automa-1.9.20.apk`
    in this repository.
 2. Copy it to the phone and open it. If Android asks, allow **Install unknown
    apps** for the app you opened it with.
@@ -547,6 +547,14 @@ download. There is no Automa cloud account to create, ever.
 ---
 
 ## What's new
+
+**1.9.20** (29 November 2026) — Automa starts even when an earlier Automa is
+still there and no longer answers. Before, Termux said "Automa is already
+running" and ended while the app kept waiting, and nothing ever replaced the
+stuck one. Now `automa run` and the installer follow a running Automa until
+it is ready, and stop and restart one that never answers. The app's Start
+does the same for one that has said nothing for five minutes, and `automa
+stop` ends every Automa in Termux, also one that ignores being asked.
 
 **1.9.19** (26 November 2026) — The first start after an update no longer
 stops at a question nobody sees. Automa applies a new version's database
