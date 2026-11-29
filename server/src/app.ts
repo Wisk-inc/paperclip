@@ -16,7 +16,7 @@ import {
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { Db } from "@paperclipai/db";
+import { chatEndpoints, type Db } from "@paperclipai/db";
 import {
   derivePaperclipViteHmrPort,
   type DeploymentExposure,
@@ -169,6 +169,7 @@ import {
   isChatPublicationCommitSignal,
 } from "./services/chat-publication-reconciliation.js";
 import { subscribeAllCompanyLiveEvents } from "./services/live-events.js";
+import { createChatReconciliationPacer } from "./chat-reconciliation-pacer.js";
 import { heartbeatService } from "./services/heartbeat.js";
 import { pluginLifecycleManager } from "./services/plugin-lifecycle.js";
 import { createPluginJobCoordinator } from "./services/plugin-job-coordinator.js";
@@ -1244,14 +1245,23 @@ export async function createApp(
         chatReconciliation.notifyPublications();
     },
   );
+  // The lanes run every second only while a chat app is connected; with none
+  // they run on a slow beat (see chat-reconciliation-pacer.ts). A committed
+  // publication still wakes its lanes at once through the signal above.
+  const chatReconciliationPacer = createChatReconciliationPacer({
+    hasEndpoints: async () =>
+      (await db.select({ id: chatEndpoints.id }).from(chatEndpoints).limit(1))
+        .length > 0,
+    reconcile: () => chatReconciliation.reconcile(),
+  });
   let chatPublicationTimer: ReturnType<typeof setInterval> | null = setInterval(
     () => {
-      chatReconciliation.reconcile();
+      chatReconciliationPacer.tick();
     },
     CHAT_PUBLICATION_FLUSH_INTERVAL_MS,
   );
   chatPublicationTimer.unref?.();
-  chatReconciliation.reconcile();
+  chatReconciliationPacer.tick();
   // Abandoned chunked-import spool sweep: hourly (plus once at startup),
   // deleting spool dirs whose transfer saw no activity for 24h and cancelling
   // their still-open ledger runs. Same setInterval + unref + shutdown-clear
@@ -1376,11 +1386,13 @@ export async function createApp(
       jobCoordinator.stop();
       disableFeedbackExportFlushes();
       unsubscribeChatPublicationSignals();
+      chatReconciliationPacer.stop();
       chatReconciliation.stop();
       if (chatPublicationTimer) {
         clearInterval(chatPublicationTimer);
         chatPublicationTimer = null;
       }
+      await chatReconciliationPacer.drain();
       await chatReconciliation.drain();
       if (importTransferSweepTimer) {
         clearInterval(importTransferSweepTimer);

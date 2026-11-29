@@ -548,6 +548,29 @@ link_app() {
 # works through its start), or nothing. It never waits long: a server that
 # Android froze, or one that hangs, still holds the port and says nothing, and
 # a check without a limit hung with it for minutes (automa start never came back).
+# How much memory the server's Node may take. A phone has little to spare, and
+# one that runs out freezes its whole screen. Measured on the idle server: left
+# alone, the space for new objects grows to 128 MB; with 16 MB halves the server
+# takes about 90 MB less. The rest of the heap is capped by the phone's memory
+# (a fifth of it, between 512 and 1024 MB; the idle server uses about 280):
+# past that the server ends and this launcher starts it again, where before it
+# could grow until the phone stopped answering. ~/.automa/node-heap-mb holds
+# another cap for a phone that needs one.
+node_memory_flags() {
+  local total_kb heap
+  total_kb="\$(awk '/^MemTotal:/ { print \$2; exit }' "\${AUTOMA_MEMINFO:-/proc/meminfo}" 2>/dev/null || true)"
+  case "\$total_kb" in ''|*[!0-9]*) total_kb=0 ;; esac
+  heap=\$((total_kb / 1024 / 5))
+  [ "\$heap" -ge 512 ] || heap=512
+  [ "\$heap" -le 1024 ] || heap=1024
+  [ "\$total_kb" -gt 0 ] || heap=768
+  if [ -s "$automa_home/node-heap-mb" ]; then
+    read -r asked < "$automa_home/node-heap-mb" || true
+    case "\${asked:-}" in ''|*[!0-9]*) ;; *) [ "\$asked" -ge 256 ] && heap="\$asked" ;; esac
+  fi
+  node_flags=("--max-semi-space-size=\${AUTOMA_NODE_SEMI_MB:-16}" "--max-old-space-size=\${AUTOMA_NODE_HEAP_MB:-\$heap}")
+}
+
 automa_state() {
   node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(\${1:-5000}) }).then(async (r) => { if (!r.ok) return; const b = await r.json().catch(() => null); console.log(b && b.status === 'ok' ? 'ready' : 'starting'); }, () => {})" 2>/dev/null || true
 }
@@ -1073,11 +1096,12 @@ if [ "\${1:-}" = "run" ]; then
     # So the installer's last step is this launcher too, and the very first
     # start is kept up, noted and stoppable like any other.
     if [ -f "\$config_file" ]; then server_args=("\$@"); else server_args=(onboard --yes); fi
+    node_memory_flags
     if [ -n "\$safe_reason" ]; then
       echo "Starting Automa in safe mode: the board opens, while agents, schedules and plugins stay off until a normal start (Restart normally on the board, or automa restart)." >&2
-      PAPERCLIP_SAFE_MODE=1 AUTOMA_SAFE_REASON="\$safe_reason" AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
+      PAPERCLIP_SAFE_MODE=1 AUTOMA_SAFE_REASON="\$safe_reason" AUTOMA_LAUNCHER=1 node "\${node_flags[@]}" "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
     else
-      AUTOMA_LAUNCHER=1 node "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
+      AUTOMA_LAUNCHER=1 node "\${node_flags[@]}" "$server_dir/node_modules/paperclipai/dist/index.js" "\${server_args[@]}" &
     fi
     child=\$!
     # Which server this is and since when: automa start reads it to tell one
@@ -1143,7 +1167,8 @@ if [ "\${1:-}" = "onboard" ]; then
   echo "\$\$" > "$automa_home/automa.pid"
   rm -f "$automa_home/automa.child"
 fi
-exec node "$server_dir/node_modules/paperclipai/dist/index.js" "\$@"
+node_memory_flags
+exec node "\${node_flags[@]}" "$server_dir/node_modules/paperclipai/dist/index.js" "\$@"
 LAUNCHER
 chmod 700 "$PREFIX/bin/automa"
 

@@ -1336,6 +1336,38 @@ describe("the automa command's backup and restore", () => {
       expect(await serverStarts()).toHaveLength(6);
     }, 60_000);
 
+    // A phone that runs out of memory freezes its whole screen. The server's
+    // Node is started with a small space for new objects and a cap on the rest
+    // of its heap that follows the phone's memory.
+    it("starts the server with memory limits that follow the phone's memory", async () => {
+      await installAutoma();
+      const meminfo = path.join(root, "meminfo");
+      const flags = async (totalKb: number | null, env: Record<string, string> = {}) => {
+        await writeFile(path.join(root, "calls.log"), "");
+        if (totalKb === null) await rm(meminfo, { force: true });
+        else await writeFile(meminfo, `MemTotal:       ${totalKb} kB\nMemFree:          100000 kB\n`);
+        const { ended } = supervise(["run"], { AUTOMA_MEMINFO: meminfo, ...env });
+        expect(await ended).toBe(0);
+        const [start] = await serverStarts();
+        return start!.replace(/^server /, "").split(" /")[0];
+      };
+      // A fifth of the phone's memory, never under 512 MB or over 1024 MB.
+      expect(await flags(3_700_000)).toBe("--max-semi-space-size=16 --max-old-space-size=722");
+      expect(await flags(1_900_000)).toBe("--max-semi-space-size=16 --max-old-space-size=512");
+      expect(await flags(11_600_000)).toBe("--max-semi-space-size=16 --max-old-space-size=1024");
+      // The phone's memory cannot be read: a middle value.
+      expect(await flags(null)).toBe("--max-semi-space-size=16 --max-old-space-size=768");
+      // A cap of the person's own, in the file the troubleshooter names, and one for a single start.
+      await writeFile(path.join(root, "home", ".automa", "node-heap-mb"), "1536\n");
+      expect(await flags(3_700_000)).toBe("--max-semi-space-size=16 --max-old-space-size=1536");
+      expect(await flags(3_700_000, { AUTOMA_NODE_HEAP_MB: "900", AUTOMA_NODE_SEMI_MB: "8" })).toBe("--max-semi-space-size=8 --max-old-space-size=900");
+      // Not a number, or too small to start with: the phone's own value.
+      await writeFile(path.join(root, "home", ".automa", "node-heap-mb"), "lots\n");
+      expect(await flags(3_700_000)).toBe("--max-semi-space-size=16 --max-old-space-size=722");
+      await writeFile(path.join(root, "home", ".automa", "node-heap-mb"), "64\n");
+      expect(await flags(3_700_000)).toBe("--max-semi-space-size=16 --max-old-space-size=722");
+    }, 60_000);
+
     it("starts normally again at once when the board asks (exit 75), and stays normal", async () => {
       await installAutoma();
       // Three quick stops, the fallback safe start, then Restart normally on the board.
@@ -1359,7 +1391,8 @@ describe("the automa command's backup and restore", () => {
       expect(starts).toHaveLength(1);
       expect(starts[0]).toContain("safe=1 reason=asked launcher=1");
       expect(starts[0]).not.toContain("--safe");
-      expect(starts[0]).toMatch(/^server \S*dist\/index\.js run safe=/);
+      // Node's memory limits, the server, then `run` alone: --safe is the launcher's word, not the server's.
+      expect(starts[0]).toMatch(/^server (--max-\S+ )*\S*dist\/index\.js run safe=/);
 
       const started = await runFile(automa(), ["start", "--safe"]);
       expect(started.out).toContain("Automa is starting in safe mode");
@@ -1880,7 +1913,8 @@ describe("the automa command's backup and restore", () => {
         const result = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
         expect(result.out).toContain("Only 97 MB of storage is free.");
         expect(result.out).toContain("Fixed: Removed the previous start's log.");
-        expect(result.out).toContain("The log says: Automa ran out of memory.");
+        expect(result.out).toContain("The log says: Automa ran out of the memory it is allowed.");
+        expect(result.out).toContain("echo 1536 > ~/.automa/node-heap-mb");
         expect(result.out).toContain("Newest backup: automa-hourly-20261116-200000.sql.gz");
         expect(result.code).toBe(1);
         await expect(stat(backup)).resolves.toBeTruthy();

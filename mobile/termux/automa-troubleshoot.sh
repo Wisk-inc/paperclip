@@ -335,7 +335,7 @@ if [ -n "$logs" ]; then
   }
   explain_log 'EADDRINUSE|Port 3100 is already in use' "port 3100 was taken by something else." "automa restart stops every Automa in this Termux and starts it again; if another program holds the port, restarting the phone ends it. Run: automa restart"
   explain_log 'ENOSPC|No space left on device' "the phone ran out of storage." "See Storage above."
-  explain_log 'heap out of memory|Allocation failed' "Automa ran out of memory." "Close other apps; safe mode (automa restart --safe) uses much less."
+  explain_log 'heap out of memory|Allocation failed' "Automa ran out of the memory it is allowed." "Automa keeps to a share of the phone's memory so the phone does not freeze; safe mode (automa restart --safe) uses much less. To allow more on a phone with memory to spare (in MB): echo 1536 > ~/.automa/node-heap-mb   Then run: automa restart"
   explain_log 'ECONNREFUSED[^ ]* 127\.0\.0\.1:5432|database system is (starting up|shutting down)' "the database wasn't reachable." "See Database above; automa troubleshoot --start starts both."
   explain_log 'password authentication failed' "the database refused Automa's password." "See Database above."
   explain_log 'Cannot find module|ERR_MODULE_NOT_FOUND' "part of Automa's server is missing." "In the Automa app, open the setup screen, tap Send to Termux, then run: automa update"
