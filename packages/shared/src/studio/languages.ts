@@ -46,6 +46,12 @@ export interface StudioInstallHints {
   mac: string | null;
   /** Anything else worth knowing (for example "needs internet for npm install"). */
   note?: string;
+  /**
+   * A tool Automa installs itself, with the installer the Terminals page uses
+   * (`linux-setup.sh install <tool>`), on every kind of host: IMY, which no
+   * package manager carries.
+   */
+  automa?: "imy";
 }
 
 export interface StudioLanguage {
@@ -241,6 +247,13 @@ export const STUDIO_LANGUAGES: readonly StudioLanguage[] = [
   cli("typescript", "TypeScript", "TS", "#3178C6", "popular", "index.ts",
     `const greet = (name: string): string => \`Hello, \${name}!\`;\nconsole.log(greet("world"));\n`,
     "node index.ts", "node", { ...NODE_INSTALL, note: "Needs Node.js 23.6 or newer (runs TypeScript directly)." }, "TypeScript", "JavaScript with types, run by Node.js", { aliases: ["ts"], popular: true }),
+  // Automa's own language. It was a tool on the Terminals page only, so nobody
+  // looking for a language to start an app in found it.
+  cli("imy", "IMY", "IMY", "#7C3AED", "scripting", "main.imy",
+    `# ("prints a greeting with the user's name and how many letters the name has")\nname = "Ava"\nletters = count(name)\nshow ("Hello, " + name + "!")\nshow ("Your name has " + letters + " letters.")\n`,
+    "imy run main.imy", "imy",
+    { termux: null, debian: null, mac: null, automa: "imy", note: "Automa installs IMY and runs it on its free models, so no key is needed." },
+    "Python", "Write a blueprint in your own syntax; IMY compiles and runs it", { aliases: ["imagenery", "blueprint"], popular: true }),
   {
     id: "html",
     name: "Website (HTML, CSS & JS)",
@@ -728,4 +741,6 @@ const STUDIO_EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
   d: "D", v: "Go", odin: "Go", asm: "Gas", r: "R", jl: "Julia", sql: "SQL", m: "Octave", f90: "Fortran", cob: "Cobol",
   pas: "Pascal", adb: "Ada", bas: "VB.NET", st: "Smalltalk", bf: "Brainfuck", yaml: "YAML", yml: "YAML", toml: "TOML",
   xml: "XML", svg: "XML", vue: "Vue", svelte: "Svelte", txt: "Plain Text", csproj: "XML",
+  // IMY has no syntax of its own (each blueprint invents one); its comments and strings read like Python's.
+  imy: "Python",
 };

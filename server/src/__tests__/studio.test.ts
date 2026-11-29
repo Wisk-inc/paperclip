@@ -21,6 +21,7 @@ import {
 } from "../services/studio/files.js";
 import { detectStudioLanguage, nameIsClaimed, normalizeShareCode, studioService, validateGitUrl } from "../services/studio/service.js";
 import { studioChildEnv } from "../services/studio/runner.js";
+import { clearToolchainCache, installCommandFor, installExecCommandFor, toolchainStatus, userBinDir } from "../services/studio/toolchains.js";
 
 // `git clone` without a network: the files a test sets here appear as the cloned repository. Everything else runs as it is.
 const cloned = vi.hoisted(() => ({ files: null as Record<string, string> | null }));
@@ -313,6 +314,75 @@ describe("Studio language catalog", () => {
     expect(studioEditorLanguageForPath("src/App.tsx")).toBe("TSX");
     expect(studioEditorLanguageForPath("main.py")).toBe("Python");
     expect(studioEditorLanguageForPath("Dockerfile")).toBe("Dockerfile");
+  });
+});
+
+// IMY was a tool on the Terminals page only: nobody looking for a language to
+// start an app in found it.
+describe("IMY in Studio", () => {
+  const imy = () => STUDIO_LANGUAGES.find((language) => language.id === "imy")!;
+  const savedHome = process.env.HOME;
+  const savedPath = process.env.PATH;
+  let home = "";
+  beforeEach(async () => {
+    home = await mkdtemp(path.join(os.tmpdir(), "studio-imy-"));
+    process.env.HOME = home;
+    clearToolchainCache();
+  });
+  afterEach(async () => {
+    process.env.HOME = savedHome;
+    process.env.PATH = savedPath;
+    clearToolchainCache();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("is a language to start an app in, listed with the popular ones and found by name", () => {
+    expect(imy()).toMatchObject({ name: "IMY", kind: "cli", entry: "main.imy", run: "imy run main.imy", requires: "imy", popular: true });
+    // The starter is IMY's own hello: its first line is the header every blueprint needs.
+    expect(imy().files["main.imy"]).toMatch(/^# \("prints a greeting[^\n]*"\)\nname = "Ava"\n/);
+    expect(searchStudioLanguages("imy")[0]?.id).toBe("imy");
+    expect(searchStudioLanguages("imagenery")[0]?.id).toBe("imy");
+    // Among the first few, where the picker shows them without scrolling.
+    expect(STUDIO_LANGUAGES.findIndex((language) => language.id === "imy")).toBeLessThan(5);
+    expect(studioEditorLanguageForPath("main.imy")).toBe("Python");
+  });
+
+  it("is what an imported project with a blueprint in it is taken for", () => {
+    expect(detectStudioLanguage(["main.imy"])).toBe("imy");
+    expect(detectStudioLanguage(["notes.imy", "helper.py", "README.md"])).toBe("imy");
+    expect(detectStudioLanguage(["main.py"])).toBe("python");
+  });
+
+  it("is installed by Automa's own installer on every kind of host, never by a package manager", () => {
+    for (const platform of ["termux", "debian", "mac", "other"] as const) {
+      expect(installCommandFor(imy(), platform)).toBe("Automa's IMY installer");
+      const exec = installExecCommandFor(imy(), platform)!;
+      expect(exec).toMatch(/^'bash' '[^']*linux-setup\.sh' 'install' 'imy'$/);
+      expect(exec).not.toMatch(/sudo|pkg install|apt-get|brew/);
+    }
+  });
+
+  it("is found where the installer links it on a computer, and is on the path of what Studio runs", async () => {
+    process.env.PATH = "/usr/bin:/bin";
+    expect(toolchainStatus(imy())).toMatchObject({ available: false, installCommand: "Automa's IMY installer" });
+    expect(userBinDir()).toBe(path.join(home, ".local", "bin"));
+    await mkdir(userBinDir(), { recursive: true });
+    await writeFile(path.join(userBinDir(), "imy"), "#!/bin/sh\n", { mode: 0o755 });
+    clearToolchainCache();
+    expect(toolchainStatus(imy())).toMatchObject({ available: true, installCommand: null });
+    expect(studioChildEnv().PATH!.split(path.delimiter)).toContain(userBinDir());
+    // Not twice when it is already there.
+    process.env.PATH = `/usr/bin:${userBinDir()}:/bin`;
+    expect(studioChildEnv().PATH!.split(path.delimiter).filter((dir) => dir === userBinDir())).toHaveLength(1);
+  });
+
+  it("runs on Automa's free models: what Studio starts is handed the bridge, as the IMY terminal is", () => {
+    const env = studioChildEnv({ PORT: "4000" });
+    expect(env.AUTOMA_IMY_BRIDGE_SCRIPT).toMatch(/free-complete\.mjs$/);
+    // On a computer: this server's own Node runs it. The path is one word whatever is in it.
+    expect(env.IMY_AUTOMA_BRIDGE).toBe(`'${process.execPath}' '${env.AUTOMA_IMY_BRIDGE_SCRIPT}'`);
+    // The service token is in the bridge, never in the environment.
+    for (const key of Object.keys(env)) expect(key).not.toMatch(/SECRET|TOKEN|PASSWORD|API_KEY/i);
   });
 });
 

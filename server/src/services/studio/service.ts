@@ -145,6 +145,8 @@ export function detectStudioLanguage(files: readonly string[]): string {
     if (any(/^vite\.config\./)) return "vite-react";
     return any(/\.tsx?$/) && !any(/\.jsx?$/) ? "typescript" : "javascript";
   }
+  // A blueprint is IMY's whatever sits beside it (IMY compiles to Python, JavaScript and others).
+  if (any(/\.imy$/)) return "imy";
   if (has("requirements.txt") || has("pyproject.toml") || any(/\.py$/)) return "python";
   if (has("go.mod") || any(/\.go$/)) return "go";
   if (has("Cargo.toml") || any(/\.rs$/)) return "rust";

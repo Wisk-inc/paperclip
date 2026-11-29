@@ -251,6 +251,26 @@ mkdir -p "$HOME/.local/bin"
 ln -sf "$venv/bin/imy" "$HOME/.local/bin/imy"
 '
 
+# `imy` from Termux itself. On a phone IMY lives in the Debian layer, and what
+# runs a project (App Studio, an agent, a Termux shell) is outside it and found
+# no `imy`. This small command runs IMY in the layer, in the folder it was
+# called from, and hands it Automa's free-models bridge when Automa started it
+# (AUTOMA_IMY_BRIDGE_SCRIPT; in the layer the bridge runs on Debian's own Node).
+write_imy_command() {
+  local target="$PREFIX/bin/imy"
+  mkdir -p "$PREFIX/bin"
+  {
+    printf '#!%s\n' "$PREFIX/bin/bash"
+    printf '# Written by Automa (linux-setup.sh install imy): runs IMY in the Debian layer.\n'
+    printf 'bridge=""\n'
+    printf '[ -z "${AUTOMA_IMY_BRIDGE_SCRIPT:-}" ] || bridge="node $(printf %%q "$AUTOMA_IMY_BRIDGE_SCRIPT")"\n'
+    printf 'exec proot-distro login %s --bind %q -- bash -lc %q imy "$PWD" "$bridge" "$@"\n' "$DISTRO" "$(dirname "$PREFIX")" \
+      'export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"; [ -z "$2" ] || export IMY_AUTOMA_BRIDGE="$2"; cd "$1" 2>/dev/null || true; shift 2; exec imy "$@"'
+  } > "$target.new"
+  chmod 755 "$target.new"
+  mv -f "$target.new" "$target"
+}
+
 install_imy() {
   local package result=0
   package="$(imy_package)"
@@ -294,6 +314,7 @@ install_imy() {
       warn "IMY is installed but not answering in Debian yet. Open Terminals > Shell and run: proot-distro login debian -- imy --version"
       exit 1
     fi
+    write_imy_command
     # The free models reach IMY through a small Node program Automa ships.
     if ! indeb 'command -v node >/dev/null 2>&1'; then
       warn "IMY is installed, but Debian has no Node.js, which its free models need. Open Terminals > Shell and run: proot-distro login debian -- apt-get install -y nodejs   Or give IMY a key of your own with: imy init"

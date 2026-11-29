@@ -244,7 +244,7 @@ async function fakeProotDistro(loginExtra: string[] = []) {
     // login debian [--bind <files>] -- bash -lc <script>
     `  login) shift 2; [ "$1" = --bind ] && shift 2; [ "$1" = -- ] && shift`,
     ...loginExtra,
-    `    [ "$1" = bash ] && [ "$2" = -lc ] && exec bash -c "$3"; exec "$@";;`,
+    `    [ "$1" = bash ] && [ "$2" = -lc ] && exec bash -c "$3" "\${@:4}"; exec "$@";;`,
     `esac`,
   ].join("\n"));
 }
@@ -541,6 +541,39 @@ describe("linux-setup.sh installing IMY", () => {
     expect(second.code).toBe(0);
     expect((await pythonCalls()).filter((line) => line.startsWith("python3 -m venv"))).toEqual([]);
     expect(await pythonCalls()).toContain(`python3 -m pip install --quiet --disable-pip-version-check --upgrade ${wheel}`);
+  });
+
+  // On a phone IMY lives in the Debian layer. What runs a project (App Studio,
+  // an agent, a Termux shell) is outside it and found no `imy` at all.
+  it("leaves an imy command in Termux that runs IMY in Debian, in the folder it was called from", async () => {
+    await fakeDebian();
+    expect((await run("terminals/linux-setup.sh", ["install", "imy"])).code).toBe(0);
+    const command = path.join(prefix, "bin", "imy");
+    expect((await stat(command)).mode & 0o111).not.toBe(0);
+    // IMY itself, as Debian has it: says where it runs, what it was handed, and its bridge.
+    await writeFile(path.join(home(), ".local", "bin", "imy"), '#!/usr/bin/env bash\necho "in=$PWD"; echo "bridge=${IMY_AUTOMA_BRIDGE:-none}"; printf "arg=%s\\n" "$@"\n');
+    const project = path.join(root, "My Project");
+    await mkdir(project, { recursive: true });
+    await writeFile(path.join(root, "calls.log"), "");
+    const ran = await new Promise<{ code: number; out: string }>((resolve) => {
+      execFile("bash", [command, "run", "main.imy", "--to", "java script"], { env: phoneEnv({ AUTOMA_IMY_BRIDGE_SCRIPT: "/files/Automa's dist/free-complete.mjs" }), cwd: project, timeout: 30_000 }, (error, stdout, stderr) =>
+        resolve({ code: error ? Number((error as { code?: number }).code ?? 1) : 0, out: `${stdout}${stderr}` }),
+      );
+    });
+    expect(ran.code, ran.out).toBe(0);
+    expect(ran.out).toContain(`in=${project}\n`);
+    // Debian's own Node runs the bridge; the path arrives as one word whatever is in it.
+    expect(ran.out).toContain(`bridge=node /files/Automa\\'s\\ dist/free-complete.mjs\n`);
+    expect(ran.out).toContain("arg=run\narg=main.imy\narg=--to\narg=java script\n");
+    // The files tree is bound in, so the project folder is the same folder in Debian.
+    expect(await calls()).toContain(`proot-distro login debian --bind ${path.dirname(prefix)} -- bash -lc`);
+
+    // From a plain Termux shell, with no Automa around it: IMY's own setting decides.
+    const plain = await new Promise<string>((resolve) => {
+      execFile("bash", [command, "--version"], { env: phoneEnv(), cwd: project, timeout: 30_000 }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`));
+    });
+    expect(plain).toContain("bridge=none\n");
+    expect(plain).toContain("arg=--version\n");
   });
 
   it("starts the virtual environment again when an older Python left it without pip", async () => {

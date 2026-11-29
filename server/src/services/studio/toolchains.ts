@@ -1,7 +1,9 @@
 import { accessSync, constants, existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { STUDIO_LANGUAGES, type StudioLanguage, type StudioToolchainStatus } from "@paperclipai/shared";
+import { setupScriptArgv } from "../terminals/linux-layer.js";
 
 export type StudioHostPlatform = StudioToolchainStatus["platform"];
 
@@ -41,9 +43,19 @@ export function clearToolchainCache() {
   lookupCache.clear();
 }
 
+/**
+ * Where a person's own tools are linked (pipx, and Automa's IMY installer on a
+ * computer): looked in as well as PATH, and put on the PATH of what Studio runs.
+ */
+export function userBinDir(home: string = os.homedir()): string {
+  return path.join(home, ".local", "bin");
+}
+
 /** The command that installs a language's toolchain on this host, when we know one. */
 export function installCommandFor(language: StudioLanguage, platform = studioHostPlatform()): string | null {
   if (!language.requires) return null;
+  // Automa's own installer, the same on every host (what people see is its name, not a command of theirs to type).
+  if (language.install.automa) return `Automa's ${language.name} installer`;
   if (platform === "termux") return language.install.termux ? `pkg install -y ${language.install.termux}` : null;
   if (platform === "debian") return language.install.debian ? `sudo apt-get install -y ${language.install.debian}` : null;
   if (platform === "mac") return language.install.mac ? `brew install ${language.install.mac}` : null;
@@ -70,13 +82,14 @@ function shellQuote(value: string): string {
 export function installExecCommandFor(language: StudioLanguage, platform = studioHostPlatform()): string | null {
   const shown = installCommandFor(language, platform);
   if (!shown) return null;
+  if (language.install.automa) return setupScriptArgv("install", language.install.automa).map(shellQuote).join(" ");
   if (platform === "termux" && language.install.termux) return `bash ${shellQuote(termuxPkgScript())} ${language.install.termux}`;
   return shown;
 }
 
 export function toolchainStatus(language: StudioLanguage): StudioToolchainStatus {
   const platform = studioHostPlatform();
-  const available = !language.requires || findOnPath(language.requires) !== null;
+  const available = !language.requires || findOnPath(language.requires, [userBinDir()]) !== null;
   return {
     languageId: language.id,
     requires: language.requires,

@@ -8,6 +8,8 @@ import path from "node:path";
 import { pipeline } from "node:stream";
 import type { StudioConsoleLine, StudioRunState } from "@paperclipai/shared";
 import { logger } from "../../middleware/logger.js";
+import { freeCompleteScript } from "../terminals/registry.js";
+import { userBinDir } from "./toolchains.js";
 
 const CONSOLE_LIMIT = 3350;
 const LINE_LIMIT = 4000;
@@ -23,7 +25,27 @@ export function studioChildEnv(extra: Record<string, string> = {}): NodeJS.Proce
     if (value === undefined || SECRET_ENV.test(key)) continue;
     env[key] = value;
   }
-  return { ...env, FORCE_COLOR: "0", NO_COLOR: "1", PYTHONUNBUFFERED: "1", BROWSER: "none", CI: "1", ...extra };
+  // The person's own tools (~/.local/bin: pipx, and IMY on a computer) run by name.
+  const userBin = userBinDir();
+  const dirs = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  if (!dirs.includes(userBin)) env.PATH = [...dirs, userBin].join(path.delimiter);
+  // IMY compiles with Automa's free models through a small bridge, as it does
+  // on the Terminals page: no key is needed, and the service token stays
+  // inside the bridge. On a phone IMY runs in the Debian layer on Debian's own
+  // Node, so the `imy` command there is handed the script alone.
+  const bridge = freeCompleteScript();
+  const shq = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  return {
+    ...env,
+    IMY_AUTOMA_BRIDGE: `${shq(process.execPath)} ${shq(bridge)}`,
+    AUTOMA_IMY_BRIDGE_SCRIPT: bridge,
+    FORCE_COLOR: "0",
+    NO_COLOR: "1",
+    PYTHONUNBUFFERED: "1",
+    BROWSER: "none",
+    CI: "1",
+    ...extra,
+  };
 }
 
 export async function freePort(): Promise<number> {
