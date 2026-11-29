@@ -168,6 +168,10 @@ in Termux.
   Claude's models under **Claude · your Anthropic key**. Picking one moves the
   agent onto the Claude runtime with that key. A Claude model picked from the
   OpenRouter list switches the same way.
+- A new chat's first screen said "Add a key" whatever was saved, and for an
+  agent on the free models its link went to adding an OpenRouter key. With a
+  key saved it now says so and how to use it; with none, the link opens the
+  keys page for you to choose.
 
 **IMY in App Studio**
 - IMY is now a language to start an app in (App Studio, then New app): a

@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ImagePlus, KeyRound, MessageCircleQuestion, Sparkles, type LucideIcon } from "lucide-react";
-import { AGENT_ROLE_LABELS, type Agent, type AgentRole } from "@paperclipai/shared";
+import { AGENT_ROLE_LABELS, aiConnectionBindingSchema, type Agent, type AgentRole } from "@paperclipai/shared";
 import { agentsApi } from "@/api/agents";
+import { aiConnectionsApi } from "@/api/ai-connections";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { aiProviderForAdapter } from "@/components/ai-connections/AiConnectionField";
 import { insertIntoComposer } from "@/lib/composer-insert";
@@ -10,7 +11,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { Link } from "@/lib/router";
 import { cn, relativeTime } from "@/lib/utils";
 import { agentStatusDotClass, agentStatusLabel, EditAgentButton } from "./AgentChatHeader";
-import { connectKeyHref } from "./ByokKeysCard";
+import { BYOK_PROVIDERS, connectKeyHref } from "./ByokKeysCard";
 import { ROLE_PROMPTS, roleIcon } from "./role-icons";
 
 function Tip({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
@@ -34,7 +35,20 @@ function Tip({ icon: Icon, children }: { icon: LucideIcon; children: React.React
 export function ChatWelcome({ agent }: { agent: Agent }) {
   const roleLabel = AGENT_ROLE_LABELS[agent.role as AgentRole] ?? agent.role;
   const RoleIcon = roleIcon(agent.role);
-  const keyProvider = aiProviderForAdapter(agent.adapterType) ?? "openrouter";
+  // The key this agent's runtime takes; none for one on the free models, which
+  // is then sent to the keys page to choose (it used to be sent to add an
+  // OpenRouter key, whatever key the person had).
+  const keyProvider = aiProviderForAdapter(agent.adapterType);
+  // The person's saved keys, from the list the model picker reads.
+  const connections = useQuery({
+    queryKey: ["ai-connections", agent.companyId, agent.id],
+    queryFn: () => aiConnectionsApi.list(agent.companyId, agent.id),
+  });
+  const savedKeys = BYOK_PROVIDERS.filter(({ provider }) =>
+    (connections.data?.connections ?? []).some((connection) => connection.provider === provider && connection.status === "connected" && !connection.unavailableReason),
+  );
+  const binding = aiConnectionBindingSchema.safeParse((agent.runtimeConfig as Record<string, unknown> | undefined)?.aiConnection).data;
+  const runsOnKey = binding ? savedKeys.find((key) => key.provider === binding.provider) : undefined;
   const prompts = ROLE_PROMPTS[agent.role as AgentRole] ?? ROLE_PROMPTS.general ?? [];
   const agents = useQuery({
     queryKey: queryKeys.agents.list(agent.companyId),
@@ -113,9 +127,22 @@ export function ChatWelcome({ agent }: { agent: Agent }) {
         <Tip icon={MessageCircleQuestion}>
           <span className="font-medium text-foreground">Ask, plan, or hand off.</span> Pick a mode under the message box: Ask just answers, Plan proposes a plan for you to approve, Auto lets {agent.name} start the work.
         </Tip>
+        {/* A person with a key saved was still told to add one. */}
         <Tip icon={KeyRound}>
-          <span className="font-medium text-foreground">Use your own API key.</span>{" "}
-          <Link to={connectKeyHref(keyProvider)} className="font-medium text-primary">Add a key</Link> so {agent.name} runs on your account.
+          {runsOnKey ? (
+            <span data-slot="key-tip" data-state="in-use">
+              <span className="font-medium text-foreground">Running on your {runsOnKey.name} key.</span> Tap the model at the top to pick another model.
+            </span>
+          ) : savedKeys.length > 0 ? (
+            <span data-slot="key-tip" data-state="saved">
+              <span className="font-medium text-foreground">Your {savedKeys[0]!.name} key is saved.</span> Tap the model at the top and pick a model under your key, so {agent.name} runs on your account.
+            </span>
+          ) : (
+            <span data-slot="key-tip" data-state="none">
+              <span className="font-medium text-foreground">Use your own API key.</span>{" "}
+              <Link to={keyProvider ? connectKeyHref(keyProvider) : "/company/settings/api-keys"} className="font-medium text-primary">Add a key</Link> so {agent.name} runs on your account.
+            </span>
+          )}
         </Tip>
       </ul>
     </div>

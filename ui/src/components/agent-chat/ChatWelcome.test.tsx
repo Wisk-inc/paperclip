@@ -9,6 +9,8 @@ import { MemoryRouter } from "@/lib/router";
 import { ChatWelcome } from "./ChatWelcome";
 
 vi.mock("@/api/agents", () => ({ agentsApi: { list: vi.fn(async () => []) } }));
+const mockConnections = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock("@/api/ai-connections", () => ({ aiConnectionsApi: mockConnections }));
 vi.mock("./AgentChatHeader", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./AgentChatHeader")>()),
   EditAgentButton: () => null,
@@ -25,6 +27,7 @@ describe("ChatWelcome status dot", () => {
   let container: HTMLDivElement;
   let root: Root;
   beforeEach(() => {
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [] });
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -53,5 +56,79 @@ describe("ChatWelcome status dot", () => {
     expect((await dotFor("pending_approval"))?.className).toContain("bg-amber-500");
     expect((await dotFor("idle"))?.className).toContain("bg-emerald-500");
     expect(await dotFor("terminated")).toBeNull();
+  });
+});
+
+// A person with an Anthropic key saved was still told "Add a key", and the
+// link took them to add an OpenRouter key.
+describe("ChatWelcome and the person's API key", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [] });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const key = (provider: string) => ({ id: `c-${provider}`, grantId: "g1", companyId: "c1", provider, method: "api_key", name: "Mine", ownership: "personal", isDefault: true, status: "connected" });
+
+  async function tipFor(agent: Agent) {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ThemeProvider>
+            <MemoryRouter>
+              <ChatWelcome agent={agent} />
+            </MemoryRouter>
+          </ThemeProvider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return container.querySelector('[data-slot="key-tip"]')!;
+  }
+
+  it("offers to add a key when none is saved, without choosing the provider for an agent on the free models", async () => {
+    const tip = await tipFor(agentWith("idle"));
+    expect(tip.getAttribute("data-state")).toBe("none");
+    expect(tip.textContent).toContain("Use your own API key.");
+    // The keys page itself (the router puts the organization's prefix before it), with no provider chosen.
+    expect(tip.querySelector("a")?.getAttribute("href")).toMatch(/\/company\/settings\/api-keys$/);
+  });
+
+  it("names the runtime's own provider when the agent has one", async () => {
+    const tip = await tipFor({ ...agentWith("idle"), adapterType: "claude_local" } as Agent);
+    expect(tip.querySelector("a")?.getAttribute("href")).toMatch(/\/company\/settings\/api-keys\?add=anthropic$/);
+  });
+
+  it("says the key is saved, and how to use it, instead of asking for one again", async () => {
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [key("anthropic")] });
+    const tip = await tipFor(agentWith("idle"));
+    expect(tip.getAttribute("data-state")).toBe("saved");
+    expect(tip.textContent).toContain("Your Anthropic key is saved.");
+    expect(tip.textContent).toContain("Tap the model at the top and pick a model under your key");
+    expect(tip.textContent).not.toContain("Add a key");
+    expect(tip.querySelector("a")).toBeNull();
+  });
+
+  it("says so when the agent already runs on the person's key", async () => {
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [key("anthropic")] });
+    const agent = { ...agentWith("idle"), adapterType: "claude_local", runtimeConfig: { aiConnection: { provider: "anthropic", method: "api_key", mode: "responsible_user" } } } as unknown as Agent;
+    const tip = await tipFor(agent);
+    expect(tip.getAttribute("data-state")).toBe("in-use");
+    expect(tip.textContent).toContain("Running on your Anthropic key.");
+  });
+
+  it("does not count a key that this agent cannot use", async () => {
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [{ ...key("anthropic"), unavailableReason: "membership_missing" }] });
+    const tip = await tipFor(agentWith("idle"));
+    expect(tip.getAttribute("data-state")).toBe("none");
   });
 });
