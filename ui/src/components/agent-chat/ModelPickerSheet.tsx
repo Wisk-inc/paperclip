@@ -35,8 +35,26 @@ interface ModelEntry {
   id: string;
   name: string;
   provider: ModelProvider;
-  /** `runtime`: the agent's current runtime; `openrouter`: any model through your OpenRouter key; `free`: free models, no key. */
-  source: "runtime" | "openrouter" | "free";
+  /**
+   * `runtime`: the agent's current runtime; `openrouter`: any model through your OpenRouter key;
+   * `free`: free models, no key; `claude`: Claude's own models through your Anthropic key.
+   */
+  source: "runtime" | "openrouter" | "free" | "claude";
+}
+
+/**
+ * The same Claude model under its two names: OpenRouter's
+ * ("openrouter/anthropic/claude-sonnet-4.5") and Anthropic's own
+ * ("claude-sonnet-4-5-20250929") both give "claude-sonnet-4-5".
+ */
+export function claudeModelKey(id: string): string {
+  return id
+    .replace(/^openrouter\//, "")
+    .replace(/^anthropic\//, "")
+    .replace(/:.*$/, "")
+    .replace(/\./g, "-")
+    .replace(/-\d{8}$/, "")
+    .toLowerCase();
 }
 
 interface ModelSwitch {
@@ -526,6 +544,26 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
     return providers;
   }, [connections.data]);
   const hasOpenRouterKey = connected.has("openrouter");
+  // A person whose key is Anthropic's own runs Claude with it, on the Claude
+  // runtime. The picker knew only "your runtime", "free" and "OpenRouter", so
+  // every Claude model asked such a person for an OpenRouter key.
+  const runsOnClaude = agent.adapterType === "claude_local";
+  const hasAnthropicKey = connected.has("anthropic");
+  const claudeModels = useQuery({
+    queryKey: queryKeys.agents.adapterModels(companyId, "claude_local", null),
+    queryFn: () => agentsApi.adapterModels(companyId, "claude_local"),
+    enabled: open && hasAnthropicKey && !runsOnClaude,
+    staleTime: 5 * 60_000,
+  });
+  const claudeEntries = useMemo(
+    () => (hasAnthropicKey && !runsOnClaude ? toEntries(claudeModels.data, "claude", "claude_local") : []),
+    [hasAnthropicKey, runsOnClaude, claudeModels.data],
+  );
+  /** The Claude model a row of the OpenRouter list names, when the Anthropic key can run it. */
+  const withAnthropicKey = (entry: ModelEntry): ModelEntry | undefined =>
+    entry.source === "openrouter" && entry.provider === "anthropic"
+      ? claudeEntries.find((own) => claudeModelKey(own.id) === claudeModelKey(entry.id))
+      : undefined;
 
   const runtimeEntries = useMemo(
     () => (runsOnOpenRouter || runsFree ? [] : toEntries(runtimeModels.data, "runtime", agent.adapterType)),
@@ -563,6 +601,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
   const searching = query.trim().length > 0;
   const visibleRuntime = runtimeEntries.filter((entry) => matches(entry, query) && (filter === "all" || entry.provider === filter));
   const visibleFree = freeEntries.filter((entry) => matches(entry, query) && (filter === "all" || filter === "free" || entry.provider === filter));
+  const visibleClaude = claudeEntries.filter((entry) => matches(entry, query) && (filter === "all" || entry.provider === filter));
   const visibleGroups = groups
     .filter((group) => filter === "all" || group.provider === filter)
     .map((group) => ({ ...group, entries: group.entries.filter((entry) => matches(entry, query)) }))
@@ -576,6 +615,17 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
       const runtimeConfig = { ...((agent.runtimeConfig as Record<string, unknown> | undefined) ?? {}) };
       delete runtimeConfig.aiConnection;
       return { adapterType: FREE_MODELS_ADAPTER_TYPE, adapterConfig: { model: entry.id }, runtimeConfig };
+    }
+    if (entry.source === "claude") {
+      // Claude's own model with the person's Anthropic key, on the Claude runtime.
+      return {
+        adapterType: "claude_local",
+        adapterConfig: { model: entry.id },
+        runtimeConfig: {
+          ...((agent.runtimeConfig as Record<string, unknown> | undefined) ?? {}),
+          aiConnection: { provider: "anthropic", method: "api_key", mode: "responsible_user" },
+        },
+      };
     }
     if (entry.source === "runtime" || runsOnOpenRouter) {
       // A thinking level the new model doesn't take is cleared with the switch.
@@ -626,6 +676,13 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
   const choose = (entry: ModelEntry) => {
     if (entry.id === currentModel && (entry.source !== "free" || runsFree)) return;
     if (entry.source === "openrouter" && !hasOpenRouterKey && !runsOnOpenRouter) {
+      // The person's Anthropic key runs this Claude model itself: no OpenRouter key to ask for.
+      const own = withAnthropicKey(entry);
+      if (own) {
+        haptic("tick");
+        select.mutate({ entry: own, patch: switchPatch(own) });
+        return;
+      }
       haptic("warning");
       pushToast({
         title: "Add your OpenRouter key first",
@@ -641,11 +698,11 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
 
   const providerCounts = useMemo(() => {
     const counts = new Map<ModelProvider, number>();
-    for (const entry of [...runtimeEntries, ...freeEntries, ...catalogEntries]) counts.set(entry.provider, (counts.get(entry.provider) ?? 0) + 1);
+    for (const entry of [...runtimeEntries, ...claudeEntries, ...freeEntries, ...catalogEntries]) counts.set(entry.provider, (counts.get(entry.provider) ?? 0) + 1);
     return counts;
-  }, [runtimeEntries, freeEntries, catalogEntries]);
+  }, [runtimeEntries, claudeEntries, freeEntries, catalogEntries]);
   const chipProviders = MODEL_PROVIDERS.filter((provider) => provider !== "other" && (providerCounts.get(provider) ?? 0) > 0);
-  const totalCount = runtimeEntries.length + freeEntries.length + catalogEntries.length;
+  const totalCount = runtimeEntries.length + claudeEntries.length + freeEntries.length + catalogEntries.length;
   const busyId = select.isPending ? select.variables?.entry.id : null;
 
   return (
@@ -729,6 +786,18 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
             </div>
           ) : null}
 
+          {visibleClaude.length > 0 ? (
+            <section aria-label="Claude models with your Anthropic key" className="pb-2" data-testid="anthropic-key-models">
+              <h3 className="flex items-center gap-1.5 px-3 pt-1 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <KeyRound className="size-3.5" aria-hidden="true" />
+                Claude · your Anthropic key
+              </h3>
+              {visibleClaude.map((entry) => (
+                <ModelRow key={`claude-${entry.id}`} entry={entry} current={false} locked={false} busy={busyId === entry.id} onSelect={choose} />
+              ))}
+            </section>
+          ) : null}
+
           {visibleFree.length > 0 ? (
             <section aria-label="Free models" className="pb-2" data-testid="free-models">
               <h3 className="flex items-center gap-1.5 px-3 pt-1 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -763,7 +832,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
                   key={`newest-${entry.id}`}
                   entry={entry}
                   current={entry.id === currentModel}
-                  locked={!hasOpenRouterKey && !runsOnOpenRouter}
+                  locked={!hasOpenRouterKey && !runsOnOpenRouter && !withAnthropicKey(entry)}
                   busy={busyId === entry.id}
                   onSelect={choose}
                 />
@@ -805,7 +874,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
                       key={entry.id}
                       entry={entry}
                       current={entry.id === currentModel}
-                      locked={!hasOpenRouterKey && !runsOnOpenRouter}
+                      locked={!hasOpenRouterKey && !runsOnOpenRouter && !withAnthropicKey(entry)}
                       busy={busyId === entry.id}
                       onSelect={choose}
                     />
@@ -823,7 +892,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
               );
             })}
           </section>}
-          {(filter === "free" || (!catalog.isPending && !catalog.error)) && visibleGroups.length === 0 && visibleRuntime.length === 0 && visibleFree.length === 0 ? (
+          {(filter === "free" || (!catalog.isPending && !catalog.error)) && visibleGroups.length === 0 && visibleRuntime.length === 0 && visibleFree.length === 0 && visibleClaude.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">No models match “{query}”.</p>
           ) : null}
 
