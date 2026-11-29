@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} 沒有及時回應。請確認這支手機在同一個網路上，而且電腦上的防火牆允許通訊埠 {1}。",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0} 上的某個程式關閉了連線。它不是 Automa 伺服器。{1} 請輸入 Automa 啟動時顯示的位址，通常以 :3100 結尾。",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "與 {0} 的安全（HTTPS）連線失敗。如果是家用網路中的伺服器，請輸入不含 https:// 的位址。",
-    "{0} answered, but it is not an Automa server.{1}": "{0} 有回應，但它不是 Automa 伺服器。{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} 有回應，但它不是 Automa 伺服器。{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa 未在 Termux 中執行。正在重新啟動…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa 已在 Termux 中啟動了 {0}。它在背景啟動，所以 Termux 自己的畫面上什麼也不顯示。",
+    "Let Termux keep running": "讓 Termux 持續執行"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "進度列填滿後會再試一次。",
     "sign_in_unavailable": "這個版本未設定 Google 登入",
     "sign_in_cancelled": "已取消登入",
-    "sign_in_no_account": "這支手機上沒有 Google 帳戶。請在「設定」中新增一個，然後再試一次。"
+    "sign_in_no_account": "這支手機上沒有 Google 帳戶。請在「設定」中新增一個，然後再試一次。",
+    "closed_frozen": "畫面停止回應，Automa 已自行關閉。"
   },
   "steps": {
     "Tidying up after the last run": "清理上次執行留下的項目",

@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Ενημερώσεις πρακτόρων</string>
     <string name="notification_channel_description">Εγκρίσεις, αιτήματα αρχείων και άλλα που χρειάζονται από εσάς οι πράκτορές σας</string>
     <string name="copied">Αντιγράφηκε</string>
+    <string name="closed_frozen">Το Automa έκλεισε μόνο του επειδή η οθόνη είχε σταματήσει να αποκρίνεται.</string>
     <string name="share_unreadable">Το Automa δεν μπόρεσε να διαβάσει αυτό το αρχείο. Μοιραστείτε το από άλλη εφαρμογή ή αποθηκεύστε το πρώτα στο τηλέφωνό σας.</string>
     <string name="offline_title">Χωρίς σύνδεση</string>
     <string name="offline_message">Το τηλέφωνό σας είναι εκτός σύνδεσης. Το Automa επανασυνδέεται μόνο του μόλις επανέλθει το δίκτυο· τίποτα στη σελίδα δεν χάνεται.</string>

@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} から時間内に応答がありませんでした。このスマートフォンが同じネットワークにあること、パソコンのファイアウォールでポート {1} が許可されていることを確認してください。",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0} の何かが接続を切断しました。Automa サーバーではありません。{1} Automa の起動時に表示されるアドレスを入力してください。通常は :3100 で終わります。",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0} への安全な（HTTPS）接続に失敗しました。自宅のネットワーク上のサーバーの場合は、https:// を付けずにアドレスを入力してください。",
-    "{0} answered, but it is not an Automa server.{1}": "{0} は応答しましたが、Automa サーバーではありません。{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} は応答しましたが、Automa サーバーではありません。{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa は Termux で動いていません。もう一度起動しています…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa は Termux で {0} 起動中です。バックグラウンドで起動するため、Termux の画面には何も表示されません。",
+    "Let Termux keep running": "Termux を動かし続ける"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "バーがいっぱいになったら再試行します。",
     "sign_in_unavailable": "このビルドでは Google ログインが設定されていません",
     "sign_in_cancelled": "ログインがキャンセルされました",
-    "sign_in_no_account": "このスマートフォンには Google アカウントがありません。設定でアカウントを追加してから、もう一度お試しください。"
+    "sign_in_no_account": "このスマートフォンには Google アカウントがありません。設定でアカウントを追加してから、もう一度お試しください。",
+    "closed_frozen": "画面が応答しなくなったため、Automa は自動的に閉じました。"
   },
   "steps": {
     "Tidying up after the last run": "前回の実行後の後片付け",

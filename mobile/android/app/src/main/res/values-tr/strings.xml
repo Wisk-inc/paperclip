@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Ajan güncellemeleri</string>
     <string name="notification_channel_description">Onaylar, dosya istekleri ve ajanlarının senden ihtiyaç duyduğu diğer şeyler</string>
     <string name="copied">Kopyalandı</string>
+    <string name="closed_frozen">Ekran yanıt vermeyi bıraktığı için Automa kendini kapattı.</string>
     <string name="share_unreadable">Automa bu dosyayı okuyamadı. Başka bir uygulamadan paylaş ya da önce telefonuna kaydet.</string>
     <string name="offline_title">Bağlantı yok</string>
     <string name="offline_message">Telefonun çevrimdışı. Ağ geri gelir gelmez Automa kendiliğinden yeniden bağlanır; sayfadaki hiçbir şey kaybolmaz.</string>

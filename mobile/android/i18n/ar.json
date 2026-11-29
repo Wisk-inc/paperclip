@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "لم يُجب {0} في الوقت المناسب. تحقق من أن هذا الهاتف على الشبكة نفسها، وأن جدار الحماية على الكمبيوتر يسمح بالمنفذ {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "أغلق شيء ما على {0} الاتصال. إنه ليس خادم Automa.{1} أدخل العنوان الذي يعرضه Automa عند تشغيله، وغالبًا ما ينتهي بـ :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "فشل الاتصال الآمن (HTTPS) بـ {0}. لخادم على شبكة منزلك، أدخل العنوان بدون https://.",
-    "{0} answered, but it is not an Automa server.{1}": "أجاب {0}، لكنه ليس خادم Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "أجاب {0}، لكنه ليس خادم Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "لا يعمل Automa في Termux. جارٍ تشغيله من جديد…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "يبدأ Automa التشغيل في Termux منذ {0}. يجري ذلك في الخلفية، لذا لا تعرض شاشة Termux نفسها شيئًا.",
+    "Let Termux keep running": "السماح لـ Termux بمواصلة العمل"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "ستتم المحاولة مرة أخرى عندما يمتلئ الشريط.",
     "sign_in_unavailable": "لم يتم إعداد تسجيل الدخول باستخدام Google في هذا الإصدار",
     "sign_in_cancelled": "تم إلغاء تسجيل الدخول",
-    "sign_in_no_account": "لا يوجد حساب Google على هذا الهاتف. أضف حسابًا من الإعدادات، ثم حاول مرة أخرى."
+    "sign_in_no_account": "لا يوجد حساب Google على هذا الهاتف. أضف حسابًا من الإعدادات، ثم حاول مرة أخرى.",
+    "closed_frozen": "أغلق Automa نفسه لأن الشاشة توقفت عن الاستجابة."
   },
   "steps": {
     "Tidying up after the last run": "ترتيب ما تبقى من التشغيل الأخير",

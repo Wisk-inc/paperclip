@@ -25,6 +25,7 @@
     <string name="notification_channel_name">ข่าวสารจากเอเจนต์</string>
     <string name="notification_channel_description">การอนุมัติ คำขอไฟล์ และเรื่องอื่น ๆ ที่เอเจนต์ต้องการจากคุณ</string>
     <string name="copied">คัดลอกแล้ว</string>
+    <string name="closed_frozen">Automa ปิดตัวเองเพราะหน้าจอหยุดตอบสนอง</string>
     <string name="share_unreadable">Automa อ่านไฟล์นั้นไม่ได้ ลองแชร์จากแอปอื่น หรือบันทึกไฟล์ลงโทรศัพท์ก่อน</string>
     <string name="offline_title">ไม่มีการเชื่อมต่อ</string>
     <string name="offline_message">โทรศัพท์ของคุณออฟไลน์อยู่ Automa จะเชื่อมต่อใหม่เองทันทีที่เครือข่ายกลับมา ไม่มีอะไรบนหน้านี้สูญหาย</string>

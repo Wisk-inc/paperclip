@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} non ha risposto in tempo. Controlla che questo telefono sia sulla stessa rete e che un firewall sul computer consenta la porta {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Qualcosa su {0} ha chiuso la connessione. Non è un server Automa.{1} Inserisci l’indirizzo che Automa mostra all’avvio, che di solito termina con :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "La connessione sicura (HTTPS) a {0} non è riuscita. Per un server sulla tua rete di casa, inserisci l’indirizzo senza https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} ha risposto, ma non è un server Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} ha risposto, ma non è un server Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa non è in esecuzione in Termux. Riavvio in corso…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa è in avvio in Termux da {0}. Si avvia in background, quindi lo schermo di Termux non mostra nulla.",
+    "Let Termux keep running": "Lascia Termux in esecuzione"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Nuovo tentativo quando la barra si riempie.",
     "sign_in_unavailable": "L’accesso con Google non è configurato in questa build",
     "sign_in_cancelled": "Accesso annullato",
-    "sign_in_no_account": "Su questo telefono non c’è un account Google. Aggiungine uno in Impostazioni, poi riprova."
+    "sign_in_no_account": "Su questo telefono non c’è un account Google. Aggiungine uno in Impostazioni, poi riprova.",
+    "closed_frozen": "Automa si è chiuso perché lo schermo aveva smesso di rispondere."
   },
   "steps": {
     "Tidying up after the last run": "riordino dopo l’ultima esecuzione",

@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0}에서 제때 응답이 없었습니다. 이 휴대전화가 같은 네트워크에 있는지, 컴퓨터의 방화벽이 {1} 포트를 허용하는지 확인하세요.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0}에 있는 무언가가 연결을 끊었습니다. Automa 서버가 아닙니다.{1} Automa가 시작할 때 표시하는 주소를 입력하세요. 보통 :3100으로 끝납니다.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0}에 대한 보안(HTTPS) 연결에 실패했습니다. 홈 네트워크의 서버라면 https:// 없이 주소를 입력하세요.",
-    "{0} answered, but it is not an Automa server.{1}": "{0}에서 응답했지만 Automa 서버가 아닙니다.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0}에서 응답했지만 Automa 서버가 아닙니다.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa가 Termux에서 실행되고 있지 않습니다. 다시 시작하는 중…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa가 Termux에서 {0} 동안 시작하는 중입니다. 백그라운드에서 시작되므로 Termux 화면에는 아무것도 표시되지 않습니다.",
+    "Let Termux keep running": "Termux 계속 실행 허용"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "막대가 다 차면 다시 시도합니다.",
     "sign_in_unavailable": "이 빌드에는 Google 로그인이 설정되어 있지 않습니다",
     "sign_in_cancelled": "로그인이 취소되었습니다",
-    "sign_in_no_account": "이 휴대전화에 Google 계정이 없습니다. 설정에서 계정을 추가한 다음 다시 시도하세요."
+    "sign_in_no_account": "이 휴대전화에 Google 계정이 없습니다. 설정에서 계정을 추가한 다음 다시 시도하세요.",
+    "closed_frozen": "화면이 응답하지 않아 Automa가 스스로 닫혔습니다."
   },
   "steps": {
     "Tidying up after the last run": "지난 실행 후 정리",

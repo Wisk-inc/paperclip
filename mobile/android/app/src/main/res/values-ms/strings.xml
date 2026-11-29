@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Berita daripada ejen</string>
     <string name="notification_channel_description">Kelulusan, permintaan fail dan perkara lain yang ejen anda perlukan daripada anda</string>
     <string name="copied">Disalin</string>
+    <string name="closed_frozen">Automa menutup sendiri kerana skrin berhenti bertindak balas.</string>
     <string name="share_unreadable">Automa tidak dapat membaca fail itu. Kongsikannya dari apl lain, atau simpan pada telefon anda dahulu.</string>
     <string name="offline_title">Tiada sambungan</string>
     <string name="offline_message">Telefon anda di luar talian. Automa menyambung semula dengan sendirinya sebaik sahaja rangkaian kembali; tiada apa-apa pada halaman yang hilang.</string>

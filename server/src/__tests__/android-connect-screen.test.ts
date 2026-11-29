@@ -32,6 +32,8 @@ const READY: Reply = { ok: true, url: "http://127.0.0.1:3100", version: "1.9.10"
 interface Page {
   connects: () => number;
   termuxStarts: () => number;
+  /** How often the page asked Termux what is really running (`automa status --app`). */
+  statusAsks: () => number;
   /** What the page asked of the app beyond connecting: safe starts, troubleshooter runs, copies, Termux opened. */
   asked: string[];
   click: (id: string) => void;
@@ -47,11 +49,18 @@ function load(
   state: Reply = {},
   /** The app's answers to Safe start and Troubleshoot (1.9.12 on), and how long Safe start takes. */
   tools: { safeStart?: Reply; troubleshoot?: Reply; safeStartMs?: number } = {},
+  /**
+   * Termux as the app reaches it (1.9.21 on): its answer to each start, its
+   * answer to each "what is running?" (absent: an app without that question),
+   * and whether Android may stop it in the background.
+   */
+  termux: { start?: (n: number) => Reply; status?: (n: number) => Reply; batteryRestricted?: () => boolean } = {},
 ): Page {
   document.documentElement.innerHTML = html.replace(/^<!doctype html>/i, "");
   window.history.replaceState(null, "", "/assets/connect/index.html?wait=1");
   let connects = 0;
   let termuxStarts = 0;
+  let statusAsks = 0;
   const asked: string[] = [];
   const answer = (callId: string, reply: Reply, afterMs = 10) => {
     setTimeout(() => (window as any).__automaNative.resolve(callId, JSON.stringify(reply)), afterMs);
@@ -80,9 +89,23 @@ function load(
     isTermuxInstalled: () => true,
     termuxRunPermissionGranted: () => true,
     startAutomaInTermux: (_key: string, callId: string) => {
+      answer(callId, termux.start?.(termuxStarts) ?? { ok: true, output: "Automa is starting (log: ~/.automa/server.log)." });
       termuxStarts += 1;
-      answer(callId, { ok: true, output: "Automa is starting (log: ~/.automa/server.log)." });
     },
+    ...(termux.status
+      ? {
+          automaStatusInTermux: (_key: string, callId: string) => {
+            answer(callId, termux.status!(statusAsks));
+            statusAsks += 1;
+          },
+        }
+      : {}),
+    ...(termux.batteryRestricted
+      ? {
+          termuxBatteryRestricted: () => termux.batteryRestricted!(),
+          allowTermuxInBackground: () => asked.push("allow termux in background"),
+        }
+      : {}),
     safeStartAutomaInTermux: (_key: string, callId: string) => {
       asked.push("safe start");
       answer(callId, tools.safeStart ?? { ok: true, output: "Automa is starting in safe mode (log: ~/.automa/server.log)." }, tools.safeStartMs);
@@ -102,6 +125,7 @@ function load(
   return {
     connects: () => connects,
     termuxStarts: () => termuxStarts,
+    statusAsks: () => statusAsks,
     asked,
     click: (id) => el(id).click(),
     disabled: (id) => (el(id) as HTMLButtonElement).disabled,
@@ -282,6 +306,150 @@ describe("the connect screen waiting for Automa on this phone", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(page.hidden("connected")).toBe(false);
     expect(page.termuxStarts()).toBe(0);
+  });
+
+  // The app sees nothing of Termux itself. The first step used to be ticked on
+  // the app's own request, and the page then waited minutes for an Automa that
+  // Android had ended ("it says starting when nothing is running").
+  describe("what Termux says is really there", () => {
+    const STATUS_EVERY_MS = Number(/var STATUS_EVERY_MS = (\d+) \* 1000;/.exec(script)![1]) * 1000;
+    const said = (line: string): Reply => ({ ok: true, output: line });
+    /** The person opened the app and Automa is down: the app asks Termux to start it. */
+    const APP_STARTS: Reply = { startedByRequest: false };
+    /** Long enough for the page's next "what is running?" to go out and be answered. */
+    const untilNextStatus = () => vi.advanceTimersByTimeAsync(STATUS_EVERY_MS + RETRY_MS + 50);
+
+    it("leaves the first step open while Termux has not confirmed the start", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { start: () => ({ ok: true, pending: true }) });
+      await tries(3);
+      expect(page.termuxStarts()).toBe(1);
+      expect(page.stepState("termux")).toBe("active");
+      expect(page.stepState("answer")).toBe("todo");
+      expect(page.text("wait-status")).toBe("Asked Termux to start Automa. Waiting for it to answer…");
+      // The tries that follow do not tick it either.
+      await tries(3);
+      expect(page.stepState("termux")).toBe("active");
+    });
+
+    it("ticks it once Termux confirms, as before", async () => {
+      const page = load(() => SILENT, APP_STARTS);
+      await tries(2);
+      expect(page.stepState("termux")).toBe("done");
+      expect(page.stepState("answer")).toBe("active");
+    });
+
+    it("starts Automa again at once when Termux says nothing is running", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { status: () => said("state=stopped") });
+      await tries(2);
+      expect(page.termuxStarts()).toBe(1);
+      expect(page.statusAsks()).toBe(0);
+      await untilNextStatus();
+      expect(page.statusAsks()).toBe(1);
+      expect(page.termuxStarts()).toBe(2);
+      // Not the two and a half minutes the page used to wait before asking once more.
+      expect(STATUS_EVERY_MS).toBeLessThan(60_000);
+    });
+
+    it("says so, and stops starting it, when it stops again every time", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { status: () => said("state=stopped") });
+      await tries(2);
+      for (let round = 0; round < 3; round += 1) await untilNextStatus();
+      expect(page.termuxStarts()).toBe(4);
+      await untilNextStatus();
+      await untilNextStatus();
+      expect(page.termuxStarts()).toBe(4);
+      expect(page.stepState("termux")).toBe("active");
+      expect(page.stepState("answer")).toBe("todo");
+      expect(page.text("wait-status")).toBe("Termux didn't start Automa.");
+      expect(page.text("wait-help")).toContain("Open Termux to see what it says");
+      // Safe start and Troubleshoot come with it.
+      expect(page.hidden("wait-termux")).toBe(false);
+    });
+
+    it("says it is starting it again while it does", async () => {
+      // Termux takes its time to confirm the second start.
+      const page = load(() => SILENT, APP_STARTS, {}, { status: () => said("state=stopped"), start: (n) => (n === 0 ? { ok: true, output: "started" } : { ok: true, pending: true }) });
+      await tries(2);
+      await vi.advanceTimersByTimeAsync(STATUS_EVERY_MS + RETRY_MS);
+      expect(page.text("wait-status")).toMatch(/^(Automa is not running in Termux\. Starting it again…|Asked Termux to start Automa\. Waiting for it to answer…)$/);
+      expect(page.stepState("termux")).toBe("active");
+    });
+
+    it("ticks the first step when Termux says Automa is there, and says how long instead of guessing", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { start: () => ({ ok: true, pending: true }), status: (n) => said(`state=starting age=${75 + n * 20}`) });
+      await tries(2);
+      expect(page.stepState("termux")).toBe("active");
+      await untilNextStatus();
+      expect(page.stepState("termux")).toBe("done");
+      expect(page.stepState("answer")).toBe("active");
+      expect(page.text("wait-status")).toBe("Termux is starting Automa. Waiting for it to answer…");
+      // Past the point where the page used to guess that Android closed Termux.
+      await untilNextStatus();
+      expect(page.text("wait-help")).toMatch(/^Automa has been starting in Termux for 1 min \d\d s\. It starts in the background, so Termux's own screen shows nothing\.$/);
+      expect(page.text("wait-help")).not.toContain("Android may have closed Termux");
+      // Nothing is started again while one is there.
+      expect(page.termuxStarts()).toBe(1);
+    });
+
+    it("opens the first step again when Termux itself does not answer", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { status: () => ({ ok: true, pending: true }) });
+      await tries(2);
+      expect(page.stepState("termux")).toBe("done");
+      await untilNextStatus();
+      expect(page.stepState("termux")).toBe("active");
+      expect(page.stepState("answer")).toBe("todo");
+      expect(page.text("wait-status")).toBe("Termux didn't answer.");
+      expect(page.text("wait-help")).toContain("Android may have closed Termux");
+      await tries(3);
+      expect(page.stepState("termux")).toBe("active");
+    });
+
+    it("is not asked once Automa answers, and its last word never holds the steps back", async () => {
+      let ready = false;
+      const page = load(() => (ready ? starting({ step: "Opening the database", stepNumber: 2, stepTotal: 9, seconds: 4, stepSeconds: 4 }) : SILENT), APP_STARTS, {}, { status: () => said("state=stopped") });
+      await tries(2);
+      await untilNextStatus();
+      // Nothing ran, so it was started again (and Termux confirmed that start).
+      expect(page.termuxStarts()).toBe(2);
+      ready = true;
+      await tries(2);
+      expect(page.stepState("termux")).toBe("done");
+      expect(page.stepState("answer")).toBe("done");
+      expect(page.stepState("ready")).toBe("active");
+      const asks = page.statusAsks();
+      await untilNextStatus();
+      expect(page.statusAsks()).toBe(asks);
+    });
+
+    it("changes nothing for an older Automa, which answers in its own words", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { status: () => said("Automa is not answering on this phone.\nLast: 2026-11-29 the server stopped") });
+      await tries(2);
+      await untilNextStatus();
+      await untilNextStatus();
+      expect(page.termuxStarts()).toBe(1);
+      expect(page.stepState("termux")).toBe("done");
+      expect(page.stepState("answer")).toBe("active");
+    });
+
+    it("offers to let Termux keep running while Android may stop it, and asks the app when tapped", async () => {
+      let restricted = true;
+      const page = load(() => SILENT, APP_STARTS, {}, { batteryRestricted: () => restricted });
+      await tries(1);
+      expect(page.hidden("wait-battery-row")).toBe(false);
+      page.click("wait-battery");
+      expect(page.asked).toContain("allow termux in background");
+      // Back from Android's question with it granted: the offer goes.
+      restricted = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(page.hidden("wait-battery-row")).toBe(true);
+    });
+
+    it("does not offer it when Termux may already keep running, or the app is older", async () => {
+      expect(load(() => SILENT, APP_STARTS, {}, { batteryRestricted: () => false }).hidden("wait-battery-row")).toBe(true);
+      const page = load(() => SILENT);
+      await tries(1);
+      expect(page.hidden("wait-battery-row")).toBe(true);
+    });
   });
 
   describe("when Automa on this phone won't start", () => {

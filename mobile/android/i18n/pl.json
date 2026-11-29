@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} nie odpowiedział na czas. Sprawdź, czy ten telefon jest w tej samej sieci i czy zapora na komputerze zezwala na port {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Coś pod adresem {0} zamknęło połączenie. To nie jest serwer Automa.{1} Wpisz adres, który Automa wyświetla przy uruchomieniu, zwykle zakończony na :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Bezpieczne połączenie (HTTPS) z {0} nie powiodło się. Dla serwera w sieci domowej wpisz adres bez https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} odpowiedział, ale to nie jest serwer Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} odpowiedział, ale to nie jest serwer Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa nie działa w Termux. Uruchamianie ponownie…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa uruchamia się w Termux od {0}. Uruchamia się w tle, więc ekran samego Termux nic nie pokazuje.",
+    "Let Termux keep running": "Pozwól Termux dalej działać"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Ponowna próba, gdy pasek się zapełni.",
     "sign_in_unavailable": "Logowanie przez Google nie jest skonfigurowane w tej wersji",
     "sign_in_cancelled": "Logowanie zostało anulowane",
-    "sign_in_no_account": "Na tym telefonie nie ma konta Google. Dodaj je w Ustawieniach i spróbuj ponownie."
+    "sign_in_no_account": "Na tym telefonie nie ma konta Google. Dodaj je w Ustawieniach i spróbuj ponownie.",
+    "closed_frozen": "Aplikacja Automa zamknęła się, ponieważ ekran przestał odpowiadać."
   },
   "steps": {
     "Tidying up after the last run": "porządkowanie po ostatnim uruchomieniu",

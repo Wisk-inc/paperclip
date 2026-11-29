@@ -1493,6 +1493,46 @@ describe("the automa command's backup and restore", () => {
         expect(await serverStarts()).toHaveLength(0);
       }, 60_000);
 
+      // The app sees nothing of Termux itself: it showed "Termux starts Automa"
+      // as done on its own request, and waited for an Automa Android had ended.
+      it("tells the app on one line what is really there (automa status --app)", async () => {
+        await installAutoma();
+        const status = async () => {
+          const result = await runFile(automa(), ["status", "--app"]);
+          expect(result.code, result.out).toBe(0);
+          return result.out.trim();
+        };
+        // Nothing of Automa runs.
+        expect(await status()).toBe("state=stopped");
+        // A launcher whose server started 40 seconds ago and has said nothing yet.
+        const launcher = await silentLauncher(40);
+        expect(await status()).toMatch(/^state=starting age=4\d$/);
+        // The launcher is between two tries (its server stopped; the next start is on its way).
+        await writeFile(childFile(), `- ${Math.floor(Date.now() / 1000) - 12}\n`);
+        expect(await status()).toMatch(/^state=waiting age=1\d$/);
+        // It answers that it is still starting, then that it is ready.
+        await writeFile(childFile(), `${launcher.pid} ${Math.floor(Date.now() / 1000) - 55}\n`);
+        await writeFile(path.join(root, "server-up"), "starting");
+        expect(await status()).toMatch(/^state=starting age=5\d$/);
+        await writeFile(path.join(root, "server-up"), "ready");
+        expect(await status()).toBe("state=ready");
+        // Android ended Termux: nothing runs, whatever files the launcher left behind.
+        await rm(path.join(root, "server-up"));
+        const gone = new Promise((resolve) => launcher.once("exit", resolve));
+        launcher.kill("SIGKILL");
+        await gone;
+        expect(await status()).toBe("state=stopped");
+      }, 60_000);
+
+      it("automa status --app counts an Automa started another way as starting, not stopped", async () => {
+        await installAutoma();
+        // The server itself, with no launcher of this install over it (started by hand).
+        const stray = background(path.join(root, "home", ".automa", "server", "node_modules", "paperclipai", "dist", "index.js"));
+        expect(alive(stray.pid)).toBe(true);
+        const result = await runFile(automa(), ["status", "--app"]);
+        expect(result.out.trim()).toBe("state=starting age=0");
+      }, 60_000);
+
       it("automa run replaces at once an Automa that has said nothing for minutes", async () => {
         await installAutoma();
         const launcher = await silentLauncher(900);

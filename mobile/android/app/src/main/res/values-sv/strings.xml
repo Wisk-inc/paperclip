@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Uppdateringar från agenter</string>
     <string name="notification_channel_description">Godkännanden, filförfrågningar och annat som dina agenter behöver från dig</string>
     <string name="copied">Kopierat</string>
+    <string name="closed_frozen">Automa stängde sig själv eftersom skärmen hade slutat svara.</string>
     <string name="share_unreadable">Automa kunde inte läsa filen. Dela den från en annan app eller spara den på telefonen först.</string>
     <string name="offline_title">Ingen anslutning</string>
     <string name="offline_message">Telefonen är offline. Automa återansluter av sig själv så fort nätverket är tillbaka; inget på sidan går förlorat.</string>

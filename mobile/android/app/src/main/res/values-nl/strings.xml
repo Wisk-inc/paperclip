@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Updates van agents</string>
     <string name="notification_channel_description">Goedkeuringen, bestandsverzoeken en andere dingen die je agents van je nodig hebben</string>
     <string name="copied">Gekopieerd</string>
+    <string name="closed_frozen">Automa heeft zichzelf gesloten omdat het scherm niet meer reageerde.</string>
     <string name="share_unreadable">Automa kan dat bestand niet lezen. Deel het vanuit een andere app of sla het eerst op je telefoon op.</string>
     <string name="offline_title">Geen verbinding</string>
     <string name="offline_message">Je telefoon is offline. Automa maakt vanzelf weer verbinding zodra het netwerk terug is; er gaat niets verloren op de pagina.</string>

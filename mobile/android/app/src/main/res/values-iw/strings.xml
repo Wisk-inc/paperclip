@@ -25,6 +25,7 @@
     <string name="notification_channel_name">עדכונים מהסוכנים</string>
     <string name="notification_channel_description">אישורים, בקשות לקבצים ודברים אחרים שהסוכנים צריכים ממך</string>
     <string name="copied">הועתק</string>
+    <string name="closed_frozen">‏Automa נסגר מעצמו כי המסך הפסיק להגיב.</string>
     <string name="share_unreadable">‏Automa לא הצליח לקרוא את הקובץ. אפשר לשתף אותו מאפליקציה אחרת, או לשמור אותו קודם בטלפון.</string>
     <string name="offline_title">אין חיבור</string>
     <string name="offline_message">הטלפון במצב לא מקוון. Automa יתחבר מחדש מעצמו ברגע שהרשת תחזור; שום דבר בדף לא הולך לאיבוד.</string>

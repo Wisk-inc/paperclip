@@ -159,6 +159,7 @@
   var waitBar = waitFill.parentNode;
   var waitHelp = document.getElementById("wait-help");
   var waitTermux = document.getElementById("wait-termux");
+  var waitBatteryRow = document.getElementById("wait-battery-row");
   var waitFix = document.getElementById("wait-fix");
   var waitFixCommand = document.getElementById("wait-fix-command");
   var waitTime = document.getElementById("wait-time");
@@ -183,6 +184,22 @@
   var silentSince = 0;
   // Termux was asked to start Automa again after it went silent (once per silence).
   var askedRestart = false;
+  // The app sees nothing of Termux itself. "Termux starts Automa" used to be
+  // ticked on the app's own request alone, and the page then waited minutes
+  // for an Automa that Android had ended. While nothing answers, Termux is
+  // asked what is really there (`automa status --app`, Automa 1.9.21 on):
+  // the first step is ticked only while something is, and an Automa that is
+  // not running is started again at once.
+  var STATUS_EVERY_MS = 20 * 1000;
+  // Starts asked for in one wait because Termux said nothing runs.
+  var MAX_RESTARTS = 3;
+  var statusAskedAt = 0;
+  var statusInFlight = false;
+  var restarts = 0;
+  // Termux has not confirmed that Automa is there: the first step stays open.
+  var termuxUnconfirmed = false;
+  // Termux said an Automa is there and starting: said in place of the plain "waiting".
+  var termuxSaysStarting = false;
   // What Automa last said it is doing: {label, seconds, stepSeconds, number, total}.
   var startup = null;
   // The help line is about silence (it goes when Automa answers again).
@@ -309,6 +326,11 @@
     silentTries = 0;
     silentSince = 0;
     askedRestart = false;
+    statusAskedAt = 0;
+    statusInFlight = false;
+    restarts = 0;
+    termuxUnconfirmed = false;
+    termuxSaysStarting = false;
     startup = null;
     fillFloor = 0;
   }
@@ -334,7 +356,29 @@
     setStep(step, canStartTermux ? "Getting ready…" : "Waiting for Automa on this phone to answer…");
     if (fillTimer) clearInterval(fillTimer);
     fillTimer = setInterval(drawFill, 240);
+    offerTermuxBattery();
   }
+  // Android stops Termux in the background to save battery, and Automa with
+  // it, unless Termux is on the phone's "unrestricted" list. Offered while the
+  // page waits for Automa on this phone and Termux is not on it. The app asks
+  // once by itself when it first opens; this is the way back to that question.
+  function offerTermuxBattery() {
+    var restricted = false;
+    try {
+      restricted = !waitBox.hidden && isThisPhone(lastWaitAddress) && !!(bridge && bridge.termuxBatteryRestricted && bridge.termuxBatteryRestricted(KEY));
+    } catch (error) {
+      restricted = false;
+    }
+    waitBatteryRow.hidden = !restricted;
+  }
+  document.getElementById("wait-battery").addEventListener("click", function () {
+    haptic("tick");
+    if (bridge && bridge.allowTermuxInBackground) bridge.allowTermuxInBackground(KEY);
+  });
+  // Back from Android's question or Termux's page in Settings: the offer goes once it is granted.
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) offerTermuxBattery();
+  });
   function isThisPhone(address) {
     return /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:|\/|$)/.test((address || "").trim());
   }
@@ -345,15 +389,25 @@
   }
   // Asks Termux to start Automa (`automa start`), saying what it waits on:
   // Android's permission dialog the first time, then Termux's answer.
-  function startInTermux(then, retry) {
+  // `again`: said in place of "Waiting for confirmation" when this start
+  // follows Termux's word that nothing runs.
+  function startInTermux(then, retry, again) {
     startedTermux = true;
+    // What Termux says is asked a while after the start, not on its heels.
+    statusAskedAt = Date.now();
     var granted = bridge.termuxRunPermissionGranted && bridge.termuxRunPermissionGranted(KEY);
-    setStep("termux", granted ? "Waiting for confirmation from Termux…" : "Waiting for your OK: allow Automa to run commands in Termux.");
+    setStep("termux", again || (granted ? "Waiting for confirmation from Termux…" : "Waiting for your OK: allow Automa to run commands in Termux."), !!again);
     var start = retry && bridge.retryAutomaInTermux ? bridge.retryAutomaInTermux : bridge.startAutomaInTermux;
     start.call(bridge, KEY, nextCall("termux-start", function (reply) {
-      if (reply && reply.ok !== false) {
+      if (reply && reply.ok !== false && reply.pending) {
+        // Termux has not said it did: the step stays open until it does, or Automa answers.
         waitFix.hidden = true;
-        setStep("answer", reply.pending ? "Asked Termux to start Automa. Waiting for it to answer…" : "Termux started Automa. Waiting for it to answer…");
+        termuxUnconfirmed = true;
+        setStep("termux", "Asked Termux to start Automa. Waiting for it to answer…");
+      } else if (reply && reply.ok !== false) {
+        waitFix.hidden = true;
+        termuxUnconfirmed = false;
+        setStep("answer", "Termux started Automa. Waiting for it to answer…");
       } else if (reply && reply.reason === "not_allowed") {
         showAllowFix(reply.fix);
         setStep("answer", "Waiting for Automa. Fix the Termux setting below, or run automa run in Termux.");
@@ -364,6 +418,59 @@
         setStep("answer", "Waiting for Automa to answer. Start it in Termux if it isn't running.");
       }
       then();
+    }));
+  }
+  /** `state=<word> age=<seconds>` from the launcher; null for an older Automa's own words. */
+  function termuxState(reply) {
+    var match = /(?:^|\n)state=([a-z]+)(?: age=(\d+))?/.exec((reply && reply.output) || "");
+    return match ? { state: match[1], age: match[2] ? Number(match[2]) : null } : null;
+  }
+  // Asked while nothing answers, every STATUS_EVERY_MS at most.
+  function askTermuxWhatRuns() {
+    if (statusInFlight || !startedTermux || !bridge.automaStatusInTermux || !canAskTermuxQuietly()) return;
+    if (Date.now() - statusAskedAt < STATUS_EVERY_MS) return;
+    statusAskedAt = Date.now();
+    statusInFlight = true;
+    bridge.automaStatusInTermux(KEY, nextCall("termux-status", function (reply) {
+      statusInFlight = false;
+      // Automa answered in the meantime, or the wait is over: nothing to say.
+      if (waitBox.hidden || !silentSince) return;
+      // Refused or not available: the page's other help covers it.
+      if (!reply || reply.ok === false) return;
+      termuxSaysStarting = false;
+      if (reply.pending) {
+        // Termux itself says nothing: it is not running, or Android holds it.
+        termuxUnconfirmed = true;
+        setStep("termux", "Termux didn't answer.", true);
+        if (!silenceHelp) {
+          setSilenceHelp("This is taking longer than usual. Android may have closed Termux: open it and run automa run. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
+        }
+        return;
+      }
+      var said = termuxState(reply);
+      if (!said) return;
+      if (said.state === "stopped") {
+        termuxUnconfirmed = true;
+        if (restarts >= MAX_RESTARTS) {
+          // It was started and stopped again each time: starting it once more will not help.
+          setStep("termux", "Termux didn't start Automa.", true);
+          setSilenceHelp("Android may have closed Termux, or Automa ran into an error. Open Termux to see what it says; automa run starts it again. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
+          return;
+        }
+        restarts += 1;
+        startInTermux(function () {}, false, "Automa is not running in Termux. Starting it again…");
+        return;
+      }
+      // Something is there: the first step is done, whatever was shown before.
+      termuxUnconfirmed = false;
+      if (said.state === "starting" || said.state === "waiting") {
+        termuxSaysStarting = true;
+        if (!answered) setStep("answer", "Termux is starting Automa. Waiting for it to answer…");
+        // What is known replaces the guess ("Android may have closed Termux").
+        if (said.age !== null && (silenceHelp || Date.now() - waitStarted > 39000)) {
+          setSilenceHelp("Automa has been starting in Termux for " + duration(said.age) + ". It starts in the background, so Termux's own screen shows nothing.");
+        }
+      }
     }));
   }
   // `startTermux`: Automa on this phone is down and nobody is starting it, so
@@ -446,6 +553,8 @@
         silentTries = 0;
         silentSince = 0;
         askedRestart = false;
+        termuxUnconfirmed = false;
+        restarts = 0;
         startup = startupOf(reply);
         setStep("ready", startingStatus(), step !== "ready" && step !== "open");
         if (startup && startup.stepSeconds !== null && startup.stepSeconds >= STUCK_STEP_SECONDS) {
@@ -465,7 +574,8 @@
           // Termux, or Automa hit an error), which is not "still starting".
           silentTries += 1;
           if (silentTries >= SILENT_TRIES_BEFORE_HELP) {
-            setStep("answer", "Automa stopped answering while it was starting up. Waiting for it to come back…", true);
+            // Termux's own word (nothing runs, or Termux is silent) stays on screen over this guess.
+            if (!termuxUnconfirmed) setStep("answer", "Automa stopped answering while it was starting up. Waiting for it to come back…", true);
             if (!silenceHelp) {
               setSilenceHelp("Android may have closed Termux, or Automa ran into an error. Open Termux to see what it says; automa run starts it again. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
             }
@@ -476,8 +586,13 @@
               return;
             }
           }
+          askTermuxWhatRuns();
         } else {
-          setStep("answer", startedTermux ? "Waiting for Automa to answer…" : "Waiting for Automa on this phone to answer…");
+          // While Termux has not confirmed, the first step stays the open one, with what was said there.
+          if (!termuxUnconfirmed) {
+            setStep("answer", termuxSaysStarting ? "Termux is starting Automa. Waiting for it to answer…" : startedTermux ? "Waiting for Automa to answer…" : "Waiting for Automa on this phone to answer…");
+          }
+          askTermuxWhatRuns();
           if (Date.now() - waitStarted > 39000 && waitHelp.hidden) {
             setSilenceHelp("This is taking longer than usual. Android may have closed Termux: open it and run automa run. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
           }

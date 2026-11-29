@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Noutăți de la agenți</string>
     <string name="notification_channel_description">Aprobări, cereri de fișiere și alte lucruri de care agenții tăi au nevoie de la tine</string>
     <string name="copied">Copiat</string>
+    <string name="closed_frozen">Automa s-a închis singură, deoarece ecranul nu mai răspundea.</string>
     <string name="share_unreadable">Automa nu a putut citi fișierul. Partajează-l din altă aplicație sau salvează-l mai întâi pe telefon.</string>
     <string name="offline_title">Fără conexiune</string>
     <string name="offline_message">Telefonul tău e offline. Automa se reconectează automat imediat ce revine rețeaua; nimic de pe pagină nu se pierde.</string>

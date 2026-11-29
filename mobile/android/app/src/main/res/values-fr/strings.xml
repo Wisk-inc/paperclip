@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Mises à jour des agents</string>
     <string name="notification_channel_description">Approbations, demandes de fichiers et autres choses dont vos agents ont besoin de votre part</string>
     <string name="copied">Copié</string>
+    <string name="closed_frozen">Automa s’est fermé parce que l’écran ne répondait plus.</string>
     <string name="share_unreadable">Automa n’a pas pu lire ce fichier. Partagez-le depuis une autre app ou enregistrez-le d’abord sur votre téléphone.</string>
     <string name="offline_title">Pas de connexion</string>
     <string name="offline_message">Votre téléphone est hors ligne. Automa se reconnecte tout seul dès que le réseau revient ; rien n’est perdu sur la page.</string>

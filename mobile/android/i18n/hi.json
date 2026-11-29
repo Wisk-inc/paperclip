@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} ने समय पर जवाब नहीं दिया। जाँचें कि यह फ़ोन उसी नेटवर्क पर है, और कंप्यूटर का फ़ायरवॉल पोर्ट {1} की अनुमति देता है।",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0} पर किसी चीज़ ने कनेक्शन बंद कर दिया। यह Automa सर्वर नहीं है।{1} वह पता डालें जो Automa शुरू होते समय दिखाता है, जो आमतौर पर :3100 पर ख़त्म होता है।",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0} से सुरक्षित (HTTPS) कनेक्शन नहीं हो सका। घरेलू नेटवर्क के सर्वर के लिए पता https:// के बिना डालें।",
-    "{0} answered, but it is not an Automa server.{1}": "{0} ने जवाब दिया, लेकिन यह Automa सर्वर नहीं है।{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} ने जवाब दिया, लेकिन यह Automa सर्वर नहीं है।{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa, Termux में नहीं चल रहा है। इसे फिर से शुरू किया जा रहा है…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} से Termux में शुरू हो रहा है। यह बैकग्राउंड में शुरू होता है, इसलिए Termux की अपनी स्क्रीन पर कुछ नहीं दिखता।",
+    "Let Termux keep running": "Termux को चलते रहने दें"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "बार भरते ही फिर कोशिश होगी।",
     "sign_in_unavailable": "इस बिल्ड में Google साइन इन सेट नहीं है",
     "sign_in_cancelled": "साइन इन रद्द हो गया",
-    "sign_in_no_account": "इस फ़ोन पर कोई Google खाता नहीं है। सेटिंग में एक खाता जोड़ें, फिर दोबारा कोशिश करें।"
+    "sign_in_no_account": "इस फ़ोन पर कोई Google खाता नहीं है। सेटिंग में एक खाता जोड़ें, फिर दोबारा कोशिश करें।",
+    "closed_frozen": "स्क्रीन ने जवाब देना बंद कर दिया था, इसलिए Automa अपने आप बंद हो गया।"
   },
   "steps": {
     "Tidying up after the last run": "पिछली बार चलने के बाद की सफ़ाई",

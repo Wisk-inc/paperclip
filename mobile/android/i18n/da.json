@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} svarede ikke i tide. Tjek, at denne telefon er på samme netværk, og at en firewall på computeren tillader port {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Noget på {0} lukkede forbindelsen. Det er ikke en Automa-server.{1} Angiv den adresse, Automa viser, når det starter, normalt slutter den med :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Den sikre forbindelse (HTTPS) til {0} mislykkedes. For en server på dit hjemmenetværk skal du angive adressen uden https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} svarede, men det er ikke en Automa-server.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} svarede, men det er ikke en Automa-server.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa kører ikke i Termux. Starter den igen…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa har været ved at starte i Termux i {0}. Den starter i baggrunden, så Termux' egen skærm viser ingenting.",
+    "Let Termux keep running": "Lad Termux blive ved med at køre"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Prøver igen, når bjælken er fuld.",
     "sign_in_unavailable": "Login med Google er ikke konfigureret i denne version",
     "sign_in_cancelled": "Login blev annulleret",
-    "sign_in_no_account": "Der er ingen Google-konto på denne telefon. Tilføj en i Indstillinger, og prøv igen."
+    "sign_in_no_account": "Der er ingen Google-konto på denne telefon. Tilføj en i Indstillinger, og prøv igen.",
+    "closed_frozen": "Automa lukkede sig selv, fordi skærmen var holdt op med at reagere."
   },
   "steps": {
     "Tidying up after the last run": "rydder op efter sidste kørsel",

@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} సమయానికి జవాబివ్వలేదు. ఈ ఫోన్ అదే నెట్‌వర్క్‌లో ఉందని, కంప్యూటర్‌లోని ఫైర్‌వాల్ పోర్ట్ {1} ను అనుమతిస్తోందని తనిఖీ చేయండి.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0} వద్ద ఉన్న ఏదో కనెక్షన్‌ను మూసివేసింది. అది Automa సర్వర్ కాదు.{1} Automa ప్రారంభమైనప్పుడు చూపించే అడ్రస్‌ను ఎంటర్ చేయండి, సాధారణంగా అది :3100 తో ముగుస్తుంది.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0} కు సురక్షిత (HTTPS) కనెక్షన్ విఫలమైంది. మీ ఇంటి నెట్‌వర్క్‌లోని సర్వర్ కోసం, https:// లేకుండా అడ్రస్‌ను ఎంటర్ చేయండి.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} జవాబిచ్చింది, కానీ అది Automa సర్వర్ కాదు.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} జవాబిచ్చింది, కానీ అది Automa సర్వర్ కాదు.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa, Termux లో రన్ కావడం లేదు. మళ్లీ ప్రారంభిస్తోంది…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} నుండి Termux లో ప్రారంభమవుతోంది. ఇది బ్యాక్‌గ్రౌండ్‌లో ప్రారంభమవుతుంది, కాబట్టి Termux సొంత స్క్రీన్‌పై ఏమీ కనిపించదు.",
+    "Let Termux keep running": "Termux ను రన్ అవుతూ ఉండనివ్వండి"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "బార్ నిండగానే మళ్లీ ప్రయత్నిస్తుంది.",
     "sign_in_unavailable": "ఈ బిల్డ్‌లో Google సైన్ ఇన్ సెటప్ చేయలేదు",
     "sign_in_cancelled": "సైన్ ఇన్ రద్దయింది",
-    "sign_in_no_account": "ఈ ఫోన్‌లో Google ఖాతా లేదు. సెట్టింగ్‌లలో ఒకటి జోడించి, మళ్లీ ప్రయత్నించండి."
+    "sign_in_no_account": "ఈ ఫోన్‌లో Google ఖాతా లేదు. సెట్టింగ్‌లలో ఒకటి జోడించి, మళ్లీ ప్రయత్నించండి.",
+    "closed_frozen": "స్క్రీన్ స్పందించడం ఆగిపోయినందున Automa దానంతట అదే మూసుకుంది."
   },
   "steps": {
     "Tidying up after the last run": "గత రన్ తర్వాత శుభ్రం చేయడం",

@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} nu a răspuns la timp. Verifică dacă acest telefon este în aceeași rețea și dacă un firewall de pe computer permite portul {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Ceva de la {0} a închis conexiunea. Nu este un server Automa.{1} Introdu adresa pe care Automa o afișează la pornire, care se termină de obicei cu :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Conexiunea securizată (HTTPS) la {0} a eșuat. Pentru un server din rețeaua de acasă, introdu adresa fără https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} a răspuns, dar nu este un server Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} a răspuns, dar nu este un server Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa nu rulează în Termux. Se pornește din nou…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa pornește în Termux de {0}. Pornește în fundal, așa că ecranul propriu al Termux nu arată nimic.",
+    "Let Termux keep running": "Lasă Termux să ruleze în continuare"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Se reîncearcă atunci când bara se umple.",
     "sign_in_unavailable": "Conectarea cu Google nu este configurată în această versiune",
     "sign_in_cancelled": "Conectarea a fost anulată",
-    "sign_in_no_account": "Nu există niciun cont Google pe acest telefon. Adaugă unul din Setări, apoi încearcă din nou."
+    "sign_in_no_account": "Nu există niciun cont Google pe acest telefon. Adaugă unul din Setări, apoi încearcă din nou.",
+    "closed_frozen": "Automa s-a închis singură, deoarece ecranul nu mai răspundea."
   },
   "steps": {
     "Tidying up after the last run": "se face curat după ultima rulare",

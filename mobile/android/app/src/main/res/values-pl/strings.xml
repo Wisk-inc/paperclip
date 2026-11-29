@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Wieści od agentów</string>
     <string name="notification_channel_description">Zatwierdzenia, prośby o pliki i inne sprawy, w których agenci potrzebują ciebie</string>
     <string name="copied">Skopiowano</string>
+    <string name="closed_frozen">Aplikacja Automa zamknęła się, ponieważ ekran przestał odpowiadać.</string>
     <string name="share_unreadable">Automa nie mogła odczytać tego pliku. Udostępnij go z innej aplikacji albo najpierw zapisz go na telefonie.</string>
     <string name="offline_title">Brak połączenia</string>
     <string name="offline_message">Telefon jest offline. Automa połączy się ponownie sama, gdy tylko sieć wróci; nic na stronie nie przepadnie.</string>

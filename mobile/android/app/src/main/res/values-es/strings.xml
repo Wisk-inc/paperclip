@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Novedades de los agentes</string>
     <string name="notification_channel_description">Aprobaciones, solicitudes de archivos y otras cosas que tus agentes necesitan de ti</string>
     <string name="copied">Copiado</string>
+    <string name="closed_frozen">Automa se cerró porque la pantalla había dejado de responder.</string>
     <string name="share_unreadable">Automa no pudo leer ese archivo. Compártelo desde otra app o guárdalo antes en tu teléfono.</string>
     <string name="offline_title">Sin conexión</string>
     <string name="offline_message">Tu teléfono no tiene conexión. Automa se reconecta solo en cuanto vuelve la red; no se pierde nada de la página.</string>

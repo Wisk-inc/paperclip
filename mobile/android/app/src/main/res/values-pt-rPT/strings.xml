@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Novidades dos agentes</string>
     <string name="notification_channel_description">Aprovações, pedidos de ficheiros e outras coisas de que os seus agentes precisam de si</string>
     <string name="copied">Copiado</string>
+    <string name="closed_frozen">O Automa fechou-se porque o ecrã tinha deixado de responder.</string>
     <string name="share_unreadable">O Automa não conseguiu ler esse ficheiro. Partilhe-o a partir de outra app ou guarde-o primeiro no telemóvel.</string>
     <string name="offline_title">Sem ligação</string>
     <string name="offline_message">O seu telemóvel está offline. O Automa volta a ligar-se sozinho assim que a rede regressa; nada na página se perde.</string>

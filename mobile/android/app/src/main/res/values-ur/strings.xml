@@ -25,6 +25,7 @@
     <string name="notification_channel_name">ایجنٹس کی خبریں</string>
     <string name="notification_channel_description">منظوریاں، فائل کی درخواستیں اور دوسری چیزیں جن کے لیے آپ کے ایجنٹس کو آپ کی ضرورت ہے</string>
     <string name="copied">کاپی ہو گیا</string>
+    <string name="closed_frozen">اسکرین نے جواب دینا بند کر دیا تھا، اس لیے Automa خود بند ہو گیا۔</string>
     <string name="share_unreadable">‏Automa وہ فائل نہیں پڑھ سکا۔ اسے کسی دوسری ایپ سے شیئر کریں، یا پہلے اپنے فون پر محفوظ کریں۔</string>
     <string name="offline_title">کنکشن نہیں ہے</string>
     <string name="offline_message">آپ کا فون آف لائن ہے۔ نیٹ ورک واپس آتے ہی Automa خود بخود دوبارہ کنیکٹ ہو جاتا ہے؛ صفحے پر کچھ بھی ضائع نہیں ہوتا۔</string>

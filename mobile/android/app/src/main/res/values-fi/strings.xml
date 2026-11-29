@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Agenttien päivitykset</string>
     <string name="notification_channel_description">Hyväksynnät, tiedostopyynnöt ja muut asiat, joita agenttisi tarvitsevat sinulta</string>
     <string name="copied">Kopioitu</string>
+    <string name="closed_frozen">Automa sulki itsensä, koska näyttö oli lakannut vastaamasta.</string>
     <string name="share_unreadable">Automa ei voinut lukea tiedostoa. Jaa se toisesta sovelluksesta tai tallenna se ensin puhelimeesi.</string>
     <string name="offline_title">Ei yhteyttä</string>
     <string name="offline_message">Puhelimesi on offline-tilassa. Automa yhdistää itsestään heti, kun verkko palaa; sivulta ei katoa mitään.</string>

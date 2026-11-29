@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} לא ענה בזמן. כדאי לבדוק שהטלפון הזה באותה רשת, ושחומת אש במחשב מאפשרת את יציאה {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "משהו בכתובת {0} סגר את החיבור. זה לא שרת Automa.{1} יש להזין את הכתובת ש-Automa מציג כשהוא עולה, שבדרך כלל מסתיימת ב-:3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "החיבור המאובטח (HTTPS) אל {0} נכשל. לשרת ברשת הביתית יש להזין את הכתובת בלי https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} ענה, אבל זה לא שרת Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} ענה, אבל זה לא שרת Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa לא פועל ב-Termux. מפעילים אותו מחדש…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa מופעל ב-Termux כבר {0}. ההפעלה מתבצעת ברקע, ולכן המסך של Termux עצמו לא מציג דבר.",
+    "Let Termux keep running": "לאפשר ל-Termux להמשיך לפעול"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "ניסיון נוסף כשהפס יתמלא.",
     "sign_in_unavailable": "התחברות עם Google לא הוגדרה בגרסה הזו",
     "sign_in_cancelled": "ההתחברות בוטלה",
-    "sign_in_no_account": "אין חשבון Google בטלפון הזה. אפשר להוסיף חשבון בהגדרות ולנסות שוב."
+    "sign_in_no_account": "אין חשבון Google בטלפון הזה. אפשר להוסיף חשבון בהגדרות ולנסות שוב.",
+    "closed_frozen": "Automa נסגר מעצמו כי המסך הפסיק להגיב."
   },
   "steps": {
     "Tidying up after the last run": "סידור אחרי ההרצה האחרונה",

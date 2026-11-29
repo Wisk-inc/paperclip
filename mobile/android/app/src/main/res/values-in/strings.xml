@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Kabar dari agen</string>
     <string name="notification_channel_description">Persetujuan, permintaan file, dan hal lain yang dibutuhkan agen Anda dari Anda</string>
     <string name="copied">Disalin</string>
+    <string name="closed_frozen">Automa menutup sendiri karena layar berhenti merespons.</string>
     <string name="share_unreadable">Automa tidak dapat membaca file itu. Bagikan dari aplikasi lain, atau simpan dulu ke ponsel Anda.</string>
     <string name="offline_title">Tidak ada koneksi</string>
     <string name="offline_message">Ponsel Anda sedang offline. Automa tersambung lagi dengan sendirinya begitu jaringan kembali; tidak ada yang hilang dari halaman.</string>

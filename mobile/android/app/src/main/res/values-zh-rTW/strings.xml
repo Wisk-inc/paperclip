@@ -25,6 +25,7 @@
     <string name="notification_channel_name">代理動態</string>
     <string name="notification_channel_description">核准、檔案要求，以及代理需要你處理的其他事項</string>
     <string name="copied">已複製</string>
+    <string name="closed_frozen">畫面停止回應，Automa 已自行關閉。</string>
     <string name="share_unreadable">Automa 無法讀取這個檔案。請從其他應用程式分享，或先將它儲存到手機上。</string>
     <string name="offline_title">沒有網路連線</string>
     <string name="offline_message">你的手機目前離線。網路恢復後，Automa 會自動重新連線；頁面上的內容不會遺失。</string>

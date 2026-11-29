@@ -25,6 +25,7 @@
     <string name="notification_channel_name">智能体动态</string>
     <string name="notification_channel_description">审批、文件请求，以及智能体需要你处理的其他事项</string>
     <string name="copied">已复制</string>
+    <string name="closed_frozen">屏幕停止响应，Automa 已自行关闭。</string>
     <string name="share_unreadable">Automa 无法读取该文件。请从其他应用分享，或先将它保存到手机上。</string>
     <string name="offline_title">无网络连接</string>
     <string name="offline_message">你的手机已离线。网络恢复后，Automa 会自动重新连接；页面上的内容不会丢失。</string>

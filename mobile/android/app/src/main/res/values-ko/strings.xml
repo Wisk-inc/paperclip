@@ -25,6 +25,7 @@
     <string name="notification_channel_name">에이전트 소식</string>
     <string name="notification_channel_description">승인, 파일 요청 등 에이전트가 나에게 필요로 하는 일</string>
     <string name="copied">복사됨</string>
+    <string name="closed_frozen">화면이 응답하지 않아 Automa가 스스로 닫혔습니다.</string>
     <string name="share_unreadable">Automa가 그 파일을 읽지 못했습니다. 다른 앱에서 공유하거나 먼저 휴대전화에 저장하세요.</string>
     <string name="offline_title">연결 없음</string>
     <string name="offline_message">휴대전화가 오프라인 상태입니다. 네트워크가 돌아오면 Automa가 자동으로 다시 연결합니다. 페이지 내용은 사라지지 않습니다.</string>

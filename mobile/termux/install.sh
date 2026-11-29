@@ -885,6 +885,30 @@ case "\${1:-}" in
     exit 0
     ;;
   status)
+    if [ "\${2:-}" = "--app" ]; then
+      # For the Automa app, which asks through Termux while it waits and can
+      # see none of this itself: what is really there, on one line.
+      #   state=ready                Automa answers and has finished starting
+      #   state=starting age=<s>     a server is there (for <s> seconds) and not ready yet
+      #   state=waiting age=<s>      the launcher is between two tries
+      #   state=stopped              nothing of Automa runs in this Termux
+      # The app showed "Termux starts Automa" as done on its own request alone,
+      # and kept waiting for an Automa that Android had ended.
+      state="\$(automa_state)"
+      if [ "\$state" = ready ]; then echo "state=ready"; exit 0; fi
+      if running_pid >/dev/null; then
+        age="\$(server_age)" || age=0
+        child=""
+        [ ! -s "$automa_home/automa.child" ] || read -r child _ < "$automa_home/automa.child" || true
+        if [ "\$child" = "-" ]; then echo "state=waiting age=\$age"; else echo "state=starting age=\$age"; fi
+        exit 0
+      fi
+      # It answers, or its processes are there, without a launcher of this
+      # install (started by hand, or another way): starting all the same.
+      find_automa_processes
+      if [ -n "\$state" ] || [ "\${#automa_pids[@]}" -gt 0 ]; then echo "state=starting age=0"; else echo "state=stopped"; fi
+      exit 0
+    fi
     # One line: ready (or in safe mode), starting (and on which step), or not
     # answering; then the launcher's last record.
     status=0

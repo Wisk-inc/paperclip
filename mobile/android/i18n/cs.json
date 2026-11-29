@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} neodpověděl včas. Zkontrolujte, že je tento telefon ve stejné síti a že brána firewall na počítači povoluje port {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Něco na {0} zavřelo spojení. Není to server Automa.{1} Zadejte adresu, kterou Automa vypíše při spuštění, obvykle končí na :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Zabezpečené spojení (HTTPS) s {0} selhalo. U serveru v domácí síti zadejte adresu bez https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} odpověděl, ale není to server Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} odpověděl, ale není to server Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa v Termuxu neběží. Spouští se znovu…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa se v Termuxu spouští už {0}. Spouští se na pozadí, takže obrazovka Termuxu nic neukazuje.",
+    "Let Termux keep running": "Nechat Termux běžet"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Další pokus, až se pruh naplní.",
     "sign_in_unavailable": "Přihlášení přes Google není v tomto sestavení nastaveno",
     "sign_in_cancelled": "Přihlášení bylo zrušeno",
-    "sign_in_no_account": "V tomto telefonu není žádný účet Google. Přidejte ho v Nastavení a zkuste to znovu."
+    "sign_in_no_account": "V tomto telefonu není žádný účet Google. Přidejte ho v Nastavení a zkuste to znovu.",
+    "closed_frozen": "Aplikace Automa se zavřela, protože obrazovka přestala reagovat."
   },
   "steps": {
     "Tidying up after the last run": "úklid po posledním běhu",

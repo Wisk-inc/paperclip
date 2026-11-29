@@ -25,6 +25,7 @@
     <string name="notification_channel_name">أخبار الوكلاء</string>
     <string name="notification_channel_description">الموافقات وطلبات الملفات وأمور أخرى يحتاجها وكلاؤك منك</string>
     <string name="copied">تم النسخ</string>
+    <string name="closed_frozen">أغلق Automa نفسه لأن الشاشة توقفت عن الاستجابة.</string>
     <string name="share_unreadable">تعذّر على Automa قراءة هذا الملف. شاركه من تطبيق آخر، أو احفظه على هاتفك أولًا.</string>
     <string name="offline_title">لا يوجد اتصال</string>
     <string name="offline_message">هاتفك غير متصل بالإنترنت. يعيد Automa الاتصال تلقائيًا فور عودة الشبكة، ولن يضيع شيء من الصفحة.</string>

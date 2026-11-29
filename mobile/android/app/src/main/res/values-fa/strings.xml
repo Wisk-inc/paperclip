@@ -25,6 +25,7 @@
     <string name="notification_channel_name">خبرهای عامل‌ها</string>
     <string name="notification_channel_description">تأییدها، درخواست‌های فایل و چیزهای دیگری که عامل‌هایتان از شما لازم دارند</string>
     <string name="copied">کپی شد</string>
+    <string name="closed_frozen">‏Automa خودش بسته شد، چون صفحه دیگر پاسخ نمی‌داد.</string>
     <string name="share_unreadable">‏Automa نتوانست آن فایل را بخواند. آن را از برنامهٔ دیگری هم‌رسانی کنید، یا اول روی گوشی ذخیره‌اش کنید.</string>
     <string name="offline_title">اتصالی برقرار نیست</string>
     <string name="offline_message">گوشی شما آفلاین است. Automa به‌محض برگشتن شبکه خودش دوباره وصل می‌شود؛ چیزی از صفحه از دست نمی‌رود.</string>

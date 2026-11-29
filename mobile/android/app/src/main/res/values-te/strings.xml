@@ -25,6 +25,7 @@
     <string name="notification_channel_name">ఏజెంట్‌ల నుండి వార్తలు</string>
     <string name="notification_channel_description">ఆమోదాలు, ఫైల్ అభ్యర్థనలు, మీ ఏజెంట్‌లకు మీ నుండి కావలసిన ఇతర విషయాలు</string>
     <string name="copied">కాపీ అయింది</string>
+    <string name="closed_frozen">స్క్రీన్ స్పందించడం ఆగిపోయినందున Automa దానంతట అదే మూసుకుంది.</string>
     <string name="share_unreadable">Automa ఆ ఫైల్‌ను చదవలేకపోయింది. వేరే యాప్ నుండి షేర్ చేయండి, లేదా ముందుగా మీ ఫోన్‌లో సేవ్ చేయండి.</string>
     <string name="offline_title">కనెక్షన్ లేదు</string>
     <string name="offline_message">మీ ఫోన్ ఆఫ్‌లైన్‌లో ఉంది. నెట్‌వర్క్ తిరిగి రాగానే Automa దానంతటదే మళ్లీ కనెక్ట్ అవుతుంది; పేజీలో ఏదీ పోదు.</string>

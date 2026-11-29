@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Novinky od agentů</string>
     <string name="notification_channel_description">Schválení, žádosti o soubory a další věci, které od vás agenti potřebují</string>
     <string name="copied">Zkopírováno</string>
+    <string name="closed_frozen">Aplikace Automa se zavřela, protože obrazovka přestala reagovat.</string>
     <string name="share_unreadable">Automa tento soubor nedokázala přečíst. Sdílejte ho z jiné aplikace, nebo ho nejdřív uložte do telefonu.</string>
     <string name="offline_title">Žádné připojení</string>
     <string name="offline_message">Telefon je offline. Automa se znovu připojí sama, jakmile se síť vrátí; nic na stránce se neztratí.</string>

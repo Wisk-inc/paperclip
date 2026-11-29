@@ -597,6 +597,32 @@ class AutomaBridge(
         return (onConnectPage(key) || phoneBoard) && activity.isTermuxInstalled()
     }
 
+    /**
+     * What is really there in Termux (`automa status --app`): replies {ok,
+     * output} with `state=ready|starting|waiting|stopped` (and `age=<seconds>`),
+     * {ok, pending} when Termux did not answer, or {ok:false, reason, error}.
+     * Connect screen only, and only asked once the permission is there.
+     */
+    @JavascriptInterface
+    fun automaStatusInTermux(key: String?, callId: String) {
+        if (!onConnectPage(key)) return resolve(callId, error("Not available on this page"))
+        activity.runOnUiThread {
+            // Asking would put Android's permission question; the page asks only once it is there.
+            if (!activity.hasTermuxRunPermission()) return@runOnUiThread resolve(callId, error("Not available on this page"))
+            activity.runInTermux(MainActivity.TermuxTask.STATUS) { reply -> resolve(callId, reply.toString()) }
+        }
+    }
+
+    /** Whether Android may stop Termux in the background to save battery. Connect screen only. */
+    @JavascriptInterface
+    fun termuxBatteryRestricted(key: String?): Boolean = onConnectPage(key) && activity.termuxBatteryRestricted()
+
+    /** Asks Android to leave Termux running in the background (its own question, then Termux's page in Settings). */
+    @JavascriptInterface
+    fun allowTermuxInBackground(key: String?) {
+        if (onConnectPage(key)) activity.runOnUiThread { activity.allowTermuxInBackground() }
+    }
+
     /** Opens Termux, or its download page when it is not installed. Connect screen only. */
     @JavascriptInterface
     fun openTermux(key: String?) {

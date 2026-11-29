@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} không trả lời kịp thời. Hãy kiểm tra điện thoại này ở cùng mạng, và tường lửa trên máy tính cho phép cổng {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Một thứ gì đó tại {0} đã đóng kết nối. Đó không phải máy chủ Automa.{1} Hãy nhập địa chỉ mà Automa in ra khi khởi động, thường kết thúc bằng :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Kết nối an toàn (HTTPS) tới {0} không thành công. Với máy chủ trong mạng gia đình, hãy nhập địa chỉ không có https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} đã trả lời, nhưng đó không phải máy chủ Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} đã trả lời, nhưng đó không phải máy chủ Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa không chạy trong Termux. Đang khởi động lại…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa đã khởi động trong Termux được {0}. Việc này diễn ra ở chế độ nền nên màn hình của Termux không hiển thị gì.",
+    "Let Termux keep running": "Cho phép Termux tiếp tục chạy"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Sẽ thử lại khi thanh đầy.",
     "sign_in_unavailable": "Đăng nhập bằng Google chưa được thiết lập trong bản dựng này",
     "sign_in_cancelled": "Đã hủy đăng nhập",
-    "sign_in_no_account": "Không có tài khoản Google nào trên điện thoại này. Hãy thêm một tài khoản trong Cài đặt rồi thử lại."
+    "sign_in_no_account": "Không có tài khoản Google nào trên điện thoại này. Hãy thêm một tài khoản trong Cài đặt rồi thử lại.",
+    "closed_frozen": "Automa đã tự đóng vì màn hình ngừng phản hồi."
   },
   "steps": {
     "Tidying up after the last run": "đang dọn dẹp sau lần chạy trước",

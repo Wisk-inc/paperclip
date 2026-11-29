@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Ügynökök hírei</string>
     <string name="notification_channel_description">Jóváhagyások, fájlkérések és más dolgok, amelyekhez az ügynökeidnek rád van szükségük</string>
     <string name="copied">Másolva</string>
+    <string name="closed_frozen">Az Automa bezárta magát, mert a képernyő nem válaszolt.</string>
     <string name="share_unreadable">Az Automa nem tudta beolvasni a fájlt. Oszd meg egy másik alkalmazásból, vagy előbb mentsd a telefonodra.</string>
     <string name="offline_title">Nincs kapcsolat</string>
     <string name="offline_message">A telefonod offline. Az Automa magától újracsatlakozik, amint visszatér a hálózat; az oldalon semmi sem vész el.</string>

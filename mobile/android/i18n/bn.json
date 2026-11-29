@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} সময়মতো সাড়া দেয়নি। যাচাই করুন এই ফোন একই নেটওয়ার্কে আছে এবং কম্পিউটারের ফায়ারওয়াল পোর্ট {1} অনুমতি দেয়।",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0}-এ কিছু একটা সংযোগ বন্ধ করেছে। এটি Automa সার্ভার নয়।{1} Automa চালু হওয়ার সময় যে ঠিকানা দেখায় তা লিখুন, যা সাধারণত :3100-এ শেষ হয়।",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0}-এর সঙ্গে নিরাপদ (HTTPS) সংযোগ ব্যর্থ হয়েছে। বাড়ির নেটওয়ার্কের সার্ভারের জন্য https:// ছাড়া ঠিকানা লিখুন।",
-    "{0} answered, but it is not an Automa server.{1}": "{0} সাড়া দিয়েছে, কিন্তু এটি Automa সার্ভার নয়।{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} সাড়া দিয়েছে, কিন্তু এটি Automa সার্ভার নয়।{1}",
+    "Automa is not running in Termux. Starting it again…": "Termux-এ Automa চলছে না। আবার চালু করা হচ্ছে…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} ধরে Termux-এ চালু হচ্ছে। এটি পটভূমিতে চালু হয়, তাই Termux-এর নিজের স্ক্রিনে কিছু দেখা যায় না।",
+    "Let Termux keep running": "Termux-কে চলতে দিন"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "বারটি ভরে গেলে আবার চেষ্টা করা হবে।",
     "sign_in_unavailable": "এই বিল্ডে Google সাইন ইন সেট আপ করা নেই",
     "sign_in_cancelled": "সাইন ইন বাতিল হয়েছে",
-    "sign_in_no_account": "এই ফোনে কোনো Google অ্যাকাউন্ট নেই। সেটিংসে একটি যোগ করুন, তারপর আবার চেষ্টা করুন।"
+    "sign_in_no_account": "এই ফোনে কোনো Google অ্যাকাউন্ট নেই। সেটিংসে একটি যোগ করুন, তারপর আবার চেষ্টা করুন।",
+    "closed_frozen": "স্ক্রিন সাড়া দেওয়া বন্ধ করায় Automa নিজেই বন্ধ হয়ে গেছে।"
   },
   "steps": {
     "Tidying up after the last run": "আগের চালানোর পর গোছগাছ",

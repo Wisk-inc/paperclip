@@ -25,6 +25,7 @@
     <string name="notification_channel_name">ਏਜੰਟਾਂ ਦੀਆਂ ਖ਼ਬਰਾਂ</string>
     <string name="notification_channel_description">ਮਨਜ਼ੂਰੀਆਂ, ਫ਼ਾਈਲ ਬੇਨਤੀਆਂ ਅਤੇ ਹੋਰ ਚੀਜ਼ਾਂ ਜਿਨ੍ਹਾਂ ਲਈ ਤੁਹਾਡੇ ਏਜੰਟਾਂ ਨੂੰ ਤੁਹਾਡੀ ਲੋੜ ਹੈ</string>
     <string name="copied">ਕਾਪੀ ਹੋ ਗਿਆ</string>
+    <string name="closed_frozen">ਸਕ੍ਰੀਨ ਨੇ ਜਵਾਬ ਦੇਣਾ ਬੰਦ ਕਰ ਦਿੱਤਾ ਸੀ, ਇਸ ਲਈ Automa ਆਪਣੇ ਆਪ ਬੰਦ ਹੋ ਗਿਆ।</string>
     <string name="share_unreadable">Automa ਉਹ ਫ਼ਾਈਲ ਨਹੀਂ ਪੜ੍ਹ ਸਕਿਆ। ਇਸ ਨੂੰ ਕਿਸੇ ਹੋਰ ਐਪ ਤੋਂ ਸਾਂਝਾ ਕਰੋ, ਜਾਂ ਪਹਿਲਾਂ ਆਪਣੇ ਫ਼ੋਨ ’ਤੇ ਸੇਵ ਕਰੋ।</string>
     <string name="offline_title">ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ</string>
     <string name="offline_message">ਤੁਹਾਡਾ ਫ਼ੋਨ ਆਫ਼ਲਾਈਨ ਹੈ। ਨੈੱਟਵਰਕ ਵਾਪਸ ਆਉਂਦੇ ਹੀ Automa ਆਪਣੇ-ਆਪ ਮੁੜ ਕਨੈਕਟ ਹੋ ਜਾਂਦਾ ਹੈ; ਪੰਨੇ ’ਤੇ ਕੁਝ ਵੀ ਨਹੀਂ ਗੁਆਚਦਾ।</string>

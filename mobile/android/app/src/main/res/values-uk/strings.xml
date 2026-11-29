@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Новини від агентів</string>
     <string name="notification_channel_description">Погодження, запити файлів та інше, що агентам потрібно від вас</string>
     <string name="copied">Скопійовано</string>
+    <string name="closed_frozen">Automa закрилася сама, бо екран перестав відповідати.</string>
     <string name="share_unreadable">Automa не змогла прочитати цей файл. Поділіться ним з іншого застосунку або спершу збережіть його на телефон.</string>
     <string name="offline_title">Немає з’єднання</string>
     <string name="offline_message">Телефон не в мережі. Automa сама знову підключиться, щойно мережа повернеться; на сторінці нічого не загубиться.</string>

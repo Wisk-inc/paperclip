@@ -18,10 +18,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
@@ -57,6 +60,8 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewRenderProcess
+import androidx.webkit.WebViewRenderProcessClient
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -101,6 +106,10 @@ class MainActivity : ComponentActivity() {
         /** Automa 1.0 shipped under this id; it installs beside, not over, this app. */
         private const val OLD_APP_PACKAGE = "app.automa.android"
         private const val PREF_OLD_APP_OFFERED = "oldAppRemovalOffered"
+        /** The first-open permission questions were put once (see askFirstOpenPermissions). */
+        private const val PREF_NOTIFICATIONS_ASKED = "notificationsAskedAtOpen"
+        private const val PREF_TERMUX_RUN_ASKED = "termuxRunAskedAtOpen"
+        private const val PREF_TERMUX_BATTERY_ASKED = "termuxBatteryAskedAtOpen"
         const val ASSETS_HOST = "appassets.androidplatform.net"
         const val ASSETS_ORIGIN = "https://$ASSETS_HOST"
         const val CONNECT_PATH = "/assets/connect/index.html"
@@ -347,16 +356,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The first open's notification question is up; Android shows one permission question at a time. */
+    private var firstOpenNotificationAsk = false
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) Push.refreshToken(this)
+        if (firstOpenNotificationAsk) {
+            firstOpenNotificationAsk = false
+            askTermuxAtFirstOpen()
+        }
     }
+
+    /** Leaves the app when its screen stops answering (see [FrozenScreenWatch]). */
+    private val frozenWatch by lazy { FrozenScreenWatch(this) }
 
     /** What waits on Android's "Allow Automa to run commands in Termux?" answer. */
     private var termuxAfterPermission: MutableList<Pair<TermuxTask, (JSONObject) -> Unit>>? = null
+    /** That question was put by the first open: Termux's battery setting follows its answer. */
+    private var termuxBatteryAfterRunQuestion = false
     private val termuxRunPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val waiting = termuxAfterPermission ?: return@registerForActivityResult
+        val waiting = termuxAfterPermission
         termuxAfterPermission = null
-        for ((task, done) in waiting) {
+        // The first open's questions end with Termux's battery setting.
+        if (termuxBatteryAfterRunQuestion) {
+            termuxBatteryAfterRunQuestion = false
+            askTermuxBatteryAtFirstOpen()
+        }
+        for ((task, done) in waiting ?: return@registerForActivityResult) {
             if (granted) {
                 launchInTermux(task, done)
             } else {
@@ -459,6 +485,12 @@ class MainActivity : ComponentActivity() {
         }
 
         offerOldAppRemoval()
+        frozenWatch.start()
+        if (FrozenScreenWatch.consumeClosedNotice(this)) {
+            Toast.makeText(this, R.string.closed_frozen, Toast.LENGTH_LONG).show()
+        }
+        // A fresh open, not a return after Android ended the process mid-question.
+        if (savedInstanceState == null) askFirstOpenPermissions()
 
         // Reopened from Recents, Android hands back the launch that started this
         // task (a share, a notification, Change server): that already happened,
@@ -528,6 +560,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         onScreen = true
+        frozenWatch.onScreen(true)
         webView.onResume()
         // A sheet left waiting on this phone's server picks its checks up again,
         // and a board whose server went away while the app was away is checked
@@ -539,6 +572,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         onScreen = false
+        frozenWatch.onScreen(false)
         // Off screen the server is not checked (onResume picks the sheet's checks
         // up again); a proof on its way still finishes, so the board is there on return.
         scheduledHealthCheck?.let { checks.removeCallbacks(it) }
@@ -548,7 +582,14 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    // A finger on the screen while the page answers nothing is what "frozen" means to the person.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) frozenWatch.tapped()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onDestroy() {
+        frozenWatch.stop()
         cancelScheduledChecks()
         executor.shutdown()
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -1266,6 +1307,15 @@ class MainActivity : ComponentActivity() {
          * the app, which shows it; the app waits for Automa itself.
          */
         TROUBLESHOOT(arrayOf("troubleshoot", "--start", "--no-follow"), 90_000L),
+
+        /**
+         * `automa status --app`: what is really there, on one line (`state=starting
+         * age=40`, `state=stopped`). The app sees none of Termux itself; it showed
+         * "Termux starts Automa" as done on its own request alone and waited for
+         * an Automa that Android had ended. An older Automa answers in its own
+         * words, which the connect screen takes as "not known".
+         */
+        STATUS(arrayOf("status", "--app"), 15_000L),
     }
 
     /**
@@ -1296,7 +1346,82 @@ class MainActivity : ComponentActivity() {
             return
         }
         termuxAfterPermission = mutableListOf(task to done)
+        // Android shows one permission question at a time: this one follows the
+        // first open's notification question (askTermuxAtFirstOpen puts it).
+        if (firstOpenNotificationAsk) return
         termuxRunPermission.launch(TERMUX_RUN_COMMAND_PERMISSION)
+    }
+
+    /**
+     * What Automa needs is asked for when the app first opens, one question
+     * after the other, instead of each at the moment it is first needed: whether
+     * it may notify, whether it may run commands in Termux (how it starts Automa
+     * on this phone), and whether Android may leave Termux running in the
+     * background (it stops Termux to save battery, and Automa with it). Each is
+     * put once by itself; after that only where it is needed.
+     */
+    private fun askFirstOpenPermissions() {
+        val prefs = getSharedPreferences("automa", MODE_PRIVATE)
+        val notifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean(PREF_NOTIFICATIONS_ASKED, false)
+        if (!notifications) return askTermuxAtFirstOpen()
+        prefs.edit().putBoolean(PREF_NOTIFICATIONS_ASKED, true).apply()
+        firstOpenNotificationAsk = true
+        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** The Termux questions of the first open; only once Termux is installed (before that Android cannot ask). */
+    private fun askTermuxAtFirstOpen() {
+        if (!isTermuxInstalled()) return
+        val prefs = getSharedPreferences("automa", MODE_PRIVATE)
+        val waiting = termuxAfterPermission != null
+        val ask = !hasTermuxRunPermission() && (waiting || !prefs.getBoolean(PREF_TERMUX_RUN_ASKED, false))
+        if (!ask) return askTermuxBatteryAtFirstOpen()
+        prefs.edit().putBoolean(PREF_TERMUX_RUN_ASKED, true).apply()
+        if (!waiting) termuxAfterPermission = mutableListOf()
+        termuxBatteryAfterRunQuestion = true
+        termuxRunPermission.launch(TERMUX_RUN_COMMAND_PERMISSION)
+    }
+
+    private fun askTermuxBatteryAtFirstOpen() {
+        val prefs = getSharedPreferences("automa", MODE_PRIVATE)
+        if (!termuxBatteryRestricted() || prefs.getBoolean(PREF_TERMUX_BATTERY_ASKED, false)) return
+        prefs.edit().putBoolean(PREF_TERMUX_BATTERY_ASKED, true).apply()
+        allowTermuxInBackground()
+    }
+
+    /** Android may stop Termux in the background to save battery (it is not on the phone's "unrestricted" list). */
+    fun termuxBatteryRestricted(): Boolean {
+        if (!isTermuxInstalled()) return false
+        val power = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return runCatching { !power.isIgnoringBatteryOptimizations(TERMUX_PACKAGE) }.getOrDefault(false)
+    }
+
+    /** Termux's battery setting was offered through Android's own question this session; the next tap opens its page. */
+    private var termuxBatteryQuestionShown = false
+
+    /**
+     * Asks Android to leave Termux running in the background: its own question
+     * ("Let app always run in background?") the first time, and Termux's page
+     * in Settings after that, where Battery can be set to Unrestricted (some
+     * phones do not show the question for another app).
+     */
+    fun allowTermuxInBackground() {
+        val termux = Uri.parse("package:$TERMUX_PACKAGE")
+        val steps = mutableListOf<Intent>()
+        if (!termuxBatteryQuestionShown) steps += Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, termux)
+        steps += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, termux)
+        steps += Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        termuxBatteryQuestionShown = true
+        for (step in steps) {
+            try {
+                startActivity(step)
+                return
+            } catch (error: Exception) {
+                continue
+            }
+        }
     }
 
     private fun launchInTermux(task: TermuxTask, done: (JSONObject) -> Unit) {
@@ -1336,6 +1461,8 @@ class MainActivity : ComponentActivity() {
                             "old_server",
                             "Automa in Termux is older than this app. In the setup screen tap Send to Termux, then run automa update in Termux.",
                         )
+                        // Whatever it ends with, its line is the answer (an older Automa's `status` ends with 1 while starting).
+                        task == TermuxTask.STATUS -> JSONObject().put("ok", true).put("output", stdout)
                         // The troubleshooter ends with 1 when it found problems: its report is the answer.
                         task == TermuxTask.TROUBLESHOOT && stdout.isNotEmpty() -> JSONObject()
                             .put("ok", true)
@@ -1666,6 +1793,19 @@ class MainActivity : ComponentActivity() {
                 loadServer()
                 return true
             }
+        }
+
+        // Android says when the page stops answering taps and scripts, and when it answers again.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
+            WebViewCompat.setWebViewRenderProcessClient(view, object : WebViewRenderProcessClient() {
+                override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                    frozenWatch.pageUnresponsive()
+                }
+
+                override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                    frozenWatch.pageResponsive()
+                }
+            })
         }
 
         view.webChromeClient = object : WebChromeClient() {

@@ -221,5 +221,8 @@
   "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.",
   "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.",
   "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.",
-  "{0} answered, but it is not an Automa server.{1}"
+  "{0} answered, but it is not an Automa server.{1}",
+  "Automa is not running in Termux. Starting it again…",
+  "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.",
+  "Let Termux keep running"
 ]

@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "Hindi sumagot sa oras ang {0}. Suriin kung nasa parehong network ang teleponong ito, at kung pinapayagan ng firewall sa computer ang port {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "May isinara ang koneksyon sa {0}. Hindi ito Automa server.{1} Ilagay ang address na ipinapakita ng Automa kapag nagsisimula ito, na kadalasang nagtatapos sa :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Nabigo ang secure na koneksyon (HTTPS) sa {0}. Para sa server sa iyong network sa bahay, ilagay ang address nang walang https://.",
-    "{0} answered, but it is not an Automa server.{1}": "Sumagot ang {0}, pero hindi ito Automa server.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "Sumagot ang {0}, pero hindi ito Automa server.{1}",
+    "Automa is not running in Termux. Starting it again…": "Hindi tumatakbo ang Automa sa Termux. Sinisimulan itong muli…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "{0} nang nagsisimula ang Automa sa Termux. Nagsisimula ito sa background, kaya walang ipinapakita ang sariling screen ng Termux.",
+    "Let Termux keep running": "Hayaang tumakbo ang Termux"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Susubukan ulit kapag napuno ang bar.",
     "sign_in_unavailable": "Hindi naka-set up ang pag-sign in gamit ang Google sa build na ito",
     "sign_in_cancelled": "Kinansela ang pag-sign in",
-    "sign_in_no_account": "Walang Google account sa teleponong ito. Magdagdag ng isa sa Settings, pagkatapos ay subukang muli."
+    "sign_in_no_account": "Walang Google account sa teleponong ito. Magdagdag ng isa sa Settings, pagkatapos ay subukang muli.",
+    "closed_frozen": "Kusang nagsara ang Automa dahil huminto sa pagtugon ang screen."
   },
   "steps": {
     "Tidying up after the last run": "nililinis ang natira sa huling takbo",

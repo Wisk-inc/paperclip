@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} não respondeu a tempo. Verifique se este telemóvel está na mesma rede e se uma firewall no computador permite a porta {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Algo em {0} fechou a ligação. Não é um servidor do Automa.{1} Escreva o endereço que o Automa mostra ao iniciar, que normalmente termina em :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "A ligação segura (HTTPS) a {0} falhou. Para um servidor na sua rede doméstica, escreva o endereço sem https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} respondeu, mas não é um servidor do Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} respondeu, mas não é um servidor do Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "O Automa não está a funcionar no Termux. A iniciar de novo…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "O Automa está a iniciar no Termux há {0}. Inicia em segundo plano, por isso o ecrã do Termux não mostra nada.",
+    "Let Termux keep running": "Deixar o Termux continuar a funcionar"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Tentaremos novamente quando a barra encher.",
     "sign_in_unavailable": "O início de sessão com o Google não está configurado nesta versão",
     "sign_in_cancelled": "O início de sessão foi cancelado",
-    "sign_in_no_account": "Não há nenhuma conta Google neste telemóvel. Adicione uma nas Definições e tente novamente."
+    "sign_in_no_account": "Não há nenhuma conta Google neste telemóvel. Adicione uma nas Definições e tente novamente.",
+    "closed_frozen": "O Automa fechou-se porque o ecrã tinha deixado de responder."
   },
   "steps": {
     "Tidying up after the last run": "a arrumar o que ficou da última execução",

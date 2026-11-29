@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} no respondió a tiempo. Revisa que este teléfono esté en la misma red y que un cortafuegos de la computadora permita el puerto {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Algo en {0} cerró la conexión. No es un servidor de Automa.{1} Escribe la dirección que muestra Automa al iniciarse, que suele terminar en :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Falló la conexión segura (HTTPS) con {0}. Para un servidor en tu red doméstica, escribe la dirección sin https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} respondió, pero no es un servidor de Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} respondió, pero no es un servidor de Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa no se está ejecutando en Termux. Iniciándolo de nuevo…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa lleva {0} iniciándose en Termux. Se inicia en segundo plano, así que la pantalla de Termux no muestra nada.",
+    "Let Termux keep running": "Dejar que Termux siga funcionando"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Se volverá a intentar cuando la barra se llene.",
     "sign_in_unavailable": "El inicio de sesión con Google no está configurado en esta versión",
     "sign_in_cancelled": "Se canceló el inicio de sesión",
-    "sign_in_no_account": "No hay ninguna cuenta de Google en este teléfono. Agrega una en Ajustes y vuelve a intentarlo."
+    "sign_in_no_account": "No hay ninguna cuenta de Google en este teléfono. Agrega una en Ajustes y vuelve a intentarlo.",
+    "closed_frozen": "Automa se cerró porque la pantalla había dejado de responder."
   },
   "steps": {
     "Tidying up after the last run": "ordenando lo que quedó de la última ejecución",

@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Cập nhật từ tác tử</string>
     <string name="notification_channel_description">Phê duyệt, yêu cầu tệp và những việc khác mà tác tử cần bạn</string>
     <string name="copied">Đã sao chép</string>
+    <string name="closed_frozen">Automa đã tự đóng vì màn hình ngừng phản hồi.</string>
     <string name="share_unreadable">Automa không đọc được tệp đó. Hãy chia sẻ từ ứng dụng khác hoặc lưu tệp vào điện thoại trước.</string>
     <string name="offline_title">Không có kết nối</string>
     <string name="offline_message">Điện thoại của bạn đang ngoại tuyến. Automa sẽ tự kết nối lại ngay khi có mạng; không có gì trên trang bị mất.</string>

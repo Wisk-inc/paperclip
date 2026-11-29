@@ -25,6 +25,7 @@
     <string name="notification_channel_name">エージェントからのお知らせ</string>
     <string name="notification_channel_description">承認、ファイルのリクエストなど、エージェントがあなたに求めていること</string>
     <string name="copied">コピーしました</string>
+    <string name="closed_frozen">画面が応答しなくなったため、Automa は自動的に閉じました。</string>
     <string name="share_unreadable">Automa はそのファイルを読み取れませんでした。別のアプリから共有するか、先にスマートフォンに保存してください。</string>
     <string name="offline_title">接続がありません</string>
     <string name="offline_message">スマートフォンがオフラインです。ネットワークが戻ると Automa は自動的に再接続します。ページの内容は失われません。</string>

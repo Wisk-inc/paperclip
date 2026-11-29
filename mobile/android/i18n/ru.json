@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} не ответил вовремя. Проверьте, что этот телефон в той же сети и что брандмауэр на компьютере разрешает порт {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Что-то по адресу {0} закрыло соединение. Это не сервер Automa.{1} Введите адрес, который Automa выводит при запуске, — обычно он заканчивается на :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Не удалось установить защищённое соединение (HTTPS) с {0}. Для сервера в домашней сети введите адрес без https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} ответил, но это не сервер Automa.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} ответил, но это не сервер Automa.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa не работает в Termux. Запускаем снова…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa запускается в Termux уже {0}. Запуск идёт в фоне, поэтому на экране самого Termux ничего не видно.",
+    "Let Termux keep running": "Разрешить Termux работать дальше"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Повторим, когда полоса заполнится.",
     "sign_in_unavailable": "Вход через Google не настроен в этой сборке",
     "sign_in_cancelled": "Вход отменён",
-    "sign_in_no_account": "На этом телефоне нет аккаунта Google. Добавьте его в Настройках и попробуйте снова."
+    "sign_in_no_account": "На этом телефоне нет аккаунта Google. Добавьте его в Настройках и попробуйте снова.",
+    "closed_frozen": "Automa закрылась сама, потому что экран перестал отвечать."
   },
   "steps": {
     "Tidying up after the last run": "уборка после прошлого запуска",

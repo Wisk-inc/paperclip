@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Habari kutoka kwa mawakala</string>
     <string name="notification_channel_description">Idhini, maombi ya faili na mambo mengine ambayo mawakala wako wanahitaji kutoka kwako</string>
     <string name="copied">Imenakiliwa</string>
+    <string name="closed_frozen">Automa imejifunga yenyewe kwa sababu skrini iliacha kuitikia.</string>
     <string name="share_unreadable">Automa imeshindwa kusoma faili hiyo. Ishiriki kutoka programu nyingine, au ihifadhi kwanza kwenye simu yako.</string>
     <string name="offline_title">Hakuna muunganisho</string>
     <string name="offline_message">Simu yako iko nje ya mtandao. Automa itaunganisha tena yenyewe mara mtandao utakaporudi; hakuna kitakachopotea kwenye ukurasa.</string>

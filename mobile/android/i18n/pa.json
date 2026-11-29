@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} ਨੇ ਸਮੇਂ ਸਿਰ ਜਵਾਬ ਨਹੀਂ ਦਿੱਤਾ। ਜਾਂਚੋ ਕਿ ਇਹ ਫ਼ੋਨ ਉਸੇ ਨੈੱਟਵਰਕ ’ਤੇ ਹੈ, ਅਤੇ ਕੰਪਿਊਟਰ ਦੀ ਫ਼ਾਇਰਵਾਲ ਪੋਰਟ {1} ਦੀ ਇਜਾਜ਼ਤ ਦਿੰਦੀ ਹੈ।",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "{0} ’ਤੇ ਕਿਸੇ ਚੀਜ਼ ਨੇ ਕਨੈਕਸ਼ਨ ਬੰਦ ਕਰ ਦਿੱਤਾ। ਇਹ Automa ਸਰਵਰ ਨਹੀਂ ਹੈ।{1} ਉਹ ਪਤਾ ਦਰਜ ਕਰੋ ਜੋ Automa ਸ਼ੁਰੂ ਹੋਣ ’ਤੇ ਦਿਖਾਉਂਦਾ ਹੈ, ਜੋ ਆਮ ਤੌਰ ’ਤੇ :3100 ’ਤੇ ਖ਼ਤਮ ਹੁੰਦਾ ਹੈ।",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "{0} ਨਾਲ ਸੁਰੱਖਿਅਤ (HTTPS) ਕਨੈਕਸ਼ਨ ਅਸਫਲ ਰਿਹਾ। ਘਰੇਲੂ ਨੈੱਟਵਰਕ ਦੇ ਸਰਵਰ ਲਈ, https:// ਤੋਂ ਬਿਨਾਂ ਪਤਾ ਦਰਜ ਕਰੋ।",
-    "{0} answered, but it is not an Automa server.{1}": "{0} ਨੇ ਜਵਾਬ ਦਿੱਤਾ, ਪਰ ਇਹ Automa ਸਰਵਰ ਨਹੀਂ ਹੈ।{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} ਨੇ ਜਵਾਬ ਦਿੱਤਾ, ਪਰ ਇਹ Automa ਸਰਵਰ ਨਹੀਂ ਹੈ।{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa, Termux ਵਿੱਚ ਨਹੀਂ ਚੱਲ ਰਿਹਾ। ਇਸਨੂੰ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} ਤੋਂ Termux ਵਿੱਚ ਸ਼ੁਰੂ ਹੋ ਰਿਹਾ ਹੈ। ਇਹ ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ, ਇਸ ਲਈ Termux ਦੀ ਆਪਣੀ ਸਕ੍ਰੀਨ ’ਤੇ ਕੁਝ ਨਹੀਂ ਦਿਸਦਾ।",
+    "Let Termux keep running": "Termux ਨੂੰ ਚੱਲਦਾ ਰਹਿਣ ਦਿਓ"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "ਬਾਰ ਭਰਦੇ ਹੀ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਹੋਵੇਗੀ।",
     "sign_in_unavailable": "ਇਸ ਬਿਲਡ ਵਿੱਚ Google ਸਾਈਨ ਇਨ ਸੈੱਟ ਨਹੀਂ ਹੈ",
     "sign_in_cancelled": "ਸਾਈਨ ਇਨ ਰੱਦ ਹੋ ਗਿਆ",
-    "sign_in_no_account": "ਇਸ ਫ਼ੋਨ ’ਤੇ ਕੋਈ Google ਖਾਤਾ ਨਹੀਂ ਹੈ। ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਇੱਕ ਖਾਤਾ ਜੋੜੋ, ਫਿਰ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
+    "sign_in_no_account": "ਇਸ ਫ਼ੋਨ ’ਤੇ ਕੋਈ Google ਖਾਤਾ ਨਹੀਂ ਹੈ। ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਇੱਕ ਖਾਤਾ ਜੋੜੋ, ਫਿਰ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "closed_frozen": "ਸਕ੍ਰੀਨ ਨੇ ਜਵਾਬ ਦੇਣਾ ਬੰਦ ਕਰ ਦਿੱਤਾ ਸੀ, ਇਸ ਲਈ Automa ਆਪਣੇ ਆਪ ਬੰਦ ਹੋ ਗਿਆ।"
   },
   "steps": {
     "Tidying up after the last run": "ਪਿਛਲੀ ਵਾਰ ਚੱਲਣ ਤੋਂ ਬਾਅਦ ਸਫ਼ਾਈ",

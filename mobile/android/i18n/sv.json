@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} svarade inte i tid. Kontrollera att den här telefonen är på samma nätverk och att en brandvägg på datorn tillåter port {1}.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Något på {0} stängde anslutningen. Det är ingen Automa-server.{1} Ange adressen som Automa visar när det startar, oftast slutar den med :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Den säkra anslutningen (HTTPS) till {0} misslyckades. För en server på ditt hemnätverk anger du adressen utan https://.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} svarade, men det är ingen Automa-server.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} svarade, men det är ingen Automa-server.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa körs inte i Termux. Startar det igen…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa har hållit på att starta i Termux i {0}. Det startar i bakgrunden, så Termux egen skärm visar ingenting.",
+    "Let Termux keep running": "Låt Termux fortsätta köra"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Försöker igen när stapeln är full.",
     "sign_in_unavailable": "Inloggning med Google är inte konfigurerad i den här versionen",
     "sign_in_cancelled": "Inloggningen avbröts",
-    "sign_in_no_account": "Det finns inget Google-konto på telefonen. Lägg till ett i Inställningar och försök sedan igen."
+    "sign_in_no_account": "Det finns inget Google-konto på telefonen. Lägg till ett i Inställningar och försök sedan igen.",
+    "closed_frozen": "Automa stängde sig själv eftersom skärmen hade slutat svara."
   },
   "steps": {
     "Tidying up after the last run": "städar efter förra körningen",

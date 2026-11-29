@@ -212,7 +212,10 @@
     "{0} did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port {1}.": "{0} hat nicht rechtzeitig geantwortet. Prüfe, ob dieses Handy im selben Netzwerk ist und ob eine Firewall auf dem Computer Port {1} erlaubt.",
     "Something at {0} closed the connection. It is not an Automa server.{1} Enter the address Automa prints when it starts, usually ending in :3100.": "Etwas unter {0} hat die Verbindung geschlossen. Es ist kein Automa-Server.{1} Gib die Adresse ein, die Automa beim Start anzeigt; sie endet meist auf :3100.",
     "The secure (HTTPS) connection to {0} failed. For a server on your home network, enter the address without https://.": "Die sichere Verbindung (HTTPS) zu {0} ist fehlgeschlagen. Für einen Server in deinem Heimnetz gib die Adresse ohne https:// ein.",
-    "{0} answered, but it is not an Automa server.{1}": "{0} hat geantwortet, ist aber kein Automa-Server.{1}"
+    "{0} answered, but it is not an Automa server.{1}": "{0} hat geantwortet, ist aber kein Automa-Server.{1}",
+    "Automa is not running in Termux. Starting it again…": "Automa läuft nicht in Termux. Es wird neu gestartet…",
+    "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa startet seit {0} in Termux. Das geschieht im Hintergrund, deshalb zeigt Termux selbst nichts an.",
+    "Let Termux keep running": "Termux weiterlaufen lassen"
   },
   "android": {
     "app_name": "Automa",
@@ -261,7 +264,8 @@
     "reconnecting_soon": "Neuer Versuch, sobald der Balken voll ist.",
     "sign_in_unavailable": "Die Google-Anmeldung ist in diesem Build nicht eingerichtet",
     "sign_in_cancelled": "Die Anmeldung wurde abgebrochen",
-    "sign_in_no_account": "Auf diesem Handy ist kein Google-Konto vorhanden. Füge in den Einstellungen eines hinzu und versuche es dann erneut."
+    "sign_in_no_account": "Auf diesem Handy ist kein Google-Konto vorhanden. Füge in den Einstellungen eines hinzu und versuche es dann erneut.",
+    "closed_frozen": "Automa hat sich geschlossen, weil der Bildschirm nicht mehr reagiert hat."
   },
   "steps": {
     "Tidying up after the last run": "Aufräumen nach dem letzten Lauf",

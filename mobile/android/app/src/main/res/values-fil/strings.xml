@@ -25,6 +25,7 @@
     <string name="notification_channel_name">Balita mula sa mga agent</string>
     <string name="notification_channel_description">Mga pag-apruba, hiling na file, at iba pang kailangan sa iyo ng mga agent mo</string>
     <string name="copied">Nakopya</string>
+    <string name="closed_frozen">Kusang nagsara ang Automa dahil huminto sa pagtugon ang screen.</string>
     <string name="share_unreadable">Hindi mabasa ng Automa ang file na iyon. Ibahagi ito mula sa ibang app, o i-save muna ito sa iyong telepono.</string>
     <string name="offline_title">Walang koneksyon</string>
     <string name="offline_message">Offline ang iyong telepono. Kusang kokonekta muli ang Automa sa sandaling bumalik ang network; walang mawawala sa page.</string>
