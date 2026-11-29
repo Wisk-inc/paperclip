@@ -1374,6 +1374,9 @@ class MainActivity : ComponentActivity() {
     /** The Termux questions of the first open; only once Termux is installed (before that Android cannot ask). */
     private fun askTermuxAtFirstOpen() {
         if (!isTermuxInstalled()) return
+        // An app that follows a server on another computer needs nothing of this phone's Termux.
+        val server = config.serverUrl
+        if (server != null && !ServerConfig.isLoopback(server)) return
         val prefs = getSharedPreferences("automa", MODE_PRIVATE)
         val waiting = termuxAfterPermission != null
         val ask = !hasTermuxRunPermission() && (waiting || !prefs.getBoolean(PREF_TERMUX_RUN_ASKED, false))

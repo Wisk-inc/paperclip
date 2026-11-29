@@ -43,8 +43,20 @@ internal class FrozenScreenWatch(context: Context) {
         const val LATE_LOOK_MS = 4_000L
         const val LATE_LOOKS = 3
 
+        /**
+         * The page rule closes the app at most once in this long. A phone slow
+         * enough to trip it while the board opens would otherwise be closed at
+         * every open; with only the page silent, the phone's own Home and Back
+         * still work.
+         */
+        const val PAGE_RULE_REST_MS = 10 * 60_000L
+
         private const val PREFS = "automa"
         private const val PREF_CLOSED_FROZEN = "closedBecauseFrozen"
+        private const val PREF_CLOSED_FOR_PAGE_AT = "closedForFrozenPageAt"
+
+        /** Whether the page rule may close the app, given when it last did (0: never) and the time now. */
+        fun pageRuleRested(closedAt: Long, now: Long): Boolean = closedAt == 0L || now < closedAt || now - closedAt >= PAGE_RULE_REST_MS
 
         /** True once after the watch closed the app: the next open says so. */
         fun consumeClosedNotice(context: Context): Boolean {
@@ -85,6 +97,12 @@ internal class FrozenScreenWatch(context: Context) {
 
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+
+    /** Read once: this open either has the page rule or it does not. */
+    private val pageRule = pageRuleRested(
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(PREF_CLOSED_FOR_PAGE_AT, 0L),
+        System.currentTimeMillis(),
+    )
 
     /** The number of the last job the app's own thread ran. */
     private val ran = AtomicLong(0)
@@ -157,9 +175,9 @@ internal class FrozenScreenWatch(context: Context) {
             }
             val jobDone = sent == 0L || ran.get() >= sent
             val silentSince = pageSilentSince
-            val pageSilentMs = if (silentSince != 0L && tappedWhileSilent) now - silentSince else null
+            val pageSilentMs = if (pageRule && silentSince != 0L && tappedWhileSilent) now - silentSince else null
             if (looks.look(jobDone, late, pageSilentMs)) {
-                leave()
+                leave(forPage = pageSilentMs != null && pageSilentMs >= PAGE_FROZEN_MS)
                 return
             }
             // One job waits at a time: a hung thread is not handed a pile of them.
@@ -171,9 +189,11 @@ internal class FrozenScreenWatch(context: Context) {
         }
     }
 
-    private fun leave() {
+    private fun leave(forPage: Boolean) {
         // Written at once: the process ends a few lines down.
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_CLOSED_FROZEN, true).commit()
+        val note = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_CLOSED_FROZEN, true)
+        if (forPage) note.putLong(PREF_CLOSED_FOR_PAGE_AT, System.currentTimeMillis())
+        note.commit()
         // Asked of Android from this thread: the app's own thread may be the one that is hung.
         runCatching {
             (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).appTasks.forEach { it.finishAndRemoveTask() }

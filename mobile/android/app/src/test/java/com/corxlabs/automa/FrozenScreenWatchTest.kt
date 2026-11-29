@@ -78,6 +78,20 @@ class FrozenScreenWatchTest {
     }
 
     @Test
+    fun thePageRuleClosesTheAppAtMostOnceInTenMinutes() {
+        val now = 1_800_000_000_000L
+        // Never closed for the page, or long ago: the rule holds.
+        assertTrue(FrozenScreenWatch.pageRuleRested(0L, now))
+        assertTrue(FrozenScreenWatch.pageRuleRested(now - FrozenScreenWatch.PAGE_RULE_REST_MS, now))
+        // Closed for it a moment ago: a phone that slow is not closed at every open.
+        assertFalse(FrozenScreenWatch.pageRuleRested(now - 5_000L, now))
+        assertFalse(FrozenScreenWatch.pageRuleRested(now - FrozenScreenWatch.PAGE_RULE_REST_MS + 1, now))
+        // The phone's clock was set back: the rule holds, not off for good.
+        assertTrue(FrozenScreenWatch.pageRuleRested(now + 86_400_000L, now))
+        assertEquals(600_000L, FrozenScreenWatch.PAGE_RULE_REST_MS)
+    }
+
+    @Test
     fun leavingTheScreenForgetsWhatWasCounted() {
         val looks = FrozenScreenWatch.Looks()
         repeat(FrozenScreenWatch.HUNG_LOOKS - 1) { looks.look(jobDone = false, lateMs = late, pageSilentMs = null) }
