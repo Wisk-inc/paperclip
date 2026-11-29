@@ -30,7 +30,24 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 const { terminalStatus, imyVenvDir, installedImyVersion, imyUpdateAvailable } = await import("./status.js");
 const { bundledImyVersion, compareVersions } = await import("./registry.js");
-const { linuxProbeArgv, LINUX_DISTRO } = await import("./linux-layer.js");
+const { linuxProbeArgv, linuxRootfsDir, linuxRootfsWhole, LINUX_DISTRO } = await import("./linux-layer.js");
+
+/** Where each proot-distro keeps Debian: 5 in containers/debian/rootfs, 4 in installed-rootfs/debian. */
+function rootfsOf(prefix: string, version: 4 | 5): string {
+  const base = path.join(prefix, "var", "lib", "proot-distro");
+  return version === 5 ? path.join(base, "containers", LINUX_DISTRO, "rootfs") : path.join(base, "installed-rootfs", LINUX_DISTRO);
+}
+
+/** A Debian that finished installing: its list of packages, apt and its shell are there. */
+function wholeDebian(prefix: string, version: 4 | 5 = 5): string {
+  const rootfs = rootfsOf(prefix, version);
+  mkdirSync(path.join(rootfs, "var", "lib", "dpkg"), { recursive: true });
+  mkdirSync(path.join(rootfs, "usr", "bin"), { recursive: true });
+  writeFileSync(path.join(rootfs, "var", "lib", "dpkg", "status"), "Package: base-files\n");
+  writeFileSync(path.join(rootfs, "usr", "bin", "apt-get"), "");
+  writeFileSync(path.join(rootfs, "usr", "bin", "bash"), "");
+  return rootfs;
+}
 
 describe("terminal status on a phone", () => {
   let prefix: string;
@@ -44,7 +61,7 @@ describe("terminal status on a phone", () => {
     // A Termux-like prefix with Debian installed and python3 present.
     const root = mkdtempSync(path.join(os.tmpdir(), "automa-termux-"));
     prefix = path.join(root, "com.termux", "files", "usr");
-    mkdirSync(path.join(prefix, "var", "lib", "proot-distro", "installed-rootfs", LINUX_DISTRO, "bin"), { recursive: true });
+    wholeDebian(prefix);
     mkdirSync(path.join(prefix, "bin"), { recursive: true });
     writeFileSync(path.join(prefix, "bin", "python3"), "");
     process.env.PREFIX = prefix;
@@ -67,6 +84,57 @@ describe("terminal status on a phone", () => {
     expect(status.kind).toBe("phone");
     expect(status.tools.find((tool) => tool.id === "claude")?.installed).toBe(true);
     expect(status.tools.find((tool) => tool.id === "codex")?.installed).toBe(true);
+  });
+
+  // proot-distro 5 (Termux's current one) moved Debian to containers/debian/rootfs.
+  // Looking only in version 4's folder said "not set up" on every such phone, and
+  // every tool in Debian showed as not installed.
+  it("finds Debian where proot-distro 5 keeps it, and where version 4 kept it", async () => {
+    expect(linuxRootfsDir(prefix)).toBe(rootfsOf(prefix, 5));
+    expect((await terminalStatus()).linuxReady).toBe(true);
+
+    rmSync(path.join(prefix, "var", "lib", "proot-distro"), { recursive: true, force: true });
+    expect(linuxRootfsDir(prefix)).toBeNull();
+    calls.execFile.length = 0;
+    const none = await terminalStatus();
+    expect(none.linuxReady).toBe(false);
+    expect(none.tools.find((tool) => tool.id === "claude")?.installed).toBe(false);
+    // Nothing is started in a Debian that is not there.
+    expect(calls.execFile).toEqual([]);
+
+    wholeDebian(prefix, 4);
+    expect(linuxRootfsDir(prefix)).toBe(rootfsOf(prefix, 4));
+    const old = await terminalStatus();
+    expect(old.linuxReady).toBe(true);
+    expect(old.tools.find((tool) => tool.id === "claude")?.installed).toBe(true);
+
+    // Both there (a move that has not finished): the current one is used.
+    wholeDebian(prefix, 5);
+    expect(linuxRootfsDir(prefix)).toBe(rootfsOf(prefix, 5));
+  });
+
+  it("does not call a Debian that was only partly installed ready", async () => {
+    rmSync(path.join(prefix, "var", "lib", "proot-distro"), { recursive: true, force: true });
+    // What an install that was cut off leaves: the folder, with the first files in it.
+    const rootfs = rootfsOf(prefix, 5);
+    mkdirSync(path.join(rootfs, "usr", "bin"), { recursive: true });
+    writeFileSync(path.join(rootfs, "usr", "bin", "bash"), "");
+    expect(linuxRootfsDir(prefix)).toBe(rootfs);
+    expect(linuxRootfsWhole(rootfs)).toBe(false);
+    calls.execFile.length = 0;
+    const status = await terminalStatus();
+    expect(status.linuxReady).toBe(false);
+    expect(status.tools.find((tool) => tool.id === "claude")?.installed).toBe(false);
+    expect(calls.execFile).toEqual([]);
+
+    // An empty list of packages is not a list of packages.
+    mkdirSync(path.join(rootfs, "var", "lib", "dpkg"), { recursive: true });
+    writeFileSync(path.join(rootfs, "var", "lib", "dpkg", "status"), "");
+    writeFileSync(path.join(rootfs, "usr", "bin", "apt-get"), "");
+    expect(linuxRootfsWhole(rootfs)).toBe(false);
+    writeFileSync(path.join(rootfs, "var", "lib", "dpkg", "status"), "Package: base-files\n");
+    expect(linuxRootfsWhole(rootfs)).toBe(true);
+    expect((await terminalStatus()).linuxReady).toBe(true);
   });
 
   it("reports the python the terminal relay runs on", async () => {
@@ -153,14 +221,23 @@ describe("keeping IMY up to date", () => {
   });
 
   it("finds the virtual environment in Debian's home on a phone and in the home folder on a computer", () => {
+    // No Debian yet: where the current proot-distro will put it.
     process.env.PREFIX = "/data/data/com.termux/files/usr";
-    expect(imyVenvDir(true)).toBe(`/data/data/com.termux/files/usr/var/lib/proot-distro/installed-rootfs/${LINUX_DISTRO}/root/.local/share/imy-venv`);
+    expect(imyVenvDir(true)).toBe(`/data/data/com.termux/files/usr/var/lib/proot-distro/containers/${LINUX_DISTRO}/rootfs/root/.local/share/imy-venv`);
     expect(imyVenvDir(false, "/home/ada")).toBe("/home/ada/.local/share/imy-venv");
+
+    // A Debian that proot-distro 4 installed and nothing has moved yet: there.
+    const prefix = path.join(root, "old", "com.termux", "files", "usr");
+    process.env.PREFIX = prefix;
+    const moved = wholeDebian(prefix, 4);
+    expect(imyVenvDir(true)).toBe(path.join(moved, "root", ".local", "share", "imy-venv"));
+    const current = wholeDebian(prefix, 5);
+    expect(imyVenvDir(true)).toBe(path.join(current, "root", ".local", "share", "imy-venv"));
   });
 
   it("marks IMY for an update in the status the Terminals page reads", async () => {
     const prefix = path.join(root, "com.termux", "files", "usr");
-    mkdirSync(path.join(prefix, "var", "lib", "proot-distro", "installed-rootfs", LINUX_DISTRO, "bin"), { recursive: true });
+    wholeDebian(prefix);
     mkdirSync(path.join(prefix, "bin"), { recursive: true });
     writeFileSync(path.join(prefix, "bin", "python3"), "");
     process.env.PREFIX = prefix;

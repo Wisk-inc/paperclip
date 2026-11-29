@@ -49,13 +49,84 @@ on_phone() { [ -n "${PREFIX:-}" ] && case "$PREFIX" in *com.termux*) return 0;; 
 # shellcheck source=../termux-pkg.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../termux-pkg.sh"
 
+# Unpacking Debian and installing into it are the heaviest things Automa does
+# on a phone: every file goes through proot. They run at a lower priority, so
+# the screen keeps answering while they work.
+gently() { if command -v nice >/dev/null 2>&1; then nice -n 10 "$@"; else "$@"; fi; }
+
 # Run a command inside the Debian layer. A login shell there does not always
 # read ~/.bashrc, so the folders the installers put tools in are named here.
 # pipefail: a download that fails in `curl … | bash` must not pass as success.
-indeb() { proot-distro login "$DISTRO" -- bash -lc "set -o pipefail; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; $1"; }
+indeb() { gently proot-distro login "$DISTRO" -- bash -lc "set -o pipefail; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; $1"; }
 # The same, with Termux's files tree bound in at the same path (as a terminal
 # has it), for a step that reads a file Automa ships, such as IMY's wheel.
-indeb_files() { proot-distro login "$DISTRO" --bind "$(dirname "$PREFIX")" -- bash -lc "set -o pipefail; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; $1"; }
+indeb_files() { gently proot-distro login "$DISTRO" --bind "$(dirname "$PREFIX")" -- bash -lc "set -o pipefail; export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; $1"; }
+
+# The folder Debian's files are in, when there is one. proot-distro 5 (Termux's
+# current one, a rewrite) keeps them in containers/<name>/rootfs, and moves an
+# install made by version 4 there from installed-rootfs/<name> the first time
+# it is opened. The folders are asked, not `proot-distro list`: its options
+# differ between the two. Version 5 has no `list --installed`, so that check
+# answered "not installed" for good, and the install that followed ended with
+# "container 'debian' already exists" on every phone that already had Debian.
+linux_rootfs() {
+  local base="$PREFIX/var/lib/proot-distro"
+  if [ -d "$base/containers/$DISTRO/rootfs" ]; then
+    printf '%s\n' "$base/containers/$DISTRO/rootfs"
+  elif [ -d "$base/installed-rootfs/$DISTRO" ]; then
+    printf '%s\n' "$base/installed-rootfs/$DISTRO"
+  else
+    return 1
+  fi
+}
+
+# A file of Debian's, seen from outside it. A link that points somewhere inside
+# Debian leads nowhere out here, and still means the file is installed.
+indeb_has() { [ -e "$1/$2" ] || [ -L "$1/$2" ]; }
+
+# An install that was cut off (the phone restarted or froze, Android ended
+# Termux, the terminal was closed) leaves the folder with part of Debian in it,
+# and proot-distro calls that installed. A whole Debian has its list of
+# packages (unpacked near the end), its shell and apt.
+linux_whole() {
+  [ -s "$1/var/lib/dpkg/status" ] && indeb_has "$1" usr/bin/apt-get && { indeb_has "$1" usr/bin/bash || indeb_has "$1" bin/bash; }
+}
+
+# Nothing of the user's is in it: only what Debian itself puts in root's home.
+linux_untouched() {
+  local entry
+  for entry in "$1"/root/.[!.]* "$1"/root/* "$1"/home/*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "${entry##*/}" in .bashrc|.profile|.bash_logout|.hushlogin) continue ;; esac
+    return 1
+  done
+  return 0
+}
+
+# The basics `ensure_linux` installs are all there, so apt has nothing to do.
+linux_has_basics() {
+  local tool
+  [ -s "$1/etc/ssl/certs/ca-certificates.crt" ] || return 1
+  for tool in curl git rg xz ps gpg; do
+    indeb_has "$1" "usr/bin/$tool" || indeb_has "$1" "bin/$tool" || return 1
+  done
+}
+
+# Takes away a Debian that was only partly installed. proot-distro does it
+# first (it knows its own files); the folder itself goes when it could not.
+remove_partial_linux() {
+  local rootfs container
+  proot-distro remove "$DISTRO" >/dev/null 2>&1 || true
+  rootfs="$(linux_rootfs)" || return 0
+  case "$rootfs" in
+    */containers/"$DISTRO"/rootfs) container="${rootfs%/rootfs}" ;;
+    *) container="$rootfs" ;;
+  esac
+  # Folders Debian made read-only would stop the removal.
+  chmod -R u+rwX "$container" 2>/dev/null || true
+  rm -rf "$container" 2>/dev/null || true
+  ! linux_rootfs >/dev/null
+}
 
 ensure_wake_lock() { command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true; }
 
@@ -84,24 +155,50 @@ ensure_linux() {
       exit 1
     fi
   fi
-  if ! proot-distro list --installed 2>/dev/null | grep -qw "$DISTRO"; then
-    say "Installing Debian (this downloads a few hundred MB, once)"
-    if ! proot-distro install "$DISTRO"; then
-      warn "Debian did not install. Check the connection and free space (about 1 GB), then try again."
+  local rootfs
+  if rootfs="$(linux_rootfs)" && ! linux_whole "$rootfs"; then
+    if ! linux_untouched "$rootfs"; then
+      warn "Debian is installed but damaged (its list of packages is missing), and your files are in it, so Automa leaves it alone. To start Debian again from nothing, which deletes what is in it, run in Termux: proot-distro reset $DISTRO"
       exit 1
     fi
-  else
-    say "Debian is already installed."
+    say "Debian was only partly installed: an earlier install was cut off. Removing that part and installing Debian again."
+    if ! remove_partial_linux; then
+      warn "The partly installed Debian could not be removed. Run in Termux: proot-distro remove $DISTRO   Then try again."
+      exit 1
+    fi
   fi
-  say "Updating Debian and installing the basics (git, ripgrep, curl, Node)"
-  # apt mirrors drop connections on phones now and then: one more try.
-  indeb "apt-get update -y || (sleep 5 && apt-get update -y)"
-  indeb "apt-get install -y --no-install-recommends ca-certificates curl git ripgrep xz-utils procps gnupg >/dev/null"
+  if rootfs="$(linux_rootfs)"; then
+    say "Debian is already installed."
+  else
+    say "Installing Debian (this downloads a few hundred MB, once)"
+    if ! gently proot-distro install "$DISTRO"; then
+      # proot-distro's own word that it is there counts, wherever it keeps it.
+      if rootfs="$(linux_rootfs)" && linux_whole "$rootfs"; then
+        say "Debian is already installed."
+      else
+        warn "Debian did not install. Check the connection and free space (about 1 GB), then try again."
+        exit 1
+      fi
+    fi
+    rootfs="$(linux_rootfs)" || rootfs=""
+  fi
+  # With the basics there apt is not started at all: it is slow inside the
+  # layer, and a mirror that drops the connection would stop an install that
+  # needed nothing from it.
+  if [ -n "$rootfs" ] && linux_has_basics "$rootfs"; then
+    say "Debian has the basics (git, ripgrep, curl)."
+  else
+    say "Updating Debian and installing the basics (git, ripgrep, curl, Node)"
+    # apt mirrors drop connections on phones now and then: one more try.
+    indeb "apt-get update -y || (sleep 5 && apt-get update -y)"
+    indeb "apt-get install -y --no-install-recommends ca-certificates curl git ripgrep xz-utils procps gnupg >/dev/null"
+  fi
   if ! indeb "command -v node >/dev/null 2>&1 && node -p 'process.versions.node.split(\".\")[0]>=20'" 2>/dev/null | grep -q true; then
     say "Installing Node.js 22 in Debian"
     if ! indeb "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1 && apt-get install -y nodejs >/dev/null"; then
       warn "Node.js did not install in Debian (nodesource.com unreachable?). Trying Debian's own package."
-      indeb "apt-get install -y --no-install-recommends nodejs npm >/dev/null"
+      # The lists of packages may be old when the basics were already there.
+      indeb "apt-get install -y --no-install-recommends nodejs npm >/dev/null 2>&1 || { apt-get update -y && apt-get install -y --no-install-recommends nodejs npm >/dev/null; }"
     fi
   fi
   say "Linux layer is ready."
@@ -159,8 +256,12 @@ install_imy() {
   package="$(imy_package)"
   if on_phone; then
     ensure_linux
-    say "Installing Python in Debian"
-    indeb "apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null"
+    # Asked of Python itself: with it there, apt is not started (see ensure_linux).
+    if ! indeb "python3 -c 'import venv, ensurepip, pip' >/dev/null 2>&1"; then
+      say "Installing Python in Debian"
+      # The lists of packages may be old when the basics were already there.
+      indeb "apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null 2>&1 || { apt-get update -y && apt-get install -y --no-install-recommends python3 python3-venv python3-pip >/dev/null; }"
+    fi
     indeb_files "bash -c $(printf '%q' "$IMY_VENV_STEPS") imy-venv $(printf '%q' "$package")" || result=$?
   else
     if ! command -v python3 >/dev/null 2>&1; then

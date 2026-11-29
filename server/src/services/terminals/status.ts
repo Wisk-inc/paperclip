@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { TERMINAL_TOOLS, bundledImyVersion, compareVersions, terminalCommand, type TerminalToolId } from "./registry.js";
-import { LINUX_DISTRO, linuxProbeArgv } from "./linux-layer.js";
+import { linuxProbeArgv, linuxRootfsCandidates, linuxRootfsDir, linuxRootfsWhole } from "./linux-layer.js";
 
 const run = promisify(exec);
 const runFile = promisify(execFile);
@@ -31,17 +31,15 @@ function onPhone(): boolean {
   return process.platform === "android" || (process.env.PREFIX ?? "").includes("com.termux");
 }
 
-/** Where proot-distro keeps its rootfs, so we can tell if Debian is installed without spawning it. */
+/**
+ * Debian is installed and whole, read from where proot-distro keeps it so
+ * nothing is started. A partly installed one is not ready: Set up takes that
+ * part away and installs it again.
+ */
 function linuxInstalled(): boolean {
   if (!onPhone()) return true;
-  const prefix = process.env.PREFIX ?? "/data/data/com.termux/files/usr";
-  for (const base of [
-    path.join(prefix, "var", "lib", "proot-distro", "installed-rootfs", LINUX_DISTRO),
-    path.join(prefix, "var", "lib", "proot-distro", "installed-rootfs", LINUX_DISTRO, "bin"),
-  ]) {
-    if (existsSync(base)) return true;
-  }
-  return false;
+  const rootfs = linuxRootfsDir();
+  return rootfs !== null && linuxRootfsWhole(rootfs);
 }
 
 function shq(value: string): string {
@@ -85,8 +83,8 @@ async function linuxHas(commands: string[]): Promise<Set<string>> {
  */
 export function imyVenvDir(phone: boolean = onPhone(), home: string = os.homedir()): string {
   if (!phone) return path.join(home, ".local", "share", "imy-venv");
-  const prefix = process.env.PREFIX ?? "/data/data/com.termux/files/usr";
-  return path.join(prefix, "var", "lib", "proot-distro", "installed-rootfs", LINUX_DISTRO, "root", ".local", "share", "imy-venv");
+  // Where Debian is now; where the current proot-distro will put it when there is none yet.
+  return path.join(linuxRootfsDir() ?? linuxRootfsCandidates()[0]!, "root", ".local", "share", "imy-venv");
 }
 
 /**

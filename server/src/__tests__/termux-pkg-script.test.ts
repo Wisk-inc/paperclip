@@ -180,18 +180,82 @@ describe("app-inspector.sh decode on a phone", () => {
   });
 });
 
+/** Where each proot-distro keeps Debian's files: 5 in containers/debian/rootfs, 4 in installed-rootfs/debian. */
+function debianRootfs(version: 4 | 5 = 5) {
+  const base = path.join(prefix, "var", "lib", "proot-distro");
+  return version === 5 ? path.join(base, "containers", "debian", "rootfs") : path.join(base, "installed-rootfs", "debian");
+}
+
+/**
+ * Debian's files as an install leaves them. `whole: false` is an install that
+ * was cut off: the folder and its first files, no list of packages. `basics`
+ * are the tools Automa adds after the install (git, ripgrep, curl and so on).
+ */
+async function debianFiles({ version = 5 as 4 | 5, whole = true, basics = true } = {}) {
+  const rootfs = debianRootfs(version);
+  await mkdir(path.join(rootfs, "usr", "bin"), { recursive: true });
+  await writeFile(path.join(rootfs, "usr", "bin", "bash"), "");
+  if (!whole) return rootfs;
+  await mkdir(path.join(rootfs, "var", "lib", "dpkg"), { recursive: true });
+  await mkdir(path.join(rootfs, "root"), { recursive: true });
+  await writeFile(path.join(rootfs, "var", "lib", "dpkg", "status"), "Package: base-files\n");
+  await writeFile(path.join(rootfs, "usr", "bin", "apt-get"), "");
+  await writeFile(path.join(rootfs, "root", ".bashrc"), "");
+  await writeFile(path.join(rootfs, "root", ".profile"), "");
+  if (basics) {
+    await mkdir(path.join(rootfs, "etc", "ssl", "certs"), { recursive: true });
+    await writeFile(path.join(rootfs, "etc", "ssl", "certs", "ca-certificates.crt"), "certificates\n");
+    for (const tool of ["curl", "git", "rg", "xz", "ps", "gpg"]) await writeFile(path.join(rootfs, "usr", "bin", tool), "");
+  }
+  return rootfs;
+}
+
+/**
+ * proot-distro as Termux ships it now (5.10, read from its package): `list`
+ * takes only --image and --quiet, `install` refuses a name whose rootfs folder
+ * exists ("container 'debian' already exists", exit 1) and makes that folder
+ * before it unpacks anything, `remove` takes the container away. `login` runs
+ * the command here, with Debian's tools first on the PATH the script sets.
+ * Marker files in the fake phone: install-cut-off (the install stops part way,
+ * as when the phone restarts), install-fails (nothing arrives), remove-fails,
+ * install-without-basics (a plain image, before Automa adds its tools).
+ */
+async function fakeProotDistro(loginExtra: string[] = []) {
+  const rootfs = debianRootfs(5);
+  await fake("proot-distro", [
+    `echo "proot-distro $*" >> "${root}/calls.log"`,
+    `rootfs="${rootfs}"`,
+    `case "$1" in`,
+    `  list)`,
+    `    for arg in "\${@:2}"; do case "$arg" in -q|--quiet|-i|--image) ;; *) echo "Error: unrecognized option: '$arg'." >&2; exit 1;; esac; done`,
+    `    [ -d "$rootfs" ] && echo debian; exit 0;;`,
+    `  install)`,
+    `    if [ -d "$rootfs" ]; then echo "Error: container '$2' already exists. Specify a different name with '--name NAME'." >&2; exit 1; fi`,
+    `    [ -f "${root}/install-fails" ] && { echo "Failed to install: connection reset" >&2; exit 1; }`,
+    `    mkdir -p "$rootfs/usr/bin"; : > "$rootfs/usr/bin/bash"`,
+    `    [ -f "${root}/install-cut-off" ] && { rm -f "${root}/install-cut-off"; kill -9 $$; }`,
+    `    mkdir -p "$rootfs/var/lib/dpkg" "$rootfs/root"; echo "Package: base-files" > "$rootfs/var/lib/dpkg/status"; : > "$rootfs/usr/bin/apt-get"; : > "$rootfs/root/.bashrc"`,
+    `    if [ ! -f "${root}/install-without-basics" ]; then`,
+    `      mkdir -p "$rootfs/etc/ssl/certs"; echo certificates > "$rootfs/etc/ssl/certs/ca-certificates.crt"`,
+    `      for tool in curl git rg xz ps gpg; do : > "$rootfs/usr/bin/$tool"; done`,
+    `    fi`,
+    `    exit 0;;`,
+    `  remove) [ -f "${root}/remove-fails" ] && exit 1; rm -rf "$(dirname "$rootfs")"; exit 0;;`,
+    // login debian [--bind <files>] -- bash -lc <script>
+    `  login) shift 2; [ "$1" = --bind ] && shift 2; [ "$1" = -- ] && shift`,
+    ...loginExtra,
+    `    [ "$1" = bash ] && [ "$2" = -lc ] && exec bash -c "$3"; exec "$@";;`,
+    `esac`,
+  ].join("\n"));
+}
+
 describe("linux-setup.sh on a phone", () => {
   it("installs Claude Code from npm when the installer download fails", async () => {
     // The Debian layer: proot-distro runs the command here, with Debian's tools
     // in ~/.local/bin (first on the PATH the script sets there).
     const debian = path.join(root, "home", ".local", "bin");
-    await fake("proot-distro", [
-      `echo "proot-distro $*" >> "${root}/calls.log"`,
-      `case "$1" in`,
-      `  list) [ "\${2:-}" = "--installed" ] && echo "debian"; exit 0;;`,
-      `  login) shift 3; [ "$1" = bash ] && [ "$2" = -lc ] && exec bash -c "$3"; exec "$@";;`,
-      `esac`,
-    ].join("\n"));
+    await fakeProotDistro();
+    await debianFiles();
     await fake("apt-get", "exit 0", debian);
     await fake("node", "echo true", debian);
     await fake("curl", `echo "curl $*" >> "${root}/calls.log"; echo "curl: (6) Could not resolve host" >&2; exit 6`, debian);
@@ -202,6 +266,204 @@ describe("linux-setup.sh on a phone", () => {
     expect(calls).toContain("npm install -g @anthropic-ai/claude-code");
     expect(result.out).toContain("2.0.0 (Claude Code)");
     expect(result.code).toBe(0);
+  });
+});
+
+// proot-distro 5 (a rewrite, Termux's current one) has no `list --installed`.
+// The setup asked exactly that, took the error for "not installed", and ran
+// `install`, which ended with "container 'debian' already exists" on every
+// phone that already had Debian: no tool that lives in Debian could install.
+describe("linux-setup.sh and a Debian that is already there", () => {
+  const calls = () => readFile(path.join(root, "calls.log"), "utf8").catch(() => "");
+  const debianBin = () => path.join(root, "home", ".local", "bin");
+  const setup = () => run("terminals/linux-setup.sh", ["setup"]);
+
+  /** Debian's own tools, as `login` finds them: apt records what it is asked, Node answers that it is new enough. */
+  async function debianTools() {
+    await fake("apt-get", `echo "debian apt-get $*" >> "${root}/calls.log"; exit 0`, debianBin());
+    await fake("node", "echo true", debianBin());
+    await fake("curl", "exit 0", debianBin());
+  }
+
+  it("uses the Debian proot-distro 5 has, without installing it again", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await debianFiles();
+    const result = await setup();
+    expect(result.out).toContain("Debian is already installed.");
+    expect(result.out).toContain("Linux layer is ready.");
+    expect(result.out).not.toContain("already exists");
+    expect(result.out).not.toContain("did not install");
+    expect(result.code).toBe(0);
+    const log = await calls();
+    expect(log).not.toContain("proot-distro install");
+    // The option version 5 does not have is never asked for.
+    expect(log).not.toContain("--installed");
+  });
+
+  it("uses a Debian that proot-distro 4 installed and nothing has moved yet", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await debianFiles({ version: 4 });
+    const result = await setup();
+    expect(result.out).toContain("Debian is already installed.");
+    expect(result.code).toBe(0);
+    expect(await calls()).not.toContain("proot-distro install");
+  });
+
+  it("installs Debian when there is none", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    const result = await setup();
+    expect(result.out).toContain("Installing Debian");
+    expect(result.out).toContain("Linux layer is ready.");
+    expect(result.code).toBe(0);
+    expect(await calls()).toContain("proot-distro install debian");
+    await expect(stat(path.join(debianRootfs(), "var", "lib", "dpkg", "status"))).resolves.toBeTruthy();
+  });
+
+  it("does not start apt when the basics are there, and does when they are not", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await debianFiles();
+    const there = await setup();
+    expect(there.out).toContain("Debian has the basics");
+    expect(there.code).toBe(0);
+    expect(await calls()).not.toContain("debian apt-get");
+
+    // A plain Debian, as the install leaves it before Automa adds its tools.
+    await rm(path.join(prefix, "var", "lib", "proot-distro"), { recursive: true, force: true });
+    await debianFiles({ basics: false });
+    await writeFile(path.join(root, "calls.log"), "");
+    const missing = await setup();
+    expect(missing.out).toContain("Updating Debian and installing the basics");
+    expect(missing.code).toBe(0);
+    const log = await calls();
+    expect(log).toContain("debian apt-get update -y");
+    expect(log).toContain("debian apt-get install -y --no-install-recommends ca-certificates curl git ripgrep xz-utils procps gnupg");
+  });
+
+  it("takes away a Debian that was only partly installed and installs it again", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    // The phone restarted in the middle of the install.
+    await writeFile(path.join(root, "install-cut-off"), "");
+    const cut = await setup();
+    expect(cut.code).not.toBe(0);
+    await expect(stat(debianRootfs())).resolves.toBeTruthy();
+    await expect(stat(path.join(debianRootfs(), "var", "lib", "dpkg", "status"))).rejects.toThrow();
+
+    await writeFile(path.join(root, "calls.log"), "");
+    const again = await setup();
+    expect(again.out).toContain("Debian was only partly installed");
+    expect(again.out).toContain("Installing Debian");
+    expect(again.out).toContain("Linux layer is ready.");
+    expect(again.out).not.toContain("already exists");
+    expect(again.code).toBe(0);
+    const log = await calls();
+    expect(log.indexOf("proot-distro remove debian")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("proot-distro install debian")).toBeGreaterThan(log.indexOf("proot-distro remove debian"));
+  });
+
+  it("removes the partly installed folder itself when proot-distro cannot", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await debianFiles({ whole: false });
+    await writeFile(path.join(root, "remove-fails"), "");
+    const result = await setup();
+    expect(result.out).toContain("Debian was only partly installed");
+    expect(result.out).toContain("Linux layer is ready.");
+    expect(result.code).toBe(0);
+  });
+
+  it("leaves a damaged Debian alone when the person's files are in it", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    const rootfs = await debianFiles({ whole: false });
+    await mkdir(path.join(rootfs, "root", ".claude"), { recursive: true });
+    await writeFile(path.join(rootfs, "root", "notes.txt"), "mine");
+    const result = await setup();
+    expect(result.out).toContain("your files are in it, so Automa leaves it alone");
+    expect(result.out).toContain("proot-distro reset debian");
+    expect(result.code).toBe(1);
+    const log = await calls();
+    expect(log).not.toContain("proot-distro remove");
+    expect(log).not.toContain("proot-distro install");
+    expect(await readFile(path.join(rootfs, "root", "notes.txt"), "utf8")).toBe("mine");
+  });
+
+  it("says so when Debian does not install, and leaves nothing half there for the next try", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await writeFile(path.join(root, "install-fails"), "");
+    const result = await setup();
+    expect(result.out).toContain("Debian did not install. Check the connection and free space");
+    expect(result.code).toBe(1);
+
+    await rm(path.join(root, "install-fails"));
+    const next = await setup();
+    expect(next.out).toContain("Linux layer is ready.");
+    expect(next.code).toBe(0);
+  });
+
+  it("installs a tool into the Debian that is there (the screenshot's case: IMY)", async () => {
+    await fakeProotDistro();
+    await debianTools();
+    await debianFiles();
+    await fake("python3", [
+      `echo "python3 $*" >> "${root}/calls.log"`,
+      `case "$1 $2" in`,
+      `  "-c "*) exit 0;;`,
+      `  "-m venv") dir="\${@: -1}"; mkdir -p "$dir/bin"; cp "$0" "$dir/bin/python"; exit 0;;`,
+      `  "-m pip") case "$*" in *--version*|*"--upgrade pip") exit 0;; esac`,
+      `    venv="$(dirname "$(dirname "$0")")"; printf '#!/usr/bin/env bash\\necho "imy 9.9.9"\\n' > "$venv/bin/imy"; chmod 755 "$venv/bin/imy"; exit 0;;`,
+      `esac`,
+    ].join("\n"), debianBin());
+    const result = await run("terminals/linux-setup.sh", ["install", "imy"]);
+    expect(result.out).toContain("Debian is already installed.");
+    expect(result.out).toContain("imy 9.9.9");
+    expect(result.out).toContain("Done. Open imy from the Terminals screen.");
+    expect(result.out).not.toContain("already exists");
+    expect(result.code).toBe(0);
+    const log = await calls();
+    expect(log).not.toContain("proot-distro install");
+    // Python is there, so apt is not started for it either.
+    expect(log).not.toContain("debian apt-get");
+  });
+
+  it("installs Python for IMY when Debian has none, refreshing apt's lists only if the install needs them", async () => {
+    await fakeProotDistro();
+    await debianFiles();
+    await fake("node", "echo true", debianBin());
+    await fake("curl", "exit 0", debianBin());
+    // apt's lists are old: the first install fails until `apt-get update` has run.
+    await fake("apt-get", [
+      `echo "debian apt-get $*" >> "${root}/calls.log"`,
+      `case "$1" in`,
+      `  update) : > "${root}/lists-fresh"; exit 0;;`,
+      `  install) [ -f "${root}/lists-fresh" ] || exit 100; : > "${root}/python-installed"; exit 0;;`,
+      `esac`,
+    ].join("\n"), debianBin());
+    await fake("python3", [
+      `echo "python3 $*" >> "${root}/calls.log"`,
+      `case "$1 $2" in`,
+      `  "-c import"*) [ -f "${root}/python-installed" ] || exit 1; exit 0;;`,
+      `  "-c "*) exit 0;;`,
+      `  "-m venv") dir="\${@: -1}"; mkdir -p "$dir/bin"; cp "$0" "$dir/bin/python"; exit 0;;`,
+      `  "-m pip") case "$*" in *--version*|*"--upgrade pip") exit 0;; esac`,
+      `    venv="$(dirname "$(dirname "$0")")"; printf '#!/usr/bin/env bash\\necho "imy 9.9.9"\\n' > "$venv/bin/imy"; chmod 755 "$venv/bin/imy"; exit 0;;`,
+      `esac`,
+    ].join("\n"), debianBin());
+    const result = await run("terminals/linux-setup.sh", ["install", "imy"]);
+    expect(result.out).toContain("Installing Python in Debian");
+    expect(result.out).toContain("imy 9.9.9");
+    expect(result.code).toBe(0);
+    const log = (await calls()).split("\n").filter((line) => line.startsWith("debian apt-get"));
+    expect(log).toEqual([
+      "debian apt-get install -y --no-install-recommends python3 python3-venv python3-pip",
+      "debian apt-get update -y",
+      "debian apt-get install -y --no-install-recommends python3 python3-venv python3-pip",
+    ]);
   });
 });
 
@@ -218,18 +480,12 @@ describe("linux-setup.sh installing IMY", () => {
    * fake phone make a step fail the way it does on a real one.
    */
   async function fakeDebian() {
-    await fake("proot-distro", [
-      `echo "proot-distro $*" >> "${root}/calls.log"`,
-      `case "$1" in`,
-      `  list) [ "\${2:-}" = "--installed" ] && echo "debian"; exit 0;;`,
-      // login debian [--bind <files>] -- bash -lc <script>
-      `  login) shift 2; [ "$1" = --bind ] && shift 2; shift`,
+    await fakeProotDistro([
       // The machine running the tests has a Node of its own on PATH: the marker file hides it from the last check.
       `    case "$3" in *"; command -v node >/dev/null 2>&1") [ -f "${root}/no-node" ] && exit 1;; esac`,
-      `    [ "$1" = bash ] && [ "$2" = -lc ] && exec bash -c "$3"; exec "$@";;`,
-      `esac`,
-    ].join("\n"));
-    await fake("apt-get", "exit 0", debian());
+    ]);
+    await debianFiles();
+    await fake("apt-get", `echo "debian apt-get $*" >> "${root}/calls.log"; exit 0`, debian());
     await fake("curl", "exit 0", debian());
     await fake("node", "echo true", debian());
     await fakePython(debian());

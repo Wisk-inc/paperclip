@@ -1,3 +1,4 @@
+import { lstatSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TerminalToolId } from "./registry.js";
@@ -12,6 +13,61 @@ function shq(value: string): string {
 function termuxFilesDir(): string {
   // Everything under here (home, $PREFIX) is where the agent's files live.
   return process.env.PREFIX ? path.dirname(process.env.PREFIX) : "/data/data/com.termux/files";
+}
+
+function termuxPrefix(): string {
+  return process.env.PREFIX ?? "/data/data/com.termux/files/usr";
+}
+
+/**
+ * Where proot-distro keeps Debian's files, newest layout first. Version 5
+ * (Termux's current one, a rewrite) keeps a container in
+ * containers/<name>/rootfs, and moves an install made by version 4 there from
+ * installed-rootfs/<name> the first time it is opened. Looking only in the old
+ * place said "not installed" on every phone with the new proot-distro.
+ */
+export function linuxRootfsCandidates(prefix: string = termuxPrefix()): string[] {
+  const base = path.join(prefix, "var", "lib", "proot-distro");
+  return [path.join(base, "containers", LINUX_DISTRO, "rootfs"), path.join(base, "installed-rootfs", LINUX_DISTRO)];
+}
+
+function isDirectory(target: string): boolean {
+  try {
+    return statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The folder Debian's files are in, read without starting it. Null when there is none. */
+export function linuxRootfsDir(prefix: string = termuxPrefix()): string | null {
+  return linuxRootfsCandidates(prefix).find(isDirectory) ?? null;
+}
+
+/** A file of Debian's, seen from outside it: a link that points inside Debian leads nowhere out here. */
+function inRootfs(rootfs: string, file: string): boolean {
+  try {
+    lstatSync(path.join(rootfs, file));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Debian is all there. An install that was cut off (the phone restarted or
+ * froze, Android ended Termux) leaves the folder with part of Debian in it,
+ * and proot-distro calls that installed. A whole one has its list of packages
+ * (unpacked near the end), its shell and apt. linux-setup.sh asks the same.
+ */
+export function linuxRootfsWhole(rootfs: string): boolean {
+  let packages = 0;
+  try {
+    packages = statSync(path.join(rootfs, "var", "lib", "dpkg", "status")).size;
+  } catch {
+    return false;
+  }
+  return packages > 0 && inRootfs(rootfs, "usr/bin/apt-get") && (inRootfs(rootfs, "usr/bin/bash") || inRootfs(rootfs, "bin/bash"));
 }
 
 /**
