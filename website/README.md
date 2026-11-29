@@ -1,6 +1,6 @@
 # Automa — your AI company, in your pocket
 
-**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.20
+**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.21
 
 Automa is an Android app that runs a whole company of AI agents for you. You hire
 agents, give them roles, chat with them like teammates, hand them tasks, let them
@@ -530,7 +530,7 @@ update, and a restore never loses the database. Set Termux's battery use to
 **You need:** Android 8.0 or newer, about 100 MB of storage, and internet for the
 AI features.
 
-1. Get the APK from the release zip, or from `releases/android/Automa-1.9.20.apk`
+1. Get the APK from the release zip, or from `releases/android/Automa-1.9.21.apk`
    in this repository.
 2. Copy it to the phone and open it. If Android asks, allow **Install unknown
    apps** for the app you opened it with.
@@ -547,6 +547,16 @@ download. There is no Automa cloud account to create, ever.
 ---
 
 ## What's new
+
+**1.9.21** (29 November 2026) — Tools that live in Debian install again:
+Termux's current `proot-distro` keeps Debian in a new place and dropped an
+option Automa asked for, so every install ended with "container 'debian'
+already exists". The app now asks Termux what is really running, starts
+Automa again at once when nothing is, and ticks "Termux starts Automa" only
+when it is true. It asks for its permissions when it first opens, and closes
+itself when its screen freezes. An idle Automa does far less work and holds
+less memory. A saved Anthropic key runs Claude models from the chat's model
+picker, and IMY is a language to start an app in, in App Studio.
 
 **1.9.20** (29 November 2026) — Automa starts even when an earlier Automa is
 still there and no longer answers. Before, Termux said "Automa is already

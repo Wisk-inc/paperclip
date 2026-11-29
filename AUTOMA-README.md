@@ -3,7 +3,7 @@
 **A company run by AI agents, in an Android app.**
 Made in Jamaica by Nathan Lyttle (Corx Labs).
 
-Version **1.9.20** · Android 8.0 or newer · package `com.corxlabs.automa`
+Version **1.9.21** · Android 8.0 or newer · package `com.corxlabs.automa`
 
 You create an organization with a goal, hire AI agents into an org chart, give
 them work in plain words, and watch them plan it, do it, and check in when they
@@ -19,7 +19,7 @@ apps with a team of AI models), **Terminals** (real coding tools on the phone),
 ## Contents
 
 1. [What Automa is](#1-what-automa-is)
-2. [What's new in 1.9.20](#2-whats-new-in-1920)
+2. [What's new in 1.9.21](#2-whats-new-in-1921)
 3. [Install](#3-install)
 4. [First run](#4-first-run)
 5. [Core ideas](#5-core-ideas)
@@ -81,7 +81,108 @@ supplies the data.
 
 ---
 
-## 2. What's new in 1.9.20
+## 2. What's new in 1.9.21
+
+Tools in Debian install again, the app says what Termux is really doing, and
+an idle Automa is much lighter on the phone.
+
+**Install it:** 1.9.21 is signed with the same key as 1.9.19 and 1.9.20, so it
+installs over them as an update. (Over 1.9.18 or older, uninstall the app
+first; your board lives in Termux and stays.) Both halves changed, so then
+open the app, tap **Send to Termux** on the setup screen and paste the command
+in Termux.
+
+**"container 'debian' already exists", then "Debian did not install"**
+- **What happened:** Termux now ships a rewritten `proot-distro` (version 5).
+  It keeps Debian in a different folder, moves an older install there, and no
+  longer has the `list --installed` option Automa used to ask whether Debian
+  is there. Automa took the error for "not installed" and installed Debian
+  again, which fails when it is there. On every phone with the new
+  `proot-distro`, Terminals said the Linux layer was not set up, Claude Code,
+  Codex and IMY showed as not installed, and no install could finish.
+- Automa now reads the folders themselves, in both places. Nothing in your
+  Debian is touched.
+- **An install that was cut off** (the phone restarted or froze) leaves a
+  folder that `proot-distro` calls installed. Automa takes such a partly
+  installed Debian away and installs it again. If your own files are in it,
+  Automa leaves it alone and names the command that starts it over.
+- **Less work per install:** with git, ripgrep and curl already in Debian,
+  apt is not started at all, and Python for IMY is installed only when it is
+  missing. Unpacking Debian and installing into it run at a lower priority,
+  so the screen keeps answering.
+
+**"Starting Automa" while nothing runs**
+- **What happened:** the app ticked **Termux starts Automa** as soon as it had
+  asked, whether Termux confirmed or not, and then waited minutes for an
+  Automa that Android had already ended. The app cannot see into Termux.
+- While nothing answers, the app now asks Termux every 20 seconds what is
+  really there (`automa status --app`).
+  - **Nothing runs:** the step opens again and Automa is started again at
+    once, up to three times. If it stops every time, the screen says so and
+    offers Safe start and Troubleshoot.
+  - **Termux itself does not answer:** the screen says that, and the step
+    opens again.
+  - **Automa is there and starting:** the step is ticked, and the screen says
+    how long it has been starting. It starts in the background, so Termux's
+    own screen shows nothing while it does: that is expected.
+- To watch a start yourself, run `automa run` in Termux: it starts Automa
+  there and keeps showing what it says.
+
+**Permissions when the app first opens**
+- The app now asks, one after the other, when it first opens: whether it may
+  notify you, whether it may run commands in Termux (that is how it starts
+  Automa), and whether Android may leave Termux running in the background.
+  Before, each was asked only at the moment it was first needed.
+- Android stops Termux to save battery, and Automa stops with it. The waiting
+  screen shows **Let Termux keep running** while that can still happen; it
+  opens Android's question, and Termux's page in Settings after that
+  (Battery, then Unrestricted).
+- On Android 12 and newer, also run `automa keep-alive` in Termux once: it
+  stops Android from ending Termux's processes, which no permission covers.
+
+**A screen that stops answering**
+- The app now closes itself when its screen is frozen, and says why the next
+  time you open it. It closes when the app itself hangs for about 12 seconds,
+  when the page takes no taps for 20 seconds, or when the phone is so short
+  of memory that the app is barely let run.
+- Closing the app also gives the phone back the memory the page held. Automa
+  in Termux keeps running; open the app again when the phone has recovered.
+
+**An idle Automa is lighter**
+- **Less work:** with no chat app (Slack, Telegram and so on) connected, the
+  server still ran its chat checks every second: about 27 database queries a
+  second, all day. They now run every 30 seconds until a chat app is
+  connected.
+- **Less memory:** the server starts with a smaller space for short-lived
+  data (about 90 MB less while idle), and its memory is capped at a fifth of
+  the phone's (between 512 and 1024 MB). Past the cap the server ends and the
+  launcher starts it again, where before it could grow until the phone stopped
+  answering. To allow more on a phone with memory to spare:
+  `echo 1536 > ~/.automa/node-heap-mb`, then `automa restart`.
+
+**Claude with your Anthropic key**
+- **What happened:** in a chat, the model picker told a person with an
+  Anthropic key "Add your OpenRouter key first" for every Claude model. It
+  knew only the agent's runtime, the free models and OpenRouter.
+- With an Anthropic key saved (Settings, then API keys), the picker now lists
+  Claude's models under **Claude · your Anthropic key**. Picking one moves the
+  agent onto the Claude runtime with that key. A Claude model picked from the
+  OpenRouter list switches the same way.
+
+**IMY in App Studio**
+- IMY is now a language to start an app in (App Studio, then New app): a
+  starter blueprint, `main.imy`, run with `imy run main.imy` on Automa's free
+  models, so no key is needed.
+- Tap Run and Studio offers to install IMY with the installer the Terminals
+  page uses. On a phone it leaves an `imy` command in Termux that runs IMY in
+  the Debian layer, so `imy` also works from a Termux shell.
+
+**Railway on a phone**
+- The Railway connection looked for OpenSSH only where a computer keeps it,
+  so on a phone it could never work. It now uses the one Termux installs, and
+  says how to add it when it is missing (`pkg install openssh`).
+
+### From 1.9.20
 
 Automa starts even when an earlier Automa is still there and no longer answers.
 
@@ -1980,6 +2081,9 @@ The full threat model is in `doc/AUTOMA-SECURITY.md`.
 | "PostgreSQL has pending migrations (...). Refusing to start against a stale schema" after an update (1.9.18 or older) | The new version changes the database, and the start asked on the terminal, where Enter means No. Nothing was changed. | In Termux: `automa run` (it applies the change and starts). 1.9.19 and newer never ask. |
 | Termux "RunCommandService requires allow-external-apps" | Termux hasn't let the app run commands yet. | Use the app's one-tap fix, or run the installer again. |
 | Termux says **Automa is already running** but the app keeps waiting (1.9.19 or older) | An earlier Automa is still there and no longer answers; every command trusted it. | In Termux: `pkill -9 -f paperclipai`, `pkill -9 -f "automa run"`, `rm -f ~/.automa/automa.pid`, then `automa run`. 1.9.20 and newer replace it by themselves. |
+| Terminals: **container 'debian' already exists**, then "Debian did not install" (1.9.20 or older) | Termux's current `proot-distro` keeps Debian in a new folder and dropped the option Automa asked it, so an installed Debian was taken for a missing one. | Update to 1.9.21 (app, then Send to Termux). Nothing in Debian is lost. |
+| The app says **Starting Automa** but nothing runs in Termux (1.9.20 or older) | The app ticked "Termux starts Automa" on its own request and could not see that Android had ended it. | Update to 1.9.21: it asks Termux what runs and starts Automa again. To watch a start: `automa run` in Termux. |
+| The phone lags or its screen freezes with Automa open | Automa, its database, Termux and the app's page together take much of a phone's memory; heavy steps (installing Debian or a tool) add to it. | Update to 1.9.21 (lighter when idle; the app closes itself when its screen freezes). Keep other apps closed during installs, and run `automa keep-alive` once. `automa restart --safe` runs the board alone. |
 | The connect screen keeps waiting | Automa is still starting (the screen shows its current step and time), it stopped (the screen says so), or the address is wrong. | `automa status` in Termux shows the step; `automa run` follows the start; check the address (not the Wireless debugging one). |
 | "Automa needs Node.js 24.11 or newer" in Termux | Termux packages are old. | `pkg upgrade -y`, then run the install command again. |
 | Termux shows "[Process completed (signal 9)]", or Automa stops while you use it | Android ended Termux's processes: Android 12 and newer limit how many processes apps run in the background, and every Android ends apps when memory runs low. | `automa keep-alive` (once); set Termux's battery use to Unrestricted; close apps you aren't using. `automa logs` shows when it happened. |
@@ -2064,6 +2168,7 @@ Termux, Firebase), `doc/moan.md`, `doc/AUTOMA-SECURITY.md`.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 1.9.21 | 2026-11-29 | Tools in Debian install again with Termux's current `proot-distro` ("container 'debian' already exists"), and a cut-off Debian install is taken away and redone. The app asks Termux what really runs: nothing running is started again at once and "Termux starts Automa" is ticked only when true. Notifications, running commands in Termux and Termux's battery setting are asked at first open. The app closes itself when its screen freezes. Idle: about 27 fewer database queries a second and about 90 MB less memory, with a cap on the server's memory. A saved Anthropic key runs Claude from the chat's model picker without an OpenRouter key. IMY is a language in App Studio. Railway finds OpenSSH on a phone. |
 | 1.9.20 | 2026-11-29 | A start no longer ends at "Automa is already running" while nothing answers: `automa run` and the installer's last step follow a running Automa until it is ready and replace one that never answers or keeps stopping; the app's Start replaces one silent for five minutes; `automa stop` and `restart` end every Automa in Termux, also a frozen one; port checks have a time limit; the first start is kept up by the launcher. |
 | 1.9.19 | 2026-11-26 | The first start after an update applies the new version's database changes without asking (it asked on the terminal behind the app, and Enter meant No: "Refusing to start against a stale schema"); a refusal gives a phone command; `automa fix` advises `automa run` for it; Node.js 24.11 or newer, as the server needs; no browser tab on the phone. New signing key: uninstall the old app once. |
 | 1.9.18 | 2026-11-22 | `automa update` on a nearly full phone: checks the storage first, makes room with what is safe to clear and says what each step gained, stops before changing anything when there is still too little room (with how much is free and needed), and no longer reports a full phone as a dropped connection after three tries. One database copy per update instead of one per try. `automa fix` clears the same things. |
