@@ -65,6 +65,22 @@ class TestModelsCheck:
         assert "free/gone Gone ✗ not served now (just now)" in after
         assert "free/slow Slow ✓ answers (just now)" in after
 
+    def test_through_a_pipe_with_force_color_set_nothing_is_drawn(self, bridge: Path) -> None:
+        # The real command, read through a pipe by a program that set FORCE_COLOR=0 to keep
+        # colour out of its console: what App Studio does. The slow model makes the wait real.
+        import os
+        import subprocess
+
+        env = {**os.environ, "FORCE_COLOR": "0", "NO_COLOR": "1", "COLUMNS": "120"}
+        env.pop("TTY_COMPATIBLE", None)
+        ran = subprocess.run([sys.executable, "-m", "imy", "models", "--check"], capture_output=True, text=True, env=env, timeout=120)
+        assert ran.returncode == 0, ran.stderr
+        both = ran.stdout + ran.stderr
+        assert "2 of 3 answer now." in flat(ran.stdout)
+        # No spinner frame, no cursor movement, no carriage return.
+        assert not any(frame in both for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+        assert "\x1b" not in both and "\r" not in both
+
     def test_without_the_bridge_it_says_so_once(self) -> None:
         result = runner.invoke(app, ["models", "--provider", "automa", "--check"])
         assert result.exit_code == 2

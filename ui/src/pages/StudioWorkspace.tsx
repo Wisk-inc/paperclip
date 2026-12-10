@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   ArrowLeft,
+  CircleArrowUp,
   CircleStop,
   CodeXml,
   Ellipsis,
@@ -133,14 +134,14 @@ function readAiChoice(companyId: string): { provider: StudioAiProvider; model: s
 const DRAFT_INTERVAL_MS = 150;
 
 /** Installing a language: a moving bar and the newest line the installer printed. */
-function ToolchainInstallProgress({ requires, consoleStore }: { requires: string; consoleStore: StudioConsoleStore }) {
+function ToolchainInstallProgress({ requires, consoleStore, updating = false }: { requires: string; consoleStore: StudioConsoleStore; updating?: boolean }) {
   // Only lines from this install, not the run before it.
   const [since] = useState(() => new Date().toISOString());
   const latest = useLatestConsoleLine(consoleStore, since);
   return (
     <div className="flex flex-col gap-1.5 border-b border-border bg-muted px-3 py-2" data-testid="studio-toolchain-installing">
-      <span className="text-sm font-medium" aria-live="polite">Installing {requires} on this device…</span>
-      <ProgressBar label={`Installing ${requires}`} />
+      <span className="text-sm font-medium" aria-live="polite">{updating ? `Updating ${requires} on this device…` : `Installing ${requires} on this device…`}</span>
+      <ProgressBar label={updating ? `Updating ${requires}` : `Installing ${requires}`} />
       <span className="truncate font-mono text-xs text-muted-foreground">{latest || "Getting the installer ready…"}</span>
     </div>
   );
@@ -1039,6 +1040,8 @@ export function StudioWorkspace() {
   // ── Running ───────────────────────────────────────────────────────────
   const toolchain = detail.data?.toolchain ?? null;
   const missingToolchain = toolchain && !toolchain.available ? toolchain : null;
+  // Installed, and this Automa came with a newer one (IMY): offered, never forced on a run.
+  const updatableToolchain = toolchain && toolchain.available && toolchain.update ? toolchain : null;
 
   const runApp = async () => {
     setBusy("run");
@@ -1080,9 +1083,12 @@ export function StudioWorkspace() {
     try {
       const result = await studioApi.installToolchain(workspaceId);
       await queryClient.invalidateQueries({ queryKey: queryKeys.studio.detail(workspaceId) });
-      if (result.toolchain.available) {
+      if (result.toolchain.available && !result.toolchain.update) {
         haptic("success");
         pushToast({ title: `${result.toolchain.requires} is ready`, tone: "success" });
+      } else if (result.toolchain.available) {
+        // The older one still runs: the update is what did not finish.
+        pushToast({ title: "Update didn't finish", body: "See the console for what happened.", tone: "error" });
       } else {
         pushToast({ title: "Install didn't finish", body: "See the console for what happened.", tone: "error" });
       }
@@ -1344,6 +1350,18 @@ export function StudioWorkspace() {
               {installing ? <LoaderCircle className="animate-spin" /> : null} Install
             </Button>
           ) : null}
+        </div>
+      ) : updatableToolchain && installing ? (
+        <ToolchainInstallProgress requires={updatableToolchain.requires ?? "the language"} consoleStore={consoleStore} updating />
+      ) : updatableToolchain ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-sm" data-testid="studio-toolchain-update">
+          <CircleArrowUp className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            A newer {updatableToolchain.requires} ({updatableToolchain.update}) came with this Automa. The one installed here is older.
+          </span>
+          <Button size="xs" onClick={() => void installToolchain()}>
+            Update
+          </Button>
         </div>
       ) : null}
       <div className="min-h-0 flex-1">

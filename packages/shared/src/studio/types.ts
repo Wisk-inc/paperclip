@@ -83,6 +83,11 @@ export interface StudioToolchainStatus {
   installCommand: string | null;
   note: string | null;
   platform: "termux" | "debian" | "mac" | "other";
+  /**
+   * The version this Automa ships of a tool its own installer put here (IMY),
+   * when the installed one is older. Installing again brings it.
+   */
+  update?: string | null;
 }
 
 export interface StudioParticipant {

@@ -1371,19 +1371,34 @@ class MainActivity : ComponentActivity() {
         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    /** The Termux questions of the first open; only once Termux is installed (before that Android cannot ask). */
+    /**
+     * The Termux questions of the first open: only once Termux is installed
+     * (before that Android cannot ask), and not for an app that follows a
+     * server on another computer, which needs nothing of this phone's Termux.
+     * A request that waited behind the notification question is answered in
+     * every case (see [FirstOpen.termuxPlan]).
+     */
     private fun askTermuxAtFirstOpen() {
-        if (!isTermuxInstalled()) return
-        // An app that follows a server on another computer needs nothing of this phone's Termux.
         val server = config.serverUrl
-        if (server != null && !ServerConfig.isLoopback(server)) return
         val prefs = getSharedPreferences("automa", MODE_PRIVATE)
-        val waiting = termuxAfterPermission != null
-        val ask = !hasTermuxRunPermission() && (waiting || !prefs.getBoolean(PREF_TERMUX_RUN_ASKED, false))
-        if (!ask) return askTermuxBatteryAtFirstOpen()
+        val waiting = termuxAfterPermission
+        val plan = FirstOpen.termuxPlan(
+            wanted = isTermuxInstalled() && (server == null || ServerConfig.isLoopback(server)),
+            allowed = hasTermuxRunPermission(),
+            waiting = waiting != null,
+            askedBefore = prefs.getBoolean(PREF_TERMUX_RUN_ASKED, false),
+        )
+        if (plan.runWaiting) {
+            termuxAfterPermission = null
+            for ((task, done) in waiting.orEmpty()) launchInTermux(task, done)
+        }
+        if (!plan.ask) {
+            if (plan.battery) askTermuxBatteryAtFirstOpen()
+            return
+        }
         prefs.edit().putBoolean(PREF_TERMUX_RUN_ASKED, true).apply()
-        if (!waiting) termuxAfterPermission = mutableListOf()
-        termuxBatteryAfterRunQuestion = true
+        if (waiting == null) termuxAfterPermission = mutableListOf()
+        termuxBatteryAfterRunQuestion = plan.battery
         termuxRunPermission.launch(TERMUX_RUN_COMMAND_PERMISSION)
     }
 
@@ -1657,6 +1672,10 @@ class MainActivity : ComponentActivity() {
     // ─── WebView ───────────────────────────────────────────────────────────
 
     private fun installWebView() {
+        // A new page answers until Android says otherwise. The one before it may have been
+        // taken away while it was not answering (that is often why): its "answers again"
+        // never comes, and the watch would close the app over a page that works.
+        frozenWatch.pageResponsive()
         webView = createWebView()
         pageKeyHandler = null
         pageKeyOrigins = emptySet()

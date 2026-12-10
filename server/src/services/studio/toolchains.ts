@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { STUDIO_LANGUAGES, type StudioLanguage, type StudioToolchainStatus } from "@paperclipai/shared";
 import { setupScriptArgv } from "../terminals/linux-layer.js";
+import { bundledImyVersion } from "../terminals/registry.js";
+import { imyUpdateAvailable } from "../terminals/status.js";
 
 export type StudioHostPlatform = StudioToolchainStatus["platform"];
 
@@ -87,6 +89,21 @@ export function installExecCommandFor(language: StudioLanguage, platform = studi
   return shown;
 }
 
+/**
+ * The version this Automa ships of a tool its own installer put here, when the
+ * installed one is older. An update of Automa brings a newer IMY as a file; it
+ * is installed only when someone asks, here as on the Terminals page. Without
+ * this a fix in IMY never reached a person who runs it from App Studio alone.
+ */
+export function shippedUpdateFor(language: StudioLanguage): string | null {
+  if (language.install.automa !== "imy") return null;
+  try {
+    return imyUpdateAvailable() ? bundledImyVersion() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function toolchainStatus(language: StudioLanguage): StudioToolchainStatus {
   const platform = studioHostPlatform();
   const available = !language.requires || findOnPath(language.requires, [userBinDir()]) !== null;
@@ -97,6 +114,7 @@ export function toolchainStatus(language: StudioLanguage): StudioToolchainStatus
     installCommand: available ? null : installCommandFor(language, platform),
     note: language.install.note ?? null,
     platform,
+    update: available ? shippedUpdateFor(language) : null,
   };
 }
 

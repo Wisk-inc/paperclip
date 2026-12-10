@@ -39,7 +39,7 @@ from .errors import BuildFailed, CompilationFailed, ConfigError, Diagnostic, Imy
 from .llm_client import AutomaBridgeClient, ChatMessage, LLMClient, LLMRequest, build_client
 from .memory import Memory, MemoryStore
 from .parser import parse_file, read_source
-from .progress import format_seconds, working
+from .progress import format_seconds, is_a_terminal, working
 from .languages import known_languages, resolve_language
 from .runner import (
     INSTALL_HINTS,
@@ -71,6 +71,21 @@ class ImyConsoleOutput(Console):
         if "soft_wrap" not in kwargs and all(isinstance(item, str) for item in objects):
             kwargs["soft_wrap"] = self.width >= NARROW_TERMINAL
         super().print(*objects, **kwargs)
+
+    @property
+    def is_terminal(self) -> bool:
+        """A pipe is not a terminal, whatever FORCE_COLOR says.
+
+        FORCE_COLOR is about colour, and Rich reads any value of it ("0" too, which many
+        tools set to turn colour off) as "this is a terminal". IMY then drew its spinner into
+        the pipe, where each frame arrives as a line of its own: hundreds of them in App
+        Studio's console for one compile. Only a stream that is a terminal by its own word
+        counts, unless the code that made this console said otherwise (force_terminal), or
+        TTY_COMPATIBLE=1 says the reader understands a terminal's codes.
+        """
+        if self._force_terminal is None and os.environ.get("TTY_COMPATIBLE", "") != "1" and not is_a_terminal(self.file):
+            return False
+        return super().is_terminal
 
 
 err = ImyConsoleOutput(stderr=True, highlight=False)

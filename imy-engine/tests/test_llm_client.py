@@ -374,6 +374,32 @@ class TestAutomaBridge:
         with pytest.raises(ConfigError):
             AutomaBridgeClient(command=["/nonexistent/imy-bridge"], model="x", timeout=5).complete(REQUEST)
 
+    def test_a_bridge_script_that_is_gone_is_named(self, tmp_path: Path) -> None:
+        """Automa moved (an update) while a terminal stayed open: the program starts, its script is not there."""
+        gone = tmp_path / "old-automa" / "free-complete.mjs"
+        with pytest.raises(ConfigError) as caught:
+            AutomaBridgeClient(command=[sys.executable, str(gone)], model="x", timeout=30).complete(REQUEST)
+        assert str(gone) in str(caught.value)
+        assert "was not found" in str(caught.value)
+        assert "open IMY again from Automa" in (caught.value.hint or "")
+        # Nothing of the program's own trace is passed on.
+        assert "Traceback" not in str(caught.value) and "can't open file" not in str(caught.value)
+
+    def test_a_script_that_is_there_and_says_nothing_keeps_its_own_words(self, tmp_path: Path) -> None:
+        script = tmp_path / "bridge.py"
+        script.write_text("import sys\nsys.stderr.write('out of memory')\nsys.exit(7)\n", encoding="utf-8")
+        with pytest.raises(LLMProviderError) as caught:
+            AutomaBridgeClient(command=[sys.executable, str(script)], model="x", timeout=30).complete(REQUEST)
+        assert "gave no answer (out of memory)" in str(caught.value)
+
+    def test_an_option_or_a_relative_name_is_not_taken_for_the_script(self, tmp_path: Path) -> None:
+        script = tmp_path / "bridge.py"
+        script.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
+        client = AutomaBridgeClient(command=[sys.executable, "-X", "utf8", str(script), "/gone/notes.txt", "models.mjs"], model="x", timeout=30)
+        with pytest.raises(LLMProviderError) as caught:
+            client.complete(REQUEST)
+        assert "gave no answer (exit code 3)" in str(caught.value)
+
 
 class TestBuildClient:
     def env(self, **values: str) -> EnvView:

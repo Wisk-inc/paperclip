@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import shutil
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -59,6 +62,38 @@ class TestRun:
         assert lines[0] == str(tmp_path)
         assert lines[1] == "None"
         assert lines[2] == str(tmp_path / ".imy" / "vfs")
+
+    def test_a_line_shows_when_it_is_printed_also_through_a_pipe(self, tmp_path: Path) -> None:
+        """App Studio's console, a log, an agent's command: the reader is not a terminal."""
+        _, _, artifact, workspace = build(tmp_path, 'import time\nprint("one")\ntime.sleep(20)\nprint("two")\n')
+        child = (
+            "import pickle, sys\n"
+            "from imy.runner import run_artifact\n"
+            "artifact, workspace = pickle.loads(sys.stdin.buffer.read())\n"
+            "run_artifact(artifact, workspace)\n"
+        )
+        env = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
+        started = time.monotonic()
+        proc = subprocess.Popen([sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(pickle.dumps((artifact, workspace)))
+            proc.stdin.close()
+            assert proc.stdout.readline() == b"one\n"
+            # Long before the program ends: held back, the line would come with the second one.
+            assert time.monotonic() - started < 15
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_the_persons_own_buffering_choice_is_kept(self, tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+        code = 'import os\nprint(repr(os.environ.get("PYTHONUNBUFFERED")))\n'
+        _, _, artifact, workspace = build(tmp_path, code)
+        monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+        run_artifact(artifact, workspace)
+        monkeypatch.setenv("PYTHONUNBUFFERED", "")
+        run_artifact(artifact, workspace)
+        assert capfd.readouterr().out.splitlines() == ["'1'", "''"]
 
     def test_timeout_stops_the_program(self, tmp_path: Path) -> None:
         _, _, artifact, workspace = build(tmp_path, "import time\ntime.sleep(30)\n")

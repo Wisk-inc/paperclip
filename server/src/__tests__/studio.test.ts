@@ -21,7 +21,8 @@ import {
 } from "../services/studio/files.js";
 import { detectStudioLanguage, nameIsClaimed, normalizeShareCode, studioService, validateGitUrl } from "../services/studio/service.js";
 import { studioChildEnv } from "../services/studio/runner.js";
-import { clearToolchainCache, installCommandFor, installExecCommandFor, toolchainStatus, userBinDir } from "../services/studio/toolchains.js";
+import { clearToolchainCache, installCommandFor, installExecCommandFor, shippedUpdateFor, toolchainStatus, userBinDir } from "../services/studio/toolchains.js";
+import { bundledImyVersion } from "../services/terminals/registry.js";
 
 // `git clone` without a network: the files a test sets here appear as the cloned repository. Everything else runs as it is.
 const cloned = vi.hoisted(() => ({ files: null as Record<string, string> | null }));
@@ -285,6 +286,26 @@ describe("Studio projects", () => {
       }
     }
   });
+
+  it("never tells a program that the console is a terminal", () => {
+    // Python's Rich (pip, IMY) reads any value of FORCE_COLOR, "0" too, as "a
+    // terminal is reading" and draws its spinner: one console line a frame.
+    const planted = { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", TTY_COMPATIBLE: "1", TTY_INTERACTIVE: "1" };
+    const before = Object.fromEntries(Object.keys(planted).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, planted);
+    try {
+      const env = studioChildEnv();
+      for (const key of Object.keys(planted)) expect(key in env, key).toBe(false);
+      // Colour is turned off by the variable that says only that.
+      expect(env.NO_COLOR).toBe("1");
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    for (const key of Object.keys(planted)) expect(key in studioChildEnv(), key).toBe(false);
+  });
 });
 
 describe("Studio language catalog", () => {
@@ -374,6 +395,35 @@ describe("IMY in Studio", () => {
     // Not twice when it is already there.
     process.env.PATH = `/usr/bin:${userBinDir()}:/bin`;
     expect(studioChildEnv().PATH!.split(path.delimiter).filter((dir) => dir === userBinDir())).toHaveLength(1);
+  });
+
+  it("says when this Automa came with a newer IMY than the one installed, and only then", async () => {
+    const shipped = bundledImyVersion()!;
+    expect(shipped).toMatch(/^\d+\.\d+\.\d+$/);
+    process.env.PATH = "/usr/bin:/bin";
+    const packages = path.join(home, ".local", "share", "imy-venv", "lib", "python3.13", "site-packages");
+    const installed = async (version: string | null) => {
+      await rm(packages, { recursive: true, force: true });
+      if (version) await mkdir(path.join(packages, `imagenery-${version}.dist-info`), { recursive: true });
+      clearToolchainCache();
+      return toolchainStatus(imy());
+    };
+    // Not installed: there is nothing to update, it is offered as an install.
+    await installed("1.0.0");
+    expect(toolchainStatus(imy())).toMatchObject({ available: false, update: null });
+    await mkdir(userBinDir(), { recursive: true });
+    await writeFile(path.join(userBinDir(), "imy"), "#!/bin/sh\n", { mode: 0o755 });
+    // An older one that Automa installed: the newer version is named, and it still runs.
+    expect(await installed("1.0.0")).toMatchObject({ available: true, installCommand: null, update: shipped });
+    // The same version, or a newer one someone put there: nothing to offer.
+    expect(await installed(shipped)).toMatchObject({ available: true, update: null });
+    expect(await installed("99.0.0")).toMatchObject({ available: true, update: null });
+    // An IMY installed some other way is its owner's to update.
+    expect(await installed(null)).toMatchObject({ available: true, update: null });
+    // No other language has an update of Automa's to offer.
+    await installed("1.0.0");
+    expect(shippedUpdateFor(STUDIO_LANGUAGES.find((language) => language.id === "python")!)).toBeNull();
+    expect(shippedUpdateFor(imy())).toBe(shipped);
   });
 
   it("runs on Automa's free models: what Studio starts is handed the bridge, as the IMY terminal is", () => {

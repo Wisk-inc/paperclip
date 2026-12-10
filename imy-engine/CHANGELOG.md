@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.3
+
+### Fixed
+
+- **A pipe is never taken for a terminal.** Where IMY's output goes to another program
+  (App Studio's console in Automa, a CI log, `imy run main.imy | tee log`) and
+  `FORCE_COLOR` was set to anything at all, `FORCE_COLOR=0` included, the waiting line was
+  drawn as on a terminal: the spinner's frames and the codes that move the cursor came out
+  as text, hundreds of lines of them for one compile. IMY now asks the output itself. Only
+  a real terminal, or `TTY_COMPATIBLE=1`, gets the animated line.
+- **A long wait through a pipe says that it is waiting.** Nothing was printed there until
+  the model answered, which on the free models is often a minute or more of an empty
+  console. After 5 seconds, and then every 30, IMY prints one plain line: what it is
+  doing, for how long, and the hint a terminal would show, such as
+  `Compiling main.imy → python with automa/<model>… 35 s (free models often take a minute)`.
+  A wait shorter than 5 seconds prints nothing, as before.
+- **A program's lines show when it prints them, through a pipe too.** A Python program run
+  by `imy run` kept its output back until it ended (or 8 KB had gathered) whenever the
+  reader was not a terminal: App Studio's console on a phone, a detached run's log, an
+  agent's command. A countdown showed nothing and then everything at once; a server's
+  first line never came. IMY now starts the program with `PYTHONUNBUFFERED=1` unless you
+  set that variable yourself (an empty value keeps Python's own buffering).
+- **A free-models bridge whose script is gone is named.** When Automa was updated while a
+  terminal stayed open, the bridge program started and its script was no longer where the
+  terminal knew it. IMY passed on the start of Node's stack trace. It now says which file
+  was not found and to open IMY again from Automa.
+
+Nothing else changes: the commands, the console and what a program compiles to are as in
+1.1.2.
+
 ## 1.1.2
 
 ### Changed

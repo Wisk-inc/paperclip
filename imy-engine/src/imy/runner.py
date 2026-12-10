@@ -501,6 +501,11 @@ def program_environment(workspace: Workspace) -> dict[str, str]:
     env["IMY_PROJECT_ROOT"] = str(workspace.root)
     env["IMY_VFS_ROOT"] = str(workspace.vfs)
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    # A line shows when the program prints it. Where the output is not a terminal (App Studio's
+    # console, a log, a detached run) Python otherwise keeps it back until the program ends or
+    # 8 KB have gathered: a countdown showed nothing and then everything, a server's "listening"
+    # never came. The person's own setting, an empty one too, is kept.
+    env.setdefault("PYTHONUNBUFFERED", "1")
     return env
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import sys
 import threading
 import time
@@ -680,6 +681,18 @@ print(json.dumps({"ok": True, "text": json.dumps(answer), "model": request["mode
 """
 
 
+def saved_history(path: Path) -> str:
+    """The lines a history file holds, in either form readline writes it.
+
+    GNU readline writes the lines as they are. The editline stand-in (macOS, and some builds
+    of Python) writes a first line of its own and each space and backslash as an octal escape.
+    """
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("_HiStOrY_V2_"):
+        return text
+    return re.sub(r"\\([0-7]{3})", lambda found: chr(int(found.group(1), 8)), text.split("\n", 1)[1] if "\n" in text else "")
+
+
 def gnu_readline() -> bool:
     """Tab, kept indentation and pasted blocks need GNU readline (not the editline stand-in)."""
     try:
@@ -949,7 +962,7 @@ class TestOnARealTerminal:
         os.close(terminal.fd)
         assert modes & termios.ICANON and modes & termios.ECHO
         # The line typed is kept for the next time, as after :quit.
-        assert HEADER in (tmp_path / ".imy" / "console" / "history").read_text(encoding="utf-8")
+        assert HEADER in saved_history(tmp_path / ".imy" / "console" / "history")
 
     def test_ctrl_c_with_nothing_typed_leaves_the_margin_where_it_is(self, tmp_path: Path) -> None:
         terminal = Terminal(tmp_path, self.env(tmp_path), "--no-live")

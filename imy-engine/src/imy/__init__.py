@@ -5,6 +5,6 @@ mechanic yourself, and IMY validates it, compiles it in the background and runs
 it, without ever touching your .imy file.
 """
 
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 
 __all__ = ["__version__"]

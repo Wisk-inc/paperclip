@@ -15,6 +15,7 @@ import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
@@ -462,6 +463,10 @@ def _finding(error: LLMError) -> str | None:
     return finding if finding in (NOT_SERVED, BUSY, DAILY_LIMIT, TIMEOUT) and error.kind else None
 
 
+# What a bridge command's script ends in: Automa's is a Node program, and a test's may be Python.
+BRIDGE_SCRIPT_SUFFIXES: tuple[str, ...] = (".mjs", ".js", ".cjs", ".py")
+
+
 class AutomaBridgeClient:
     """Automa's free models, reached through the bridge command Automa's IMY terminal sets.
 
@@ -487,6 +492,16 @@ class AutomaBridgeClient:
         # Hears (model, finding, seconds) after each answer or refusal, so IMY can say later which models answer.
         self._on_outcome = on_outcome
 
+    def _missing_script(self) -> str | None:
+        """The script the bridge command names, when it is not there (``node /gone/free-complete.mjs``)."""
+        for argument in self._command[1:]:
+            if argument.startswith("-"):
+                continue
+            path = Path(argument)
+            if path.is_absolute() and path.suffix in BRIDGE_SCRIPT_SUFFIXES:
+                return None if path.exists() else argument
+        return None
+
     def _run(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             proc = subprocess.run(
@@ -508,6 +523,13 @@ class AutomaBridgeClient:
             raise LLMConnectionError(f"Could not start the free-models bridge: {exc.strerror or exc}") from exc
         lines = [line for line in proc.stdout.splitlines() if line.strip().startswith("{")]
         if not lines:
+            missing = self._missing_script()
+            if missing:
+                # Said before the program's own words: Node answers a missing script with a stack trace.
+                raise ConfigError(
+                    f"The free-models bridge was not found ({missing}).",
+                    hint="Automa was updated or moved since this terminal was opened. Close it and open IMY again from Automa (Terminals, then IMY).",
+                )
             detail = _short(proc.stderr) or f"exit code {proc.returncode}"
             raise LLMProviderError(f"The free-models bridge gave no answer ({detail}).")
         try:

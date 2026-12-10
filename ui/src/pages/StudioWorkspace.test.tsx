@@ -1059,6 +1059,34 @@ describe("StudioWorkspace", () => {
     expect(mockStudioApi.installToolchain).toHaveBeenCalledTimes(1);
   });
 
+  it("offers the newer IMY this Automa came with, and updates it when asked", async () => {
+    const imy = { languageId: "imy", requires: "imy", available: true, installCommand: null, note: null, platform: "termux" as const };
+    mockStudioApi.get.mockResolvedValue({ workspace, run: null, assistantRunning: false, participants: [], toolchain: { ...imy, update: "1.1.3" } });
+    mockStudioApi.installToolchain.mockImplementation(() => new Promise(() => undefined));
+    await draw();
+    await showSide("console");
+    const banner = container.querySelector('[data-testid="studio-toolchain-update"]')!;
+    expect(banner.textContent).toContain("A newer imy (1.1.3) came with this Automa.");
+    // It is installed and runs: nothing says it is missing.
+    expect(container.textContent).not.toContain("isn't installed on this device");
+    const update = [...banner.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Update")!;
+    await act(async () => update.click());
+    await settle();
+    expect(mockStudioApi.installToolchain).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="studio-toolchain-installing"]')!.textContent).toContain("Updating imy on this device…");
+  });
+
+  it("offers no update when the installed language is the one this Automa came with", async () => {
+    const imy = { languageId: "imy", requires: "imy", available: true, installCommand: null, note: null, platform: "termux" as const };
+    for (const toolchain of [{ ...imy, update: null }, imy]) {
+      mockStudioApi.get.mockResolvedValue({ workspace, run: null, assistantRunning: false, participants: [], toolchain });
+      await draw();
+      await showSide("console");
+      expect(container.querySelector('[data-testid="studio-toolchain-update"]')).toBeNull();
+      expect(container.querySelector('[data-testid="studio-toolchain-installing"]')).toBeNull();
+    }
+  });
+
   // ── The AI pane ─────────────────────────────────────────────────────────
   it("tells the AI pane when the conversation has arrived, never before its turns", async () => {
     let answer: (value: unknown) => void = () => undefined;

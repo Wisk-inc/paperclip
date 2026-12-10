@@ -1563,7 +1563,20 @@ describe("the automa command's backup and restore", () => {
         const stray = background(path.join(root, "home", ".automa", "server", "node_modules", "paperclipai", "dist", "index.js"));
         expect(alive(stray.pid)).toBe(true);
         const result = await runFile(automa(), ["status", "--app"]);
-        expect(result.out.trim()).toBe("state=starting age=0");
+        // No age: how long it has been there is not known, and "age=0" had the
+        // app say "starting for 0 s" of an Automa that had run for an hour.
+        expect(result.out.trim()).toBe("state=starting");
+      }, 60_000);
+
+      it("automa status --app takes the age from the launcher's own file when the server's record is empty", async () => {
+        await installAutoma();
+        const launcher = await silentLauncher(40);
+        const status = async () => (await runFile(automa(), ["status", "--app"], { env: nothingAnswers })).out.trim();
+        expect(await status()).toMatch(/^state=starting age=4\d$/);
+        // A full disk wrote the record empty: the launcher's file, written a moment ago, says since when.
+        await writeFile(childFile(), "");
+        expect(await status()).toMatch(/^state=starting age=\d$/);
+        launcher.kill("SIGKILL");
       }, 60_000);
 
       it("automa run replaces at once an Automa that has said nothing for minutes", async () => {

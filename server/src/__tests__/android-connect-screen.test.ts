@@ -391,6 +391,18 @@ describe("the connect screen waiting for Automa on this phone", () => {
       expect(page.termuxStarts()).toBe(1);
     });
 
+    it("names no time for an Automa that was started another way (Termux gives none)", async () => {
+      const page = load(() => SILENT, APP_STARTS, {}, { start: () => ({ ok: true, pending: true }), status: () => said("state=starting") });
+      await tries(2);
+      await untilNextStatus();
+      expect(page.stepState("termux")).toBe("done");
+      expect(page.text("wait-status")).toBe("Termux is starting Automa. Waiting for it to answer…");
+      await untilNextStatus();
+      // The launcher used to answer "age=0" here, and the page said "for 0 s" of an Automa an hour old.
+      expect(page.text("wait-help")).not.toMatch(/has been starting in Termux for/);
+      expect(page.termuxStarts()).toBe(1);
+    });
+
     it("opens the first step again when Termux itself does not answer", async () => {
       const page = load(() => SILENT, APP_STARTS, {}, { status: () => ({ ok: true, pending: true }) });
       await tries(2);

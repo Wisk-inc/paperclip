@@ -19,10 +19,20 @@ const STOP_GRACE_MS = 3100;
 /** Environment variables that hold the server's own secrets never reach user code. */
 const SECRET_ENV = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|CREDENTIAL|DATABASE_|SESSION)|^PAPERCLIP_|^BETTER_AUTH|^ANTHROPIC_|^OPENAI_|^OPENROUTER_|^AWS_|^GOOGLE_|^FIREBASE|^OTEL_/i;
 
+/**
+ * Variables that make a program write for a terminal although the console
+ * here is a pipe. They are never handed on, set by this server's own shell or
+ * not. FORCE_COLOR=0 used to be set here to turn colour off; Python's Rich
+ * (pip, IMY and many more) reads any value of it, "0" too, as "this is a
+ * terminal" and then drew its spinners into the console, one line a frame.
+ * NO_COLOR turns colour off everywhere and says nothing about terminals.
+ */
+const FORCES_A_TERMINAL = new Set(["FORCE_COLOR", "CLICOLOR_FORCE", "TTY_COMPATIBLE", "TTY_INTERACTIVE"]);
+
 export function studioChildEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined || SECRET_ENV.test(key)) continue;
+    if (value === undefined || SECRET_ENV.test(key) || FORCES_A_TERMINAL.has(key)) continue;
     env[key] = value;
   }
   // The person's own tools (~/.local/bin: pipx, and IMY on a computer) run by name.
@@ -39,7 +49,6 @@ export function studioChildEnv(extra: Record<string, string> = {}): NodeJS.Proce
     ...env,
     IMY_AUTOMA_BRIDGE: `${shq(process.execPath)} ${shq(bridge)}`,
     AUTOMA_IMY_BRIDGE_SCRIPT: bridge,
-    FORCE_COLOR: "0",
     NO_COLOR: "1",
     PYTHONUNBUFFERED: "1",
     BROWSER: "none",

@@ -30,7 +30,7 @@ phone (in Automa, or in Termux). Anyone can install it. Pick whichever line fits
 ```console
 pip install imagenery
 pip install "git+https://github.com/Wisk-inc/paperclip@claude/automa-android-apk-uiimmy#subdirectory=imy-engine"
-pip install imagenery-1.1.2-py3-none-any.whl
+pip install imagenery-1.1.3-py3-none-any.whl
 ```
 
 - The first is the usual way once the package is on PyPI. If pip answers that it finds no
@@ -80,6 +80,12 @@ imy models --check                         # which models answer right now, and 
 While a model works, IMY shows how long it has waited, and afterwards which model compiled
 the program and in how many seconds. A second run of unchanged code comes from the cache at
 once. Real sessions, with their output, are in [examples/README.md](examples/README.md).
+
+On a terminal the wait is one line that counts up. Where the output goes to another program
+(App Studio's console in Automa, a CI log, a pipe) nothing is animated: IMY prints one plain
+line after 5 seconds and one every 30 seconds after that, so a long compile is never a
+silent one. `FORCE_COLOR` does not change this; `TTY_COMPATIBLE=1` asks for the terminal's
+line where there is no terminal.
 
 ## The rules
 
@@ -499,7 +505,7 @@ free models:
 
 ```console
 $ imy console
-main.py  IMY 1.1.2 · :help
+main.py  IMY 1.1.3 · :help
   1 │ # ("greets one person by name and says how long
       the name is")
   2 │ person = "Bo"

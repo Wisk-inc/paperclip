@@ -23,6 +23,22 @@ except ImportError:  # pragma: no cover
     termios = None  # type: ignore[assignment]
 
 
+# Where output is piped or captured (App Studio's console, an agent's command, a log) there is
+# no line to redraw. Nothing at all for a minute or more looks like a hang, so a plain line is
+# written once the wait has lasted this long, and again at this interval.
+PLAIN_FIRST_SECONDS = 5.0
+PLAIN_EVERY_SECONDS = 30.0
+
+
+def is_a_terminal(stream: object) -> bool:
+    """Whether ``stream`` is a terminal by its own word, whatever the environment says."""
+    isatty = getattr(stream, "isatty", None)
+    try:
+        return bool(isatty()) if isatty is not None else False
+    except (ValueError, OSError):
+        return False
+
+
 def format_seconds(seconds: float) -> str:
     """12 s, 1 min 05 s: short enough for a phone's terminal."""
     whole = max(0, int(round(seconds)))
@@ -71,13 +87,23 @@ def keys_unseen() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def working(console: Console, label: str, *, hint_after: float = 20.0, hint: str = "") -> Iterator[Callable[[], float]]:
+def working(
+    console: Console,
+    label: str,
+    *,
+    hint_after: float = 20.0,
+    hint: str = "",
+    plain_first: float = PLAIN_FIRST_SECONDS,
+    plain_every: float = PLAIN_EVERY_SECONDS,
+) -> Iterator[Callable[[], float]]:
     """Show ``label`` with the seconds that have passed. Yields a function that returns them.
 
     On a terminal the line is redrawn each second. Where output is piped or
-    captured nothing is drawn (there is no line to redraw), and the caller
-    still gets the timing. ``hint`` is added once ``hint_after`` seconds have
-    passed, for a wait that is normal but long.
+    captured there is no line to redraw: a wait shorter than ``plain_first``
+    seconds writes nothing, a longer one writes a plain line then and every
+    ``plain_every`` seconds, so whoever reads the output sees it is alive.
+    ``hint`` is added once ``hint_after`` seconds have passed (on a plain line,
+    always), for a wait that is normal but long.
     """
     started = time.monotonic()
 
@@ -85,7 +111,23 @@ def working(console: Console, label: str, *, hint_after: float = 20.0, hint: str
         return time.monotonic() - started
 
     if not console.is_terminal:
-        yield elapsed
+        done = threading.Event()
+        note = f" ({hint})" if hint else ""
+
+        def report() -> None:
+            wait = plain_first
+            while not done.wait(wait):
+                with contextlib.suppress(Exception):
+                    console.print(f"{label}… {format_seconds(elapsed())}{note}", markup=False, highlight=False, soft_wrap=True)
+                wait = plain_every
+
+        reporter = threading.Thread(target=report, name="imy-progress", daemon=True)
+        reporter.start()
+        try:
+            yield elapsed
+        finally:
+            done.set()
+            reporter.join(timeout=2.0)
         return
 
     stop = threading.Event()

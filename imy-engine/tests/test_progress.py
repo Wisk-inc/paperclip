@@ -7,7 +7,8 @@ import time
 import pytest
 from rich.console import Console
 
-from imy.progress import format_seconds, working
+from imy.cli import ImyConsoleOutput
+from imy.progress import PLAIN_EVERY_SECONDS, PLAIN_FIRST_SECONDS, format_seconds, is_a_terminal, working
 
 
 @pytest.mark.parametrize(
@@ -46,3 +47,88 @@ def test_an_error_inside_still_stops_the_ticker() -> None:
         with working(console, "Compiling"):
             raise RuntimeError("the model failed")
     assert not [thread for thread in threading.enumerate() if thread.name == "imy-progress"]
+
+
+# App Studio (and an agent, and a log) reads IMY through a pipe. A compile on a free model can
+# take minutes, and with nothing written all that time the run looked stuck.
+def test_a_long_wait_in_a_pipe_says_it_is_alive_in_plain_lines() -> None:
+    stream = io.StringIO()
+    console = Console(file=stream, force_terminal=False, width=200)
+    with working(console, "Compiling hello.imy → python with automa/free", hint="free models often take a minute", plain_first=0.05, plain_every=0.1) as elapsed:
+        time.sleep(0.5)
+        assert elapsed() >= 0.4
+    lines = stream.getvalue().splitlines()
+    assert 3 <= len(lines) <= 6
+    for line in lines:
+        assert line == "Compiling hello.imy → python with automa/free… 0 s (free models often take a minute)"
+    # Whole lines, nothing a terminal would have to interpret.
+    assert "\x1b" not in stream.getvalue() and "\r" not in stream.getvalue()
+    assert not [thread for thread in threading.enumerate() if thread.name == "imy-progress"]
+
+
+def test_a_short_wait_in_a_pipe_still_writes_nothing() -> None:
+    stream = io.StringIO()
+    console = Console(file=stream, force_terminal=False)
+    with working(console, "Compiling hello.imy", hint="free models often take a minute"):
+        time.sleep(0.2)
+    assert stream.getvalue() == ""
+    # The first plain line waits long enough that a cached run and a quick answer stay silent.
+    assert PLAIN_FIRST_SECONDS >= 3 and PLAIN_EVERY_SECONDS >= PLAIN_FIRST_SECONDS
+
+
+def test_an_error_inside_stops_the_plain_lines_too() -> None:
+    stream = io.StringIO()
+    console = Console(file=stream, force_terminal=False)
+    with pytest.raises(RuntimeError):
+        with working(console, "Compiling", plain_first=0.05, plain_every=0.05):
+            time.sleep(0.12)
+            raise RuntimeError("the model failed")
+    written = stream.getvalue()
+    time.sleep(0.2)
+    assert stream.getvalue() == written
+    assert not [thread for thread in threading.enumerate() if thread.name == "imy-progress"]
+
+
+# Many tools set FORCE_COLOR=0 to turn colour off (App Studio did for what it runs), and Rich
+# reads any value of it as "this is a terminal": IMY drew its spinner into the pipe, one frame a line.
+@pytest.mark.parametrize("value", ["0", "1", "true", "3"])
+def test_force_color_does_not_make_a_pipe_a_terminal(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORCE_COLOR", value)
+    monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
+    stream = io.StringIO()
+    # Rich's own console is what IMY's is being held against.
+    assert Console(file=stream).is_terminal is True
+    console = ImyConsoleOutput(file=stream)
+    assert console.is_terminal is False
+    with working(console, "Compiling hello.imy", plain_first=0.05, plain_every=0.1):
+        time.sleep(0.3)
+    shown = stream.getvalue()
+    assert "\x1b" not in shown and "⠋" not in shown and "\r" not in shown
+    assert shown.splitlines() and all(line == "Compiling hello.imy… 0 s" for line in shown.splitlines())
+
+
+def test_a_console_still_draws_where_it_is_told_to_or_the_reader_is_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
+    assert ImyConsoleOutput(file=io.StringIO()).is_terminal is False
+    assert ImyConsoleOutput(file=io.StringIO(), force_terminal=True).is_terminal is True
+    assert ImyConsoleOutput(file=io.StringIO(), force_terminal=False).is_terminal is False
+
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    assert ImyConsoleOutput(file=Terminal()).is_terminal is True
+    # The reader says it understands a terminal's codes (Rich's own switch).
+    monkeypatch.setenv("TTY_COMPATIBLE", "1")
+    assert ImyConsoleOutput(file=io.StringIO()).is_terminal is True
+
+
+def test_a_stream_is_a_terminal_by_its_own_word() -> None:
+    class Closed:
+        def isatty(self) -> bool:
+            raise ValueError("I/O operation on closed file")
+
+    assert is_a_terminal(io.StringIO()) is False
+    assert is_a_terminal(Closed()) is False
+    assert is_a_terminal(object()) is False
