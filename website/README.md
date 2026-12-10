@@ -1,6 +1,6 @@
 # Automa — your AI company, in your pocket
 
-**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.21
+**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.22
 
 Automa is an Android app that runs a whole company of AI agents for you. You hire
 agents, give them roles, chat with them like teammates, hand them tasks, let them
@@ -530,7 +530,7 @@ update, and a restore never loses the database. Set Termux's battery use to
 **You need:** Android 8.0 or newer, about 100 MB of storage, and internet for the
 AI features.
 
-1. Get the APK from the release zip, or from `releases/android/Automa-1.9.21.apk`
+1. Get the APK from the release zip, or from `releases/android/Automa-1.9.22.apk`
    in this repository.
 2. Copy it to the phone and open it. If Android asks, allow **Install unknown
    apps** for the app you opened it with.
@@ -547,6 +547,15 @@ download. There is no Automa cloud account to create, ever.
 ---
 
 ## What's new
+
+**1.9.22** (10 December 2026) — IMY in App Studio reads properly. A run used
+to fill the console with the frames of IMY's waiting animation, or show
+nothing for minutes and then a program's whole output at once. IMY 1.1.3
+prints one plain line while it waits for the model and shows a program's
+lines as they are printed; App Studio and the Terminals page offer it as an
+update. Three smaller faults in the app are fixed: a request to Termux that
+could wait for good, the app closing itself over a page Android had already
+replaced, and a waiting screen that said "starting for 0 s".
 
 **1.9.21** (29 November 2026) — Tools that live in Debian install again:
 Termux's current `proot-distro` keeps Debian in a new place and dropped an

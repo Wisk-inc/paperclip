@@ -3,7 +3,7 @@
 **A company run by AI agents, in an Android app.**
 Made in Jamaica by Nathan Lyttle (Corx Labs).
 
-Version **1.9.21** · Android 8.0 or newer · package `com.corxlabs.automa`
+Version **1.9.22** · Android 8.0 or newer · package `com.corxlabs.automa`
 
 You create an organization with a goal, hire AI agents into an org chart, give
 them work in plain words, and watch them plan it, do it, and check in when they
@@ -19,7 +19,7 @@ apps with a team of AI models), **Terminals** (real coding tools on the phone),
 ## Contents
 
 1. [What Automa is](#1-what-automa-is)
-2. [What's new in 1.9.21](#2-whats-new-in-1921)
+2. [What's new in 1.9.22](#2-whats-new-in-1922)
 3. [Install](#3-install)
 4. [First run](#4-first-run)
 5. [Core ideas](#5-core-ideas)
@@ -81,7 +81,63 @@ supplies the data.
 
 ---
 
-## 2. What's new in 1.9.21
+## 2. What's new in 1.9.22
+
+IMY in App Studio reads properly, and three smaller faults in the app are
+fixed. This release came out of running IMY end to end (install, every example
+on the free models, the console, App Studio) and reading 1.9.21's changes
+again.
+
+**Install it:** 1.9.22 is signed with the same key as 1.9.19, 1.9.20 and
+1.9.21, so it installs over them as an update. (Over 1.9.18 or older,
+uninstall the app first; your board lives in Termux and stays.) Both halves
+changed, so then open the app, tap **Send to Termux** on the setup screen and
+paste the command in Termux. After that, update IMY itself (below): the new
+server carries IMY 1.1.3 as a file and installs it when you ask.
+
+**IMY in App Studio's console**
+- **What happened:** running an IMY app showed nothing useful while the model
+  worked. On a computer the console filled with the frames of IMY's waiting
+  animation, hundreds of lines for one run. On a phone it stayed empty for a
+  minute or more, and then a program's whole output arrived at once when it
+  ended.
+- **Why:** App Studio reads a program's output through a pipe, not a
+  terminal. App Studio set `FORCE_COLOR=0` to turn colour off, and the library
+  IMY draws with reads any value of that variable as "a terminal is reading".
+  On a phone IMY runs in the Debian layer, where Python holds a program's
+  output back unless a terminal reads it.
+- **Now, with IMY 1.1.3:**
+  - Nothing is animated into a pipe. After 5 seconds, and every 30 seconds
+    after that, IMY prints one plain line, for example
+    `Compiling main.imy → python with automa/<model>… 35 s (free models often take a minute)`.
+  - A program's lines show when it prints them, so a countdown counts and a
+    server's first line appears.
+  - App Studio no longer hands any program a variable that claims a terminal.
+    Colour stays off through `NO_COLOR`.
+- **Update IMY:** open an IMY app in App Studio. Its console says **A newer
+  imy (1.1.3) came with this Automa** with an **Update** button. The IMY tile
+  on the Terminals page says **Tap to update** as before. Either one took
+  about ten seconds on a computer when measured; a phone takes longer.
+- If Automa is updated while an IMY terminal stays open, IMY now says that
+  its free-models bridge was not found and to open IMY again, where it showed
+  the start of a stack trace.
+
+**The app**
+- **A request to Termux that never came back.** If you asked the app to do
+  something in Termux (start Automa, troubleshoot) while its first question
+  about notifications was still showing, the request waited for that
+  question. For an app that follows a server on another computer the
+  follow-up question was then skipped, and the request waited for good. It is
+  now always answered.
+- **Closed although the page was back.** When a page stops answering, Android
+  sometimes replaces it. The app rebuilt the page but still counted the old
+  one as frozen, and could close itself 20 seconds later. A rebuilt page now
+  starts as answering.
+- **"Starting for 0 s".** For an Automa started by hand in Termux, the waiting
+  screen said it had been starting for 0 s, however long it had run. Termux
+  now gives no time when it does not know one, and the screen names none.
+
+### From 1.9.21
 
 Tools in Debian install again, the app says what Termux is really doing, and
 an idle Automa is much lighter on the phone.
@@ -2085,6 +2141,7 @@ The full threat model is in `doc/AUTOMA-SECURITY.md`.
 | "PostgreSQL has pending migrations (...). Refusing to start against a stale schema" after an update (1.9.18 or older) | The new version changes the database, and the start asked on the terminal, where Enter means No. Nothing was changed. | In Termux: `automa run` (it applies the change and starts). 1.9.19 and newer never ask. |
 | Termux "RunCommandService requires allow-external-apps" | Termux hasn't let the app run commands yet. | Use the app's one-tap fix, or run the installer again. |
 | Termux says **Automa is already running** but the app keeps waiting (1.9.19 or older) | An earlier Automa is still there and no longer answers; every command trusted it. | In Termux: `pkill -9 -f paperclipai`, `pkill -9 -f "automa run"`, `rm -f ~/.automa/automa.pid`, then `automa run`. 1.9.20 and newer replace it by themselves. |
+| App Studio's console fills with spinner frames, or stays empty for minutes, when an IMY app runs (1.9.21 or older) | IMY drew its waiting animation into the console, or printed nothing until the model answered. | Update to 1.9.22, then tap **Update** in the IMY app's console (or the IMY tile on Terminals) to get IMY 1.1.3. |
 | Terminals: **container 'debian' already exists**, then "Debian did not install" (1.9.20 or older) | Termux's current `proot-distro` keeps Debian in a new folder and dropped the option Automa asked it, so an installed Debian was taken for a missing one. | Update to 1.9.21 (app, then Send to Termux). Nothing in Debian is lost. |
 | The app says **Starting Automa** but nothing runs in Termux (1.9.20 or older) | The app ticked "Termux starts Automa" on its own request and could not see that Android had ended it. | Update to 1.9.21: it asks Termux what runs and starts Automa again. To watch a start: `automa run` in Termux. |
 | The phone lags or its screen freezes with Automa open | Automa, its database, Termux and the app's page together take much of a phone's memory; heavy steps (installing Debian or a tool) add to it. | Update to 1.9.21 (lighter when idle; the app closes itself when its screen freezes). Keep other apps closed during installs, and run `automa keep-alive` once. `automa restart --safe` runs the board alone. |
@@ -2172,6 +2229,7 @@ Termux, Firebase), `doc/moan.md`, `doc/AUTOMA-SECURITY.md`.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 1.9.22 | 2026-12-10 | IMY 1.1.3: nothing is animated into App Studio's console (a pipe is never taken for a terminal, whatever `FORCE_COLOR` says), a long wait prints one plain line after 5 s and every 30 s, a program's lines show as they are printed, and a missing free-models bridge is named. App Studio hands programs no variable that claims a terminal, and offers the newer IMY from its console. The app always answers a Termux request that waited behind its first question, no longer closes itself over a page Android already replaced, and the waiting screen names no time for an Automa started by hand. |
 | 1.9.21 | 2026-11-29 | Tools in Debian install again with Termux's current `proot-distro` ("container 'debian' already exists"), and a cut-off Debian install is taken away and redone. The app asks Termux what really runs: nothing running is started again at once and "Termux starts Automa" is ticked only when true. Notifications, running commands in Termux and Termux's battery setting are asked at first open. The app closes itself when its screen freezes. Idle: about 27 fewer database queries a second and about 90 MB less memory, with a cap on the server's memory. A saved Anthropic key runs Claude from the chat's model picker without an OpenRouter key. IMY is a language in App Studio. Railway finds OpenSSH on a phone. |
 | 1.9.20 | 2026-11-29 | A start no longer ends at "Automa is already running" while nothing answers: `automa run` and the installer's last step follow a running Automa until it is ready and replace one that never answers or keeps stopping; the app's Start replaces one silent for five minutes; `automa stop` and `restart` end every Automa in Termux, also a frozen one; port checks have a time limit; the first start is kept up by the launcher. |
 | 1.9.19 | 2026-11-26 | The first start after an update applies the new version's database changes without asking (it asked on the terminal behind the app, and Enter meant No: "Refusing to start against a stale schema"); a refusal gives a phone command; `automa fix` advises `automa run` for it; Node.js 24.11 or newer, as the server needs; no browser tab on the phone. New signing key: uninstall the old app once. |
