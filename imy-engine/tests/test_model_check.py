@@ -81,6 +81,21 @@ class TestModelsCheck:
         assert not any(frame in both for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
         assert "\x1b" not in both and "\r" not in both
 
+    def test_through_a_pipe_with_colour_forced_there_is_colour_and_no_animation(self, bridge: Path) -> None:
+        # A CI log that shows colour sets FORCE_COLOR=1: the findings are coloured, nothing is animated.
+        import os
+        import subprocess
+
+        env = {**os.environ, "FORCE_COLOR": "1", "COLUMNS": "120"}
+        for name in ("TTY_COMPATIBLE", "NO_COLOR"):
+            env.pop(name, None)
+        ran = subprocess.run([sys.executable, "-m", "imy", "models", "--check"], capture_output=True, text=True, env=env, timeout=120)
+        assert ran.returncode == 0, ran.stderr
+        both = ran.stdout + ran.stderr
+        assert not any(frame in both for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+        assert "\x1b[?25" not in both and "\x1b[2K" not in both and "\x1b[1A" not in both and "\r" not in both
+        assert "\x1b[" in ran.stdout, "the colour that was asked for"
+
     def test_without_the_bridge_it_says_so_once(self) -> None:
         result = runner.invoke(app, ["models", "--provider", "automa", "--check"])
         assert result.exit_code == 2

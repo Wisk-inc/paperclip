@@ -34,7 +34,7 @@ from .errors import CompilationFailed, ConfigError, Diagnostic, ErrorCode, ImyEr
 from .languages import resolve_language
 from .live import LiveJob, LiveOutcome, LivePreview, changed_lines
 from .parser import parse_header, parse_text
-from .progress import working
+from .progress import redraws, working
 from .runner import program_file_name, start_program
 from .workspace import prepare_virtual_files
 
@@ -347,7 +347,7 @@ class ImyConsole:
             termios is not None
             and self._input is input
             and keyboard
-            and self.console.is_terminal
+            and redraws(self.console)
             and not self.console.is_dumb_terminal
         )
 

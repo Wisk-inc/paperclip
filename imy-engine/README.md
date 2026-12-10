@@ -84,8 +84,8 @@ once. Real sessions, with their output, are in [examples/README.md](examples/REA
 On a terminal the wait is one line that counts up. Where the output goes to another program
 (App Studio's console in Automa, a CI log, a pipe) nothing is animated: IMY prints one plain
 line after 5 seconds and one every 30 seconds after that, so a long compile is never a
-silent one. `FORCE_COLOR` does not change this; `TTY_COMPATIBLE=1` asks for the terminal's
-line where there is no terminal.
+silent one. `FORCE_COLOR=1` gives colour there and never the animation; `TTY_COMPATIBLE=1`
+asks for the terminal's line where there is no terminal.
 
 ## The rules
 

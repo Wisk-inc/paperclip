@@ -39,6 +39,16 @@ def is_a_terminal(stream: object) -> bool:
         return False
 
 
+def redraws(console: Console) -> bool:
+    """Whether a line can be drawn again in place on ``console``.
+
+    IMY's own consoles say so themselves (colour can be forced into a pipe; an animation
+    cannot be read there). Any other Rich console is taken at its word about being a terminal.
+    """
+    own = getattr(console, "redraws", None)
+    return console.is_terminal if own is None else bool(own)
+
+
 def format_seconds(seconds: float) -> str:
     """12 s, 1 min 05 s: short enough for a phone's terminal."""
     whole = max(0, int(round(seconds)))
@@ -110,7 +120,7 @@ def working(
     def elapsed() -> float:
         return time.monotonic() - started
 
-    if not console.is_terminal:
+    if not redraws(console):
         done = threading.Event()
         note = f" ({hint})" if hint else ""
 

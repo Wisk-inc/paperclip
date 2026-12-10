@@ -62,6 +62,10 @@ from .workspace import Workspace, prepare_virtual_files
 NARROW_TERMINAL = 80
 
 
+# Values of FORCE_COLOR that ask for no colour (or say nothing).
+COLOUR_NOT_FORCED = ("", "0", "false", "no")
+
+
 class ImyConsoleOutput(Console):
     """Rich console that leaves long text lines (messages, file paths) for the terminal to wrap,
     so a path stays in one piece. On a narrow terminal, where that wrapping would cut words in
@@ -74,18 +78,33 @@ class ImyConsoleOutput(Console):
 
     @property
     def is_terminal(self) -> bool:
-        """A pipe is not a terminal, whatever FORCE_COLOR says.
+        """Whether a terminal's codes (colour) are written. FORCE_COLOR=0 asks for none.
 
-        FORCE_COLOR is about colour, and Rich reads any value of it ("0" too, which many
-        tools set to turn colour off) as "this is a terminal". IMY then drew its spinner into
-        the pipe, where each frame arrives as a line of its own: hundreds of them in App
-        Studio's console for one compile. Only a stream that is a terminal by its own word
-        counts, unless the code that made this console said otherwise (force_terminal), or
-        TTY_COMPATIBLE=1 says the reader understands a terminal's codes.
+        Rich reads any value of FORCE_COLOR as "this is a terminal", "0" too, which many tools
+        set to turn colour off (App Studio did for what it runs). Here a pipe gets a terminal's
+        codes only when colour was really asked for (FORCE_COLOR set to something other than 0,
+        false or no: a CI log that shows colour), when the code that made this console said so,
+        or when TTY_COMPATIBLE says so. Whether a line may be drawn over itself is another
+        question: see redraws.
         """
-        if self._force_terminal is None and os.environ.get("TTY_COMPATIBLE", "") != "1" and not is_a_terminal(self.file):
-            return False
+        if self._force_terminal is None and os.environ.get("TTY_COMPATIBLE", "") not in ("0", "1") and not is_a_terminal(self.file):
+            return os.environ.get("FORCE_COLOR", "").strip().lower() not in COLOUR_NOT_FORCED
         return super().is_terminal
+
+    @property
+    def redraws(self) -> bool:
+        """A line can be drawn again in place: a terminal really reads this console.
+
+        Colour forced into a pipe does not make it one. IMY drew its spinner into such a pipe,
+        where each frame arrives as a line of its own: hundreds of them in App Studio's console
+        for one compile.
+        """
+        if self._force_terminal is not None:
+            return self._force_terminal
+        compatible = os.environ.get("TTY_COMPATIBLE", "")
+        if compatible in ("0", "1"):
+            return compatible == "1"
+        return is_a_terminal(self.file)
 
 
 err = ImyConsoleOutput(stderr=True, highlight=False)

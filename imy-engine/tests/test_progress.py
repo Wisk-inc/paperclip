@@ -8,7 +8,7 @@ import pytest
 from rich.console import Console
 
 from imy.cli import ImyConsoleOutput
-from imy.progress import PLAIN_EVERY_SECONDS, PLAIN_FIRST_SECONDS, format_seconds, is_a_terminal, working
+from imy.progress import PLAIN_EVERY_SECONDS, PLAIN_FIRST_SECONDS, format_seconds, is_a_terminal, redraws, working
 
 
 @pytest.mark.parametrize(
@@ -91,15 +91,16 @@ def test_an_error_inside_stops_the_plain_lines_too() -> None:
 
 # Many tools set FORCE_COLOR=0 to turn colour off (App Studio did for what it runs), and Rich
 # reads any value of it as "this is a terminal": IMY drew its spinner into the pipe, one frame a line.
-@pytest.mark.parametrize("value", ["0", "1", "true", "3"])
-def test_force_color_does_not_make_a_pipe_a_terminal(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("value", ["0", "false", "no", ""])
+def test_force_color_set_to_no_does_not_make_a_pipe_a_terminal(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FORCE_COLOR", value)
     monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
     stream = io.StringIO()
-    # Rich's own console is what IMY's is being held against.
-    assert Console(file=stream).is_terminal is True
+    if value:
+        # Rich's own console is what IMY's is being held against.
+        assert Console(file=stream).is_terminal is True
     console = ImyConsoleOutput(file=stream)
-    assert console.is_terminal is False
+    assert console.is_terminal is False and console.redraws is False
     with working(console, "Compiling hello.imy", plain_first=0.05, plain_every=0.1):
         time.sleep(0.3)
     shown = stream.getvalue()
@@ -107,21 +108,58 @@ def test_force_color_does_not_make_a_pipe_a_terminal(value: str, monkeypatch: py
     assert shown.splitlines() and all(line == "Compiling hello.imy… 0 s" for line in shown.splitlines())
 
 
+# FORCE_COLOR=1 is how a CI log asks for colour. It gets colour, never the animation.
+@pytest.mark.parametrize("value", ["1", "true", "3"])
+def test_colour_forced_into_a_pipe_is_colour_and_no_animation(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORCE_COLOR", value)
+    monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    stream = io.StringIO()
+    console = ImyConsoleOutput(file=stream)
+    assert console.is_terminal is True and console.redraws is False
+    with working(console, "Compiling hello.imy", plain_first=0.05, plain_every=0.1):
+        time.sleep(0.3)
+    waited = stream.getvalue()
+    # No spinner frame, nothing that moves or hides the cursor, no line drawn over.
+    assert not any(frame in waited for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+    assert "\x1b[?25" not in waited and "\x1b[2K" not in waited and "\x1b[1A" not in waited and "\r" not in waited
+    assert [line for line in waited.splitlines() if line] and all(line == "Compiling hello.imy… 0 s" for line in waited.splitlines())
+    # What was asked for is there: colour.
+    console.print("[green]done[/green]")
+    assert "\x1b[32mdone" in stream.getvalue()
+
+
 def test_a_console_still_draws_where_it_is_told_to_or_the_reader_is_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.delenv("TTY_COMPATIBLE", raising=False)
-    assert ImyConsoleOutput(file=io.StringIO()).is_terminal is False
-    assert ImyConsoleOutput(file=io.StringIO(), force_terminal=True).is_terminal is True
-    assert ImyConsoleOutput(file=io.StringIO(), force_terminal=False).is_terminal is False
+    plain = ImyConsoleOutput(file=io.StringIO())
+    assert plain.is_terminal is False and plain.redraws is False
+    forced = ImyConsoleOutput(file=io.StringIO(), force_terminal=True)
+    assert forced.is_terminal is True and forced.redraws is True
+    refused = ImyConsoleOutput(file=io.StringIO(), force_terminal=False)
+    assert refused.is_terminal is False and refused.redraws is False
 
     class Terminal(io.StringIO):
         def isatty(self) -> bool:
             return True
 
-    assert ImyConsoleOutput(file=Terminal()).is_terminal is True
-    # The reader says it understands a terminal's codes (Rich's own switch).
+    real = ImyConsoleOutput(file=Terminal())
+    assert real.is_terminal is True and real.redraws is True
+    # A real terminal keeps its line whatever FORCE_COLOR says.
+    monkeypatch.setenv("FORCE_COLOR", "0")
+    assert ImyConsoleOutput(file=Terminal()).redraws is True
+    monkeypatch.delenv("FORCE_COLOR")
+    # The reader says it understands a terminal's codes, or that it does not (Rich's own switch).
     monkeypatch.setenv("TTY_COMPATIBLE", "1")
-    assert ImyConsoleOutput(file=io.StringIO()).is_terminal is True
+    told = ImyConsoleOutput(file=io.StringIO())
+    assert told.is_terminal is True and told.redraws is True
+    monkeypatch.setenv("TTY_COMPATIBLE", "0")
+    assert ImyConsoleOutput(file=Terminal()).redraws is False
+
+
+def test_any_other_console_is_taken_at_its_word() -> None:
+    assert redraws(Console(file=io.StringIO(), force_terminal=True)) is True
+    assert redraws(Console(file=io.StringIO(), force_terminal=False)) is False
 
 
 def test_a_stream_is_a_terminal_by_its_own_word() -> None:

@@ -9,7 +9,9 @@
   `FORCE_COLOR` was set to anything at all, `FORCE_COLOR=0` included, the waiting line was
   drawn as on a terminal: the spinner's frames and the codes that move the cursor came out
   as text, hundreds of lines of them for one compile. IMY now asks the output itself. Only
-  a real terminal, or `TTY_COMPATIBLE=1`, gets the animated line.
+  a real terminal, or `TTY_COMPATIBLE=1`, gets the animated line. `FORCE_COLOR=1` still
+  gives colour through a pipe (a CI log that shows colour) and never the animation;
+  `FORCE_COLOR=0` means no colour, as it says.
 - **A long wait through a pipe says that it is waiting.** Nothing was printed there until
   the model answered, which on the free models is often a minute or more of an empty
   console. After 5 seconds, and then every 30, IMY prints one plain line: what it is
