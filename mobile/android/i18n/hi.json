@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} ने जवाब दिया, लेकिन यह Automa सर्वर नहीं है।{1}",
     "Automa is not running in Termux. Starting it again…": "Automa, Termux में नहीं चल रहा है। इसे फिर से शुरू किया जा रहा है…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} से Termux में शुरू हो रहा है। यह बैकग्राउंड में शुरू होता है, इसलिए Termux की अपनी स्क्रीन पर कुछ नहीं दिखता।",
-    "Let Termux keep running": "Termux को चलते रहने दें"
+    "Let Termux keep running": "Termux को चलते रहने दें",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} पर कोई चीज़ Automa के लॉक के बिना जवाब दे रही है। इस फ़ोन पर Automa में हमेशा लॉक होता है, इसलिए ऐप ने उसे नहीं खोला और न ही उसे अपनी कुंजी दी। Termux में Automa शुरू करें (automa run); अगर कोई दूसरा ऐप यह पोर्ट इस्तेमाल कर रहा है, तो पहले उसे बंद करें। इस पते पर जानबूझकर कोई दूसरा Automa इस्तेमाल करने के लिए (ADB से जुड़ा कंप्यूटर), \"हाल के\" में उसके पास वाले × पर टैप करें, फिर दोबारा कनेक्ट करें।"
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "इस बिल्ड में Google साइन इन सेट नहीं है",
     "sign_in_cancelled": "साइन इन रद्द हो गया",
     "sign_in_no_account": "इस फ़ोन पर कोई Google खाता नहीं है। सेटिंग में एक खाता जोड़ें, फिर दोबारा कोशिश करें।",
-    "closed_frozen": "स्क्रीन ने जवाब देना बंद कर दिया था, इसलिए Automa अपने आप बंद हो गया।"
+    "closed_frozen": "स्क्रीन ने जवाब देना बंद कर दिया था, इसलिए Automa अपने आप बंद हो गया।",
+    "google_token_title": "Google से %1$s में साइन इन करें?",
+    "google_token_message": "%1$s आपका Google साइन-इन माँग रहा है। इससे यह सर्वर लगभग एक घंटे तक दूसरे Automa सर्वरों पर भी आपके रूप में साइन इन कर सकता है। केवल तभी जारी रखें जब आप इस पर भरोसा करते हों।",
+    "google_token_allow": "साइन इन करें"
   },
   "steps": {
     "Tidying up after the last run": "पिछली बार चलने के बाद की सफ़ाई",

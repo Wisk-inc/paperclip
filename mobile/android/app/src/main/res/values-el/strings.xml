@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Νέα προσπάθεια όταν γεμίσει η μπάρα.</string>
     <string name="sign_in_unavailable">Η σύνδεση μέσω Google δεν έχει ρυθμιστεί σε αυτή την έκδοση</string>
     <string name="sign_in_cancelled">Η σύνδεση ακυρώθηκε</string>
+    <string name="google_token_title">Σύνδεση στο %1$s με Google;</string>
+    <string name="google_token_message">Το %1$s ζητά τη σύνδεσή σας με Google. Με αυτήν, αυτός ο διακομιστής θα μπορούσε επίσης να συνδεθεί ως εσείς σε άλλους διακομιστές Automa για περίπου μία ώρα. Συνεχίστε μόνο αν τον εμπιστεύεστε.</string>
+    <string name="google_token_allow">Σύνδεση</string>
     <string name="sign_in_no_account">Δεν υπάρχει λογαριασμός Google σε αυτό το τηλέφωνο. Προσθέστε έναν στις Ρυθμίσεις και δοκιμάστε ξανά.</string>
 </resources>

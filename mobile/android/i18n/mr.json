@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} ने उत्तर दिले, पण तो Automa सर्व्हर नाही.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa, Termux मध्ये चालू नाही. पुन्हा सुरू करत आहे…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} पासून Termux मध्ये सुरू होत आहे. ते पार्श्वभूमीत सुरू होते, त्यामुळे Termux च्या स्वतःच्या स्क्रीनवर काहीच दिसत नाही.",
-    "Let Termux keep running": "Termux ला चालू राहू द्या"
+    "Let Termux keep running": "Termux ला चालू राहू द्या",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} येथे काहीतरी Automa च्या लॉकशिवाय उत्तर देत आहे. या फोनवरील Automa ला नेहमी लॉक असते, म्हणून ॲपने ते उघडले नाही आणि त्याला आपली की दिली नाही. Termux मध्ये Automa सुरू करा (automa run); दुसरे ॲप हा पोर्ट वापरत असल्यास आधी ते बंद करा. या पत्त्यावर मुद्दाम दुसरे Automa वापरण्यासाठी (ADB ने जोडलेला संगणक), \"अलीकडील\" खाली त्याच्या शेजारील × वर टॅप करा, नंतर पुन्हा कनेक्ट करा."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "या बिल्डमध्ये Google साइन इन सेट केलेले नाही",
     "sign_in_cancelled": "साइन इन रद्द झाले",
     "sign_in_no_account": "या फोनवर Google खाते नाही. सेटिंग्जमध्ये एक जोडा, मग पुन्हा प्रयत्न करा.",
-    "closed_frozen": "स्क्रीनने प्रतिसाद देणे थांबवल्यामुळे Automa स्वतःहून बंद झाले."
+    "closed_frozen": "स्क्रीनने प्रतिसाद देणे थांबवल्यामुळे Automa स्वतःहून बंद झाले.",
+    "google_token_title": "Google ने %1$s मध्ये साइन इन करायचे?",
+    "google_token_message": "%1$s तुमचे Google साइन-इन मागत आहे. त्याद्वारे हा सर्व्हर सुमारे एक तास इतर Automa सर्व्हरवरही तुमच्या नावाने साइन इन करू शकतो. त्यावर विश्वास असेल तरच पुढे जा.",
+    "google_token_allow": "साइन इन करा"
   },
   "steps": {
     "Tidying up after the last run": "मागील रननंतरची साफसफाई",

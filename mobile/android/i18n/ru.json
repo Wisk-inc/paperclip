@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} ответил, но это не сервер Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa не работает в Termux. Запускаем снова…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa запускается в Termux уже {0}. Запуск идёт в фоне, поэтому на экране самого Termux ничего не видно.",
-    "Let Termux keep running": "Разрешить Termux работать дальше"
+    "Let Termux keep running": "Разрешить Termux работать дальше",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Что-то по адресу {0} отвечает без блокировки Automa. У Automa на этом телефоне она есть всегда, поэтому приложение не открыло его и не передало ему свой ключ. Запустите Automa в Termux (automa run); если этот порт занят другим приложением, сначала закройте его. Чтобы намеренно использовать другой Automa по этому адресу (компьютер, подключённый через ADB), нажмите × рядом с ним в разделе «Недавние», затем подключитесь снова."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Вход через Google не настроен в этой сборке",
     "sign_in_cancelled": "Вход отменён",
     "sign_in_no_account": "На этом телефоне нет аккаунта Google. Добавьте его в Настройках и попробуйте снова.",
-    "closed_frozen": "Automa закрылась сама, потому что экран перестал отвечать."
+    "closed_frozen": "Automa закрылась сама, потому что экран перестал отвечать.",
+    "google_token_title": "Войти в %1$s через Google?",
+    "google_token_message": "%1$s запрашивает ваш вход через Google. С ним этот сервер сможет около часа входить от вашего имени и на другие серверы Automa. Продолжайте, только если доверяете ему.",
+    "google_token_allow": "Войти"
   },
   "steps": {
     "Tidying up after the last run": "уборка после прошлого запуска",

@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Nuovo tentativo quando la barra si riempie.</string>
     <string name="sign_in_unavailable">L’accesso con Google non è configurato in questa build</string>
     <string name="sign_in_cancelled">Accesso annullato</string>
+    <string name="google_token_title">Accedere a %1$s con Google?</string>
+    <string name="google_token_message">%1$s chiede il tuo accesso Google. Con esso, questo server potrebbe accedere a tuo nome anche su altri server Automa per circa un\'ora. Continua solo se ti fidi.</string>
+    <string name="google_token_allow">Accedi</string>
     <string name="sign_in_no_account">Su questo telefono non c’è un account Google. Aggiungine uno in Impostazioni, poi riprova.</string>
 </resources>

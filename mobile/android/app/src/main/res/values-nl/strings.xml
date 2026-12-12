@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Nieuwe poging zodra de balk vol is.</string>
     <string name="sign_in_unavailable">Inloggen met Google is niet ingesteld in deze build</string>
     <string name="sign_in_cancelled">Inloggen is geannuleerd</string>
+    <string name="google_token_title">Inloggen bij %1$s met Google?</string>
+    <string name="google_token_message">%1$s vraagt om je Google-aanmelding. Daarmee zou deze server ongeveer een uur lang ook als jou kunnen inloggen op andere Automa-servers. Ga alleen door als je hem vertrouwt.</string>
+    <string name="google_token_allow">Inloggen</string>
     <string name="sign_in_no_account">Er staat geen Google-account op deze telefoon. Voeg er een toe in Instellingen en probeer het opnieuw.</string>
 </resources>

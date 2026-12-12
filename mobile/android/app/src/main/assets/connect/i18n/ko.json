@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa가 Termux에서 실행되고 있지 않습니다. 다시 시작하는 중…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa가 Termux에서 {0} 동안 시작하는 중입니다. 백그라운드에서 시작되므로 Termux 화면에는 아무것도 표시되지 않습니다.",
   "Let Termux keep running": "Termux 계속 실행 허용",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0}에서 Automa의 잠금 없이 응답하는 것이 있습니다. 이 휴대전화의 Automa에는 항상 잠금이 있으므로 앱이 이를 열지 않았고 키도 주지 않았습니다. Termux에서 Automa를 시작하세요 (automa run). 다른 앱이 이 포트를 사용 중이면 먼저 닫으세요. 이 주소에서 일부러 다른 Automa(ADB로 연결된 컴퓨터)를 쓰려면 '최근 항목'에서 옆의 ×를 탭한 다음 다시 연결하세요.",
   "tidying up after the last run": "지난 실행 후 정리",
   "applying execution settings": "실행 설정 적용",
   "starting plugins": "플러그인 시작",

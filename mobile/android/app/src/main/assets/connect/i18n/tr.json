@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa, Termux'ta çalışmıyor. Yeniden başlatılıyor…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} süredir Termux'ta başlatılıyor. Arka planda başladığı için Termux'un kendi ekranında hiçbir şey görünmez.",
   "Let Termux keep running": "Termux çalışmaya devam etsin",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} adresindeki bir şey Automa'nın kilidi olmadan yanıt veriyor. Bu telefondaki Automa'nın her zaman bir kilidi vardır; bu yüzden uygulama onu açmadı ve ona anahtarını vermedi. Automa'yı Termux'ta başlatın (automa run); bu bağlantı noktasını başka bir uygulama kullanıyorsa önce onu kapatın. Bu adreste bilerek başka bir Automa kullanmak için (ADB ile bağlı bir bilgisayar), Son kullanılanlar altında yanındaki ×'e dokunun, sonra yeniden bağlanın.",
   "tidying up after the last run": "son çalıştırmadan kalanlar toplanıyor",
   "applying execution settings": "çalıştırma ayarları uygulanıyor",
   "starting plugins": "eklentiler başlatılıyor",

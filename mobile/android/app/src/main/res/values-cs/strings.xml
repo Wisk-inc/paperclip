@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Další pokus, až se pruh naplní.</string>
     <string name="sign_in_unavailable">Přihlášení přes Google není v tomto sestavení nastaveno</string>
     <string name="sign_in_cancelled">Přihlášení bylo zrušeno</string>
+    <string name="google_token_title">Přihlásit se k %1$s přes Google?</string>
+    <string name="google_token_message">%1$s žádá o vaše přihlášení přes Google. S ním by se tento server mohl asi hodinu přihlašovat jako vy i na jiných serverech Automa. Pokračujte, jen pokud mu věříte.</string>
+    <string name="google_token_allow">Přihlásit se</string>
     <string name="sign_in_no_account">V tomto telefonu není žádný účet Google. Přidejte ho v Nastavení a zkuste to znovu.</string>
 </resources>

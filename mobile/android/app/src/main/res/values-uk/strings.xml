@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Спробуємо ще раз, коли смуга заповниться.</string>
     <string name="sign_in_unavailable">Вхід через Google не налаштовано в цій збірці</string>
     <string name="sign_in_cancelled">Вхід скасовано</string>
+    <string name="google_token_title">Увійти в %1$s через Google?</string>
+    <string name="google_token_message">%1$s просить ваш вхід через Google. З ним цей сервер зможе приблизно годину входити від вашого імені й на інші сервери Automa. Продовжуйте, лише якщо довіряєте йому.</string>
+    <string name="google_token_allow">Увійти</string>
     <string name="sign_in_no_account">На цьому телефоні немає облікового запису Google. Додайте його в Налаштуваннях і спробуйте ще раз.</string>
 </resources>

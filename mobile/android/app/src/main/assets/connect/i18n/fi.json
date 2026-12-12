@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa ei ole käynnissä Termuxissa. Käynnistetään uudelleen…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa on käynnistynyt Termuxissa {0}. Se käynnistyy taustalla, joten Termuxin oma näyttö ei näytä mitään.",
   "Let Termux keep running": "Anna Termuxin pysyä käynnissä",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Jokin osoitteessa {0} vastaa ilman Automan lukkoa. Tämän puhelimen Automassa on aina lukko, joten sovellus ei avannut sitä eikä antanut sille avaintaan. Käynnistä Automa Termuxissa (automa run); jos jokin muu sovellus käyttää tätä porttia, sulje se ensin. Jos haluat tarkoituksella käyttää toista Automaa tässä osoitteessa (ADB:llä yhdistetty tietokone), napauta sen vieressä olevaa ×-merkkiä kohdassa Viimeisimmät ja yhdistä sitten uudelleen.",
   "tidying up after the last run": "siivotaan edellisen ajon jäljiltä",
   "applying execution settings": "otetaan suoritusasetukset käyttöön",
   "starting plugins": "käynnistetään laajennukset",

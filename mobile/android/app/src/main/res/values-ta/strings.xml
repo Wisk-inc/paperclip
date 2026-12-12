@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">பட்டி நிரம்பியதும் மீண்டும் முயலும்.</string>
     <string name="sign_in_unavailable">இந்த பில்டில் Google உள்நுழைவு அமைக்கப்படவில்லை</string>
     <string name="sign_in_cancelled">உள்நுழைவு ரத்துசெய்யப்பட்டது</string>
+    <string name="google_token_title">Google மூலம் %1$s இல் உள்நுழையவா?</string>
+    <string name="google_token_message">%1$s உங்கள் Google உள்நுழைவைக் கேட்கிறது. இதைக் கொண்டு இந்த சர்வர் சுமார் ஒரு மணிநேரம் மற்ற Automa சர்வர்களிலும் நீங்களாக உள்நுழைய முடியும். இதை நம்பினால் மட்டுமே தொடருங்கள்.</string>
+    <string name="google_token_allow">உள்நுழை</string>
     <string name="sign_in_no_account">இந்த ஃபோனில் Google கணக்கு இல்லை. அமைப்புகளில் ஒன்றைச் சேர்த்து, மீண்டும் முயலுங்கள்.</string>
 </resources>

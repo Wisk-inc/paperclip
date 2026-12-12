@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} は応答しましたが、Automa サーバーではありません。{1}",
     "Automa is not running in Termux. Starting it again…": "Automa は Termux で動いていません。もう一度起動しています…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa は Termux で {0} 起動中です。バックグラウンドで起動するため、Termux の画面には何も表示されません。",
-    "Let Termux keep running": "Termux を動かし続ける"
+    "Let Termux keep running": "Termux を動かし続ける",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} で、Automa のロックなしで応答しているものがあります。このスマートフォンの Automa には必ずロックがあるため、アプリはそれを開かず、キーも渡しませんでした。Termux で Automa を起動してください (automa run)。別のアプリがこのポートを使っている場合は、先にそのアプリを閉じてください。このアドレスで意図的に別の Automa (ADB で接続したコンピューター) を使う場合は、「最近」でその横の × をタップしてから、もう一度接続してください。"
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "このビルドでは Google ログインが設定されていません",
     "sign_in_cancelled": "ログインがキャンセルされました",
     "sign_in_no_account": "このスマートフォンには Google アカウントがありません。設定でアカウントを追加してから、もう一度お試しください。",
-    "closed_frozen": "画面が応答しなくなったため、Automa は自動的に閉じました。"
+    "closed_frozen": "画面が応答しなくなったため、Automa は自動的に閉じました。",
+    "google_token_title": "Google で %1$s にログインしますか？",
+    "google_token_message": "%1$s が Google でのログインを求めています。これを使うと、このサーバーは約 1 時間、ほかの Automa サーバーにもあなたとしてログインできます。信頼できる場合にのみ続けてください。",
+    "google_token_allow": "ログイン"
   },
   "steps": {
     "Tidying up after the last run": "前回の実行後の後片付け",

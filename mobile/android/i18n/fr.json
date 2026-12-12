@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} a répondu, mais ce n’est pas un serveur Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa ne fonctionne pas dans Termux. Nouveau démarrage en cours…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa démarre dans Termux depuis {0}. Il démarre en arrière-plan, l’écran de Termux n’affiche donc rien.",
-    "Let Termux keep running": "Laisser Termux fonctionner"
+    "Let Termux keep running": "Laisser Termux fonctionner",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Quelque chose à {0} répond sans le verrou d'Automa. Automa sur ce téléphone en a toujours un, donc l'app ne l'a pas ouvert et ne lui a pas donné sa clé. Lancez Automa dans Termux (automa run) ; si une autre app utilise ce port, fermez-la d'abord. Pour utiliser exprès un autre Automa à cette adresse (un ordinateur relié par ADB), touchez le × à côté dans Récents, puis reconnectez-vous."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "La connexion Google n’est pas configurée dans cette version",
     "sign_in_cancelled": "Connexion annulée",
     "sign_in_no_account": "Aucun compte Google sur ce téléphone. Ajoutez-en un dans Paramètres, puis réessayez.",
-    "closed_frozen": "Automa s’est fermé parce que l’écran ne répondait plus."
+    "closed_frozen": "Automa s’est fermé parce que l’écran ne répondait plus.",
+    "google_token_title": "Se connecter à %1$s avec Google ?",
+    "google_token_message": "%1$s demande votre connexion Google. Avec elle, ce serveur pourrait aussi se connecter en votre nom sur d'autres serveurs Automa pendant environ une heure. Ne continuez que si vous lui faites confiance.",
+    "google_token_allow": "Se connecter"
   },
   "steps": {
     "Tidying up after the last run": "rangement après la dernière exécution",

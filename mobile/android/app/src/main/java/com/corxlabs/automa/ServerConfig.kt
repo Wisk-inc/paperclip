@@ -105,8 +105,21 @@ class ServerConfig(context: Context) {
     }
 
     fun forgetSecret(origin: String) {
-        prefs.edit().remove(KEY_SECRET_PREFIX + origin).remove(KEY_PROVEN_PREFIX + origin).apply()
+        prefs.edit().remove(KEY_SECRET_PREFIX + origin).remove(KEY_PROVEN_PREFIX + origin).remove(KEY_GOOGLE_PREFIX + origin).apply()
         forgetClearance(origin)
+    }
+
+    /**
+     * Whether the person let the server at [origin] have their Google sign-in
+     * (see MainActivity.confirmGoogleSignInFor). Every Automa with Google
+     * sign-in accepts the same tokens, so a server could use one to sign in as
+     * the person on another server for about an hour: each server is asked
+     * for once, and remembered until it is forgotten.
+     */
+    fun googleSignInAllowed(origin: String): Boolean = prefs.getBoolean(KEY_GOOGLE_PREFIX + origin, false)
+
+    fun allowGoogleSignIn(origin: String) {
+        prefs.edit().putBoolean(KEY_GOOGLE_PREFIX + origin, true).apply()
     }
 
     /**
@@ -218,6 +231,7 @@ class ServerConfig(context: Context) {
         private const val KEY_CLIENT = "client_key"
         private const val KEY_SECRET_PREFIX = "secret:"
         private const val KEY_PROVEN_PREFIX = "proven:"
+        private const val KEY_GOOGLE_PREFIX = "google-ok:"
         private const val KEY_PENDING = "pending_connect"
         private const val KEY_LAST_PATH = "last_path"
         /** Bounds for an app key typed by hand; the server needs 16+ characters. */

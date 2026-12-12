@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Tentaremos novamente quando a barra encher.</string>
     <string name="sign_in_unavailable">O início de sessão com o Google não está configurado nesta versão</string>
     <string name="sign_in_cancelled">O início de sessão foi cancelado</string>
+    <string name="google_token_title">Iniciar sessão em %1$s com o Google?</string>
+    <string name="google_token_message">%1$s pede o seu início de sessão Google. Com ele, este servidor também poderia iniciar sessão como si noutros servidores Automa durante cerca de uma hora. Continue apenas se confiar nele.</string>
+    <string name="google_token_allow">Iniciar sessão</string>
     <string name="sign_in_no_account">Não há nenhuma conta Google neste telemóvel. Adicione uma nas Definições e tente novamente.</string>
 </resources>

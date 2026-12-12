@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">ਬਾਰ ਭਰਦੇ ਹੀ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਹੋਵੇਗੀ।</string>
     <string name="sign_in_unavailable">ਇਸ ਬਿਲਡ ਵਿੱਚ Google ਸਾਈਨ ਇਨ ਸੈੱਟ ਨਹੀਂ ਹੈ</string>
     <string name="sign_in_cancelled">ਸਾਈਨ ਇਨ ਰੱਦ ਹੋ ਗਿਆ</string>
+    <string name="google_token_title">ਕੀ Google ਨਾਲ %1$s ਵਿੱਚ ਸਾਈਨ ਇਨ ਕਰਨਾ ਹੈ?</string>
+    <string name="google_token_message">%1$s ਤੁਹਾਡਾ Google ਸਾਈਨ-ਇਨ ਮੰਗ ਰਿਹਾ ਹੈ। ਇਸ ਨਾਲ ਇਹ ਸਰਵਰ ਲਗਭਗ ਇੱਕ ਘੰਟੇ ਲਈ ਹੋਰ Automa ਸਰਵਰਾਂ \'ਤੇ ਵੀ ਤੁਹਾਡੇ ਵਜੋਂ ਸਾਈਨ ਇਨ ਕਰ ਸਕਦਾ ਹੈ। ਸਿਰਫ਼ ਤਾਂ ਹੀ ਜਾਰੀ ਰੱਖੋ ਜੇ ਤੁਸੀਂ ਇਸ \'ਤੇ ਭਰੋਸਾ ਕਰਦੇ ਹੋ।</string>
+    <string name="google_token_allow">ਸਾਈਨ ਇਨ ਕਰੋ</string>
     <string name="sign_in_no_account">ਇਸ ਫ਼ੋਨ ’ਤੇ ਕੋਈ Google ਖਾਤਾ ਨਹੀਂ ਹੈ। ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਇੱਕ ਖਾਤਾ ਜੋੜੋ, ਫਿਰ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।</string>
 </resources>

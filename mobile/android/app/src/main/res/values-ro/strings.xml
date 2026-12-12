@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Se reîncearcă atunci când bara se umple.</string>
     <string name="sign_in_unavailable">Conectarea cu Google nu este configurată în această versiune</string>
     <string name="sign_in_cancelled">Conectarea a fost anulată</string>
+    <string name="google_token_title">Te conectezi la %1$s cu Google?</string>
+    <string name="google_token_message">%1$s îți cere conectarea cu Google. Cu ea, acest server s-ar putea conecta în numele tău și pe alte servere Automa timp de aproximativ o oră. Continuă doar dacă ai încredere în el.</string>
+    <string name="google_token_allow">Conectează-te</string>
     <string name="sign_in_no_account">Nu există niciun cont Google pe acest telefon. Adaugă unul din Setări, apoi încearcă din nou.</string>
 </resources>

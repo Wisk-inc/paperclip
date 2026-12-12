@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Prøver igen, når bjælken er fuld.</string>
     <string name="sign_in_unavailable">Login med Google er ikke konfigureret i denne version</string>
     <string name="sign_in_cancelled">Login blev annulleret</string>
+    <string name="google_token_title">Log ind på %1$s med Google?</string>
+    <string name="google_token_message">%1$s beder om dit Google-login. Med det kan denne server også logge ind som dig på andre Automa-servere i cirka en time. Fortsæt kun, hvis du stoler på den.</string>
+    <string name="google_token_allow">Log ind</string>
     <string name="sign_in_no_account">Der er ingen Google-konto på denne telefon. Tilføj en i Indstillinger, og prøv igen.</string>
 </resources>

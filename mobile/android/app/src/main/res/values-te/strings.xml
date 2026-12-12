@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">బార్ నిండగానే మళ్లీ ప్రయత్నిస్తుంది.</string>
     <string name="sign_in_unavailable">ఈ బిల్డ్‌లో Google సైన్ ఇన్ సెటప్ చేయలేదు</string>
     <string name="sign_in_cancelled">సైన్ ఇన్ రద్దయింది</string>
+    <string name="google_token_title">Googleతో %1$sలో సైన్ ఇన్ చేయాలా?</string>
+    <string name="google_token_message">%1$s మీ Google సైన్-ఇన్‌ను అడుగుతోంది. దానితో ఈ సర్వర్ సుమారు ఒక గంట పాటు ఇతర Automa సర్వర్లలో కూడా మీలా సైన్ ఇన్ చేయగలదు. దీన్ని నమ్మితేనే కొనసాగించండి.</string>
+    <string name="google_token_allow">సైన్ ఇన్ చేయండి</string>
     <string name="sign_in_no_account">ఈ ఫోన్‌లో Google ఖాతా లేదు. సెట్టింగ్‌లలో ఒకటి జోడించి, మళ్లీ ప్రయత్నించండి.</string>
 </resources>

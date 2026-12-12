@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Mencuba lagi apabila bar penuh.</string>
     <string name="sign_in_unavailable">Log masuk Google belum disediakan dalam binaan ini</string>
     <string name="sign_in_cancelled">Log masuk dibatalkan</string>
+    <string name="google_token_title">Log masuk ke %1$s dengan Google?</string>
+    <string name="google_token_message">%1$s meminta log masuk Google anda. Dengannya, pelayan ini juga boleh log masuk sebagai anda pada pelayan Automa lain selama kira-kira sejam. Teruskan hanya jika anda mempercayainya.</string>
+    <string name="google_token_allow">Log masuk</string>
     <string name="sign_in_no_account">Tiada akaun Google pada telefon ini. Tambah satu dalam Tetapan, kemudian cuba lagi.</string>
 </resources>

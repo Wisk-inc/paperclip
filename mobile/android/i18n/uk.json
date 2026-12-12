@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} відповів, але це не сервер Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa не працює в Termux. Запускаємо знову…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa запускається в Termux уже {0}. Запуск відбувається у фоні, тому на екрані самого Termux нічого не видно.",
-    "Let Termux keep running": "Дозволити Termux працювати далі"
+    "Let Termux keep running": "Дозволити Termux працювати далі",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Щось за адресою {0} відповідає без блокування Automa. Automa на цьому телефоні завжди має блокування, тому застосунок не відкрив його й не передав йому свій ключ. Запустіть Automa в Termux (automa run); якщо цей порт займає інший застосунок, спершу закрийте його. Щоб навмисно використовувати інший Automa за цією адресою (комп'ютер, під'єднаний через ADB), торкніться × поруч із ним у розділі «Нещодавні», а тоді під'єднайтеся знову."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Вхід через Google не налаштовано в цій збірці",
     "sign_in_cancelled": "Вхід скасовано",
     "sign_in_no_account": "На цьому телефоні немає облікового запису Google. Додайте його в Налаштуваннях і спробуйте ще раз.",
-    "closed_frozen": "Automa закрилася сама, бо екран перестав відповідати."
+    "closed_frozen": "Automa закрилася сама, бо екран перестав відповідати.",
+    "google_token_title": "Увійти в %1$s через Google?",
+    "google_token_message": "%1$s просить ваш вхід через Google. З ним цей сервер зможе приблизно годину входити від вашого імені й на інші сервери Automa. Продовжуйте, лише якщо довіряєте йому.",
+    "google_token_allow": "Увійти"
   },
   "steps": {
     "Tidying up after the last run": "прибирання після минулого запуску",

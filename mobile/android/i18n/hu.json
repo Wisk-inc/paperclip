@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "Válaszolt, de nem Automa-szerver: {0}.{1}",
     "Automa is not running in Termux. Starting it again…": "Az Automa nem fut a Termuxban. Újraindítás…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Az Automa {0} óta indul a Termuxban. A háttérben indul, ezért a Termux saját képernyője semmit sem mutat.",
-    "Let Termux keep running": "A Termux futhasson tovább"
+    "Let Termux keep running": "A Termux futhasson tovább",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Valami a(z) {0} címen az Automa zárja nélkül válaszol. A telefonon futó Automának mindig van zárja, ezért az app nem nyitotta meg, és nem adta oda neki a kulcsát. Indítsd el az Automát a Termuxban (automa run); ha egy másik app használja ezt a portot, előbb zárd be. Ha szándékosan egy másik Automát használnál ezen a címen (ADB-n át csatlakoztatott számítógép), koppints a mellette lévő ×-re a Legutóbbiak alatt, majd csatlakozz újra."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "A Google-bejelentkezés nincs beállítva ebben a buildben",
     "sign_in_cancelled": "A bejelentkezés megszakadt",
     "sign_in_no_account": "Ezen a telefonon nincs Google-fiók. Adj hozzá egyet a Beállításokban, majd próbáld újra.",
-    "closed_frozen": "Az Automa bezárta magát, mert a képernyő nem válaszolt."
+    "closed_frozen": "Az Automa bezárta magát, mert a képernyő nem válaszolt.",
+    "google_token_title": "Bejelentkezel ide Google-lel: %1$s?",
+    "google_token_message": "A(z) %1$s a Google-bejelentkezésedet kéri. Ezzel ez a szerver körülbelül egy óráig más Automa-szervereken is bejelentkezhetne a nevedben. Csak akkor folytasd, ha megbízol benne.",
+    "google_token_allow": "Bejelentkezés"
   },
   "steps": {
     "Tidying up after the last run": "rendrakás az előző futás után",

@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} svarede, men det er ikke en Automa-server.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa kører ikke i Termux. Starter den igen…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa har været ved at starte i Termux i {0}. Den starter i baggrunden, så Termux' egen skærm viser ingenting.",
-    "Let Termux keep running": "Lad Termux blive ved med at køre"
+    "Let Termux keep running": "Lad Termux blive ved med at køre",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Noget på {0} svarer uden Automas lås. Automa på denne telefon har altid en, så appen åbnede det ikke og gav det ikke sin nøgle. Start Automa i Termux (automa run); hvis en anden app bruger denne port, så luk den først. Vil du med vilje bruge et andet Automa på denne adresse (en computer forbundet via ADB), så tryk på × ud for den under Seneste, og forbind igen."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Login med Google er ikke konfigureret i denne version",
     "sign_in_cancelled": "Login blev annulleret",
     "sign_in_no_account": "Der er ingen Google-konto på denne telefon. Tilføj en i Indstillinger, og prøv igen.",
-    "closed_frozen": "Automa lukkede sig selv, fordi skærmen var holdt op med at reagere."
+    "closed_frozen": "Automa lukkede sig selv, fordi skærmen var holdt op med at reagere.",
+    "google_token_title": "Log ind på %1$s med Google?",
+    "google_token_message": "%1$s beder om dit Google-login. Med det kan denne server også logge ind som dig på andre Automa-servere i cirka en time. Fortsæt kun, hvis du stoler på den.",
+    "google_token_allow": "Log ind"
   },
   "steps": {
     "Tidying up after the last run": "rydder op efter sidste kørsel",

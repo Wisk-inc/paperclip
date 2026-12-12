@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} vastasi, mutta se ei ole Automa-palvelin.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa ei ole käynnissä Termuxissa. Käynnistetään uudelleen…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa on käynnistynyt Termuxissa {0}. Se käynnistyy taustalla, joten Termuxin oma näyttö ei näytä mitään.",
-    "Let Termux keep running": "Anna Termuxin pysyä käynnissä"
+    "Let Termux keep running": "Anna Termuxin pysyä käynnissä",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Jokin osoitteessa {0} vastaa ilman Automan lukkoa. Tämän puhelimen Automassa on aina lukko, joten sovellus ei avannut sitä eikä antanut sille avaintaan. Käynnistä Automa Termuxissa (automa run); jos jokin muu sovellus käyttää tätä porttia, sulje se ensin. Jos haluat tarkoituksella käyttää toista Automaa tässä osoitteessa (ADB:llä yhdistetty tietokone), napauta sen vieressä olevaa ×-merkkiä kohdassa Viimeisimmät ja yhdistä sitten uudelleen."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Google-kirjautumista ei ole määritetty tähän versioon",
     "sign_in_cancelled": "Kirjautuminen peruttiin",
     "sign_in_no_account": "Tässä puhelimessa ei ole Google-tiliä. Lisää tili Asetuksissa ja yritä uudelleen.",
-    "closed_frozen": "Automa sulki itsensä, koska näyttö oli lakannut vastaamasta."
+    "closed_frozen": "Automa sulki itsensä, koska näyttö oli lakannut vastaamasta.",
+    "google_token_title": "Kirjaudutaanko palveluun %1$s Googlella?",
+    "google_token_message": "%1$s pyytää Google-kirjautumistasi. Sen avulla tämä palvelin voisi myös kirjautua sinuna muille Automa-palvelimille noin tunnin ajan. Jatka vain, jos luotat siihen.",
+    "google_token_allow": "Kirjaudu sisään"
   },
   "steps": {
     "Tidying up after the last run": "siivotaan edellisen ajon jäljiltä",

@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Újrapróbálás, amikor megtelik a sáv.</string>
     <string name="sign_in_unavailable">A Google-bejelentkezés nincs beállítva ebben a buildben</string>
     <string name="sign_in_cancelled">A bejelentkezés megszakadt</string>
+    <string name="google_token_title">Bejelentkezel ide Google-lel: %1$s?</string>
+    <string name="google_token_message">A(z) %1$s a Google-bejelentkezésedet kéri. Ezzel ez a szerver körülbelül egy óráig más Automa-szervereken is bejelentkezhetne a nevedben. Csak akkor folytasd, ha megbízol benne.</string>
+    <string name="google_token_allow">Bejelentkezés</string>
     <string name="sign_in_no_account">Ezen a telefonon nincs Google-fiók. Adj hozzá egyet a Beállításokban, majd próbáld újra.</string>
 </resources>

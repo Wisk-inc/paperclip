@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} ตอบกลับ แต่ไม่ใช่เซิร์ฟเวอร์ Automa{1}",
     "Automa is not running in Termux. Starting it again…": "Automa ไม่ได้ทำงานอยู่ใน Termux กำลังเริ่มใหม่อีกครั้ง…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa กำลังเริ่มทำงานใน Termux มาแล้ว {0} โดยเริ่มในเบื้องหลัง หน้าจอของ Termux เองจึงไม่แสดงอะไร",
-    "Let Termux keep running": "ให้ Termux ทำงานต่อไป"
+    "Let Termux keep running": "ให้ Termux ทำงานต่อไป",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "มีบางอย่างที่ {0} ตอบกลับโดยไม่มีล็อกของ Automa โดย Automa บนโทรศัพท์เครื่องนี้มีล็อกเสมอ แอปจึงไม่ได้เปิดมันและไม่ได้ให้คีย์ของแอปแก่มัน เริ่ม Automa ใน Termux (automa run) หากแอปอื่นใช้พอร์ตนี้อยู่ ให้ปิดแอปนั้นก่อน หากต้องการใช้ Automa ตัวอื่นที่ที่อยู่นี้โดยตั้งใจ (คอมพิวเตอร์ที่เชื่อมต่อผ่าน ADB) ให้แตะ × ข้างรายการนั้นใต้ ล่าสุด แล้วเชื่อมต่ออีกครั้ง"
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "บิลด์นี้ยังไม่ได้ตั้งค่าการลงชื่อเข้าใช้ด้วย Google",
     "sign_in_cancelled": "ยกเลิกการลงชื่อเข้าใช้แล้ว",
     "sign_in_no_account": "ไม่มีบัญชี Google ในโทรศัพท์เครื่องนี้ เพิ่มบัญชีในการตั้งค่า แล้วลองอีกครั้ง",
-    "closed_frozen": "Automa ปิดตัวเองเพราะหน้าจอหยุดตอบสนอง"
+    "closed_frozen": "Automa ปิดตัวเองเพราะหน้าจอหยุดตอบสนอง",
+    "google_token_title": "ลงชื่อเข้าใช้ %1$s ด้วย Google ไหม",
+    "google_token_message": "%1$s ขอการลงชื่อเข้าใช้ Google ของคุณ ด้วยสิ่งนี้ เซิร์ฟเวอร์นี้ยังลงชื่อเข้าใช้ในนามของคุณบนเซิร์ฟเวอร์ Automa อื่นได้นานประมาณหนึ่งชั่วโมง ดำเนินการต่อเฉพาะเมื่อคุณไว้ใจเซิร์ฟเวอร์นี้",
+    "google_token_allow": "ลงชื่อเข้าใช้"
   },
   "steps": {
     "Tidying up after the last run": "เก็บกวาดหลังการทำงานครั้งก่อน",

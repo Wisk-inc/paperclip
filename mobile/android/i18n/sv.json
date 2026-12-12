@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} svarade, men det är ingen Automa-server.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa körs inte i Termux. Startar det igen…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa har hållit på att starta i Termux i {0}. Det startar i bakgrunden, så Termux egen skärm visar ingenting.",
-    "Let Termux keep running": "Låt Termux fortsätta köra"
+    "Let Termux keep running": "Låt Termux fortsätta köra",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Något på {0} svarar utan Automas lås. Automa på den här telefonen har alltid ett, så appen öppnade det inte och gav det inte sin nyckel. Starta Automa i Termux (automa run); om en annan app använder den här porten, stäng den först. För att med flit använda ett annat Automa på den här adressen (en dator ansluten via ADB), tryck på × bredvid den under Senaste och anslut igen."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Inloggning med Google är inte konfigurerad i den här versionen",
     "sign_in_cancelled": "Inloggningen avbröts",
     "sign_in_no_account": "Det finns inget Google-konto på telefonen. Lägg till ett i Inställningar och försök sedan igen.",
-    "closed_frozen": "Automa stängde sig själv eftersom skärmen hade slutat svara."
+    "closed_frozen": "Automa stängde sig själv eftersom skärmen hade slutat svara.",
+    "google_token_title": "Logga in på %1$s med Google?",
+    "google_token_message": "%1$s ber om din Google-inloggning. Med den kan den här servern också logga in som dig på andra Automa-servrar i ungefär en timme. Fortsätt bara om du litar på den.",
+    "google_token_allow": "Logga in"
   },
   "steps": {
     "Tidying up after the last run": "städar efter förra körningen",

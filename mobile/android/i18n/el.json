@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "Το {0} απάντησε, αλλά δεν είναι διακομιστής Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Το Automa δεν εκτελείται στο Termux. Γίνεται ξανά εκκίνηση…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Το Automa ξεκινά στο Termux εδώ και {0}. Ξεκινά στο παρασκήνιο, γι’ αυτό η οθόνη του Termux δεν δείχνει τίποτα.",
-    "Let Termux keep running": "Να συνεχίσει να εκτελείται το Termux"
+    "Let Termux keep running": "Να συνεχίσει να εκτελείται το Termux",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Κάτι στο {0} απαντά χωρίς το κλείδωμα του Automa. Το Automa σε αυτό το τηλέφωνο έχει πάντα κλείδωμα, γι' αυτό η εφαρμογή δεν το άνοιξε ούτε του έδωσε το κλειδί της. Ξεκινήστε το Automa στο Termux (automa run)· αν άλλη εφαρμογή χρησιμοποιεί αυτή τη θύρα, κλείστε την πρώτα. Για να χρησιμοποιήσετε σκόπιμα άλλο Automa σε αυτή τη διεύθυνση (έναν υπολογιστή συνδεδεμένο μέσω ADB), πατήστε το × δίπλα του στα Πρόσφατα και μετά συνδεθείτε ξανά."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Η σύνδεση μέσω Google δεν έχει ρυθμιστεί σε αυτή την έκδοση",
     "sign_in_cancelled": "Η σύνδεση ακυρώθηκε",
     "sign_in_no_account": "Δεν υπάρχει λογαριασμός Google σε αυτό το τηλέφωνο. Προσθέστε έναν στις Ρυθμίσεις και δοκιμάστε ξανά.",
-    "closed_frozen": "Το Automa έκλεισε μόνο του επειδή η οθόνη είχε σταματήσει να αποκρίνεται."
+    "closed_frozen": "Το Automa έκλεισε μόνο του επειδή η οθόνη είχε σταματήσει να αποκρίνεται.",
+    "google_token_title": "Σύνδεση στο %1$s με Google;",
+    "google_token_message": "Το %1$s ζητά τη σύνδεσή σας με Google. Με αυτήν, αυτός ο διακομιστής θα μπορούσε επίσης να συνδεθεί ως εσείς σε άλλους διακομιστές Automa για περίπου μία ώρα. Συνεχίστε μόνο αν τον εμπιστεύεστε.",
+    "google_token_allow": "Σύνδεση"
   },
   "steps": {
     "Tidying up after the last run": "τακτοποίηση μετά την τελευταία εκτέλεση",

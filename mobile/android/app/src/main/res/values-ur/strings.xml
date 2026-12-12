@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">بار بھرتے ہی دوبارہ کوشش ہو گی۔</string>
     <string name="sign_in_unavailable">اس بلڈ میں Google سائن ان سیٹ نہیں ہے</string>
     <string name="sign_in_cancelled">سائن ان منسوخ ہو گیا</string>
+    <string name="google_token_title">کیا Google کے ساتھ %1$s میں سائن ان کریں؟</string>
+    <string name="google_token_message">‏%1$s آپ کا Google سائن ان مانگ رہا ہے۔ اس کے ذریعے یہ سرور تقریباً ایک گھنٹے تک دوسرے Automa سرورز پر بھی آپ کے طور پر سائن ان کر سکتا ہے۔ صرف اسی صورت میں جاری رکھیں جب آپ اس پر بھروسہ کرتے ہوں۔</string>
+    <string name="google_token_allow">سائن ان</string>
     <string name="sign_in_no_account">اس فون پر کوئی Google اکاؤنٹ نہیں ہے۔ ترتیبات میں ایک اکاؤنٹ شامل کریں، پھر دوبارہ کوشش کریں۔</string>
 </resources>

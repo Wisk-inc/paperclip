@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Yritetään uudelleen, kun palkki täyttyy.</string>
     <string name="sign_in_unavailable">Google-kirjautumista ei ole määritetty tähän versioon</string>
     <string name="sign_in_cancelled">Kirjautuminen peruttiin</string>
+    <string name="google_token_title">Kirjaudutaanko palveluun %1$s Googlella?</string>
+    <string name="google_token_message">%1$s pyytää Google-kirjautumistasi. Sen avulla tämä palvelin voisi myös kirjautua sinuna muille Automa-palvelimille noin tunnin ajan. Jatka vain, jos luotat siihen.</string>
+    <string name="google_token_allow">Kirjaudu sisään</string>
     <string name="sign_in_no_account">Tässä puhelimessa ei ole Google-tiliä. Lisää tili Asetuksissa ja yritä uudelleen.</string>
 </resources>

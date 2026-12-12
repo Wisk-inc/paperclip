@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">ستتم المحاولة مرة أخرى عندما يمتلئ الشريط.</string>
     <string name="sign_in_unavailable">لم يتم إعداد تسجيل الدخول باستخدام Google في هذا الإصدار</string>
     <string name="sign_in_cancelled">تم إلغاء تسجيل الدخول</string>
+    <string name="google_token_title">تسجيل الدخول إلى %1$s باستخدام Google؟</string>
+    <string name="google_token_message">يطلب %1$s تسجيل دخولك بحساب Google. وبه يمكن لهذا الخادم أيضًا أن يسجّل الدخول باسمك على خوادم Automa أخرى لمدة ساعة تقريبًا. لا تتابع إلا إذا كنت تثق به.</string>
+    <string name="google_token_allow">تسجيل الدخول</string>
     <string name="sign_in_no_account">لا يوجد حساب Google على هذا الهاتف. أضف حسابًا من الإعدادات، ثم حاول مرة أخرى.</string>
 </resources>

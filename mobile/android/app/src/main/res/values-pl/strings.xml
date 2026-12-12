@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Ponowna próba, gdy pasek się zapełni.</string>
     <string name="sign_in_unavailable">Logowanie przez Google nie jest skonfigurowane w tej wersji</string>
     <string name="sign_in_cancelled">Logowanie zostało anulowane</string>
+    <string name="google_token_title">Zalogować się do %1$s przez Google?</string>
+    <string name="google_token_message">%1$s prosi o Twoje logowanie Google. Dzięki niemu ten serwer mógłby przez około godzinę logować się jako Ty także na innych serwerach Automa. Kontynuuj tylko wtedy, gdy mu ufasz.</string>
+    <string name="google_token_allow">Zaloguj się</string>
     <string name="sign_in_no_account">Na tym telefonie nie ma konta Google. Dodaj je w Ustawieniach i spróbuj ponownie.</string>
 </resources>

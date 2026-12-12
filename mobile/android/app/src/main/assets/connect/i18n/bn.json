@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Termux-এ Automa চলছে না। আবার চালু করা হচ্ছে…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} ধরে Termux-এ চালু হচ্ছে। এটি পটভূমিতে চালু হয়, তাই Termux-এর নিজের স্ক্রিনে কিছু দেখা যায় না।",
   "Let Termux keep running": "Termux-কে চলতে দিন",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0}-এ কিছু একটা Automa-র লক ছাড়াই উত্তর দিচ্ছে। এই ফোনের Automa-য় সবসময় লক থাকে, তাই অ্যাপটি এটি খোলেনি বা এর কী দেয়নি। Termux-এ Automa চালু করুন (automa run); অন্য কোনো অ্যাপ এই পোর্টটি ব্যবহার করলে আগে সেটি বন্ধ করুন। ইচ্ছাকৃতভাবে এই ঠিকানায় অন্য কোনো Automa ব্যবহার করতে (ADB দিয়ে যুক্ত একটি কম্পিউটার), \"সাম্প্রতিক\"-এর নিচে এর পাশের × চাপুন, তারপর আবার সংযোগ করুন।",
   "tidying up after the last run": "আগের চালানোর পর গোছগাছ",
   "applying execution settings": "চালানোর সেটিং প্রয়োগ",
   "starting plugins": "প্লাগইন চালু করা",

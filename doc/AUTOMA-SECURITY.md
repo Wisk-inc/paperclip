@@ -134,10 +134,15 @@ gateway answers such a request with the redirect itself and never forwards it.
 **What if the server you connected to is malicious?** It gets what the page
 can ask the bridge for: the device name and install id, a Google sign-in token
 when it says it runs in authenticated mode, the push token, files you share.
-That is the trust you give any server you choose. Two limits hold anyway: the
+That is the trust you give any server you choose. Limits hold anyway: the
 Google sign-in token is handed over only to an `https://` server or one on a
 private network (never plain HTTP across the internet), and the success screen
-warns when a public address is plain HTTP. Downloads a page saves go through a
+warns when a public address is plain HTTP. And from 1.9.23 the app asks before
+a server gets the Google sign-in token, naming its address, once per server
+(remembered until the server is forgotten): every Automa with Google sign-in
+accepts the same Firebase tokens, so a server you visit could otherwise use
+yours to sign in as you on another Automa for about an hour. Automa on the
+phone that proved it holds the app's key is yours and is not asked about. Downloads a page saves go through a
 sanitized filename into `Downloads/Automa`. It can also set the app's language
 (`setLanguage`, 1.9.14, server pages only): `AppLanguage.normalize` keeps only
 `auto` or one of the 40 codes, so the most it can do is change the language of

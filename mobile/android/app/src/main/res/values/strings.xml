@@ -49,5 +49,8 @@
     <string name="reconnecting_soon">Trying again when the bar fills up.</string>
     <string name="sign_in_unavailable">Google sign-in is not set up in this build</string>
     <string name="sign_in_cancelled">Sign-in was cancelled</string>
+    <string name="google_token_title">Sign in to %1$s with Google?</string>
+    <string name="google_token_message">%1$s asks for your Google sign-in. With it, this server could also sign in as you on other Automa servers for about an hour. Continue only if you trust it.</string>
+    <string name="google_token_allow">Sign in</string>
     <string name="sign_in_no_account">No Google account is available on this phone. Add one in Settings, then try again.</string>
 </resources>

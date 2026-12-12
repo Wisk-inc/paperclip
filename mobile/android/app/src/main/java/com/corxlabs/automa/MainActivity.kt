@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
             val address = if (uri.port != -1) "${uri.host}:${uri.port}" else uri.host ?: url
             return "Something at $address answers without Automa's lock. Automa on this phone always has one, so the app " +
                 "did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. " +
-                "To use a different Automa at this address on purpose (a computer linked over ADB), tap Forget next to it under Recent, then connect again."
+                "To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again."
         }
 
         fun unprovenServerMessage(url: String): String {
@@ -978,6 +978,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Before a server's page gets the person's Google sign-in (a Firebase ID
+     * token). Every Automa with Google sign-in accepts the same tokens (one
+     * Firebase project for all of them), so a server could use one to sign in
+     * as the person on another Automa for about an hour: the person says yes
+     * once per server, by its address. Automa on this phone that proved it
+     * holds the app's key this run is the person's own, and is not asked.
+     */
+    fun confirmGoogleSignInFor(origin: String, then: (Boolean) -> Unit) {
+        val ownPhoneServer = ServerConfig.isLoopback(origin) && config.secretFor(origin)?.let { ServerConfig.isKeyCleared(origin, it) } == true
+        if (ownPhoneServer || config.googleSignInAllowed(origin)) return then(true)
+        if (isFinishing || isDestroyed) return then(false)
+        val address = origin.substringAfter("://")
+        var answered = false
+        val answer = { allowed: Boolean ->
+            if (!answered) {
+                answered = true
+                if (allowed) config.allowGoogleSignIn(origin)
+                then(allowed)
+            }
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(R.string.google_token_title, address))
+            .setMessage(getString(R.string.google_token_message, address))
+            .setPositiveButton(R.string.google_token_allow) { _, _ -> answer(true) }
+            .setNegativeButton(R.string.old_app_keep) { _, _ -> answer(false) }
+            .setOnDismissListener { answer(false) }
+            .show()
     }
 
     /** This phone's Automa stopped answering: before its key goes out again, it proves itself again. */

@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">バーがいっぱいになったら再試行します。</string>
     <string name="sign_in_unavailable">このビルドでは Google ログインが設定されていません</string>
     <string name="sign_in_cancelled">ログインがキャンセルされました</string>
+    <string name="google_token_title">Google で %1$s にログインしますか？</string>
+    <string name="google_token_message">%1$s が Google でのログインを求めています。これを使うと、このサーバーは約 1 時間、ほかの Automa サーバーにもあなたとしてログインできます。信頼できる場合にのみ続けてください。</string>
+    <string name="google_token_allow">ログイン</string>
     <string name="sign_in_no_account">このスマートフォンには Google アカウントがありません。設定でアカウントを追加してから、もう一度お試しください。</string>
 </resources>

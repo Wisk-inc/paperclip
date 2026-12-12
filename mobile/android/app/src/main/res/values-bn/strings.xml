@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">বারটি ভরে গেলে আবার চেষ্টা করা হবে।</string>
     <string name="sign_in_unavailable">এই বিল্ডে Google সাইন ইন সেট আপ করা নেই</string>
     <string name="sign_in_cancelled">সাইন ইন বাতিল হয়েছে</string>
+    <string name="google_token_title">Google দিয়ে %1$s-এ সাইন ইন করবেন?</string>
+    <string name="google_token_message">%1$s আপনার Google সাইন-ইন চাইছে। এটি দিয়ে এই সার্ভারটি প্রায় এক ঘণ্টা অন্য Automa সার্ভারেও আপনার হয়ে সাইন ইন করতে পারবে। কেবল এটিকে বিশ্বাস করলে তবেই চালিয়ে যান।</string>
+    <string name="google_token_allow">সাইন ইন করুন</string>
     <string name="sign_in_no_account">এই ফোনে কোনো Google অ্যাকাউন্ট নেই। সেটিংসে একটি যোগ করুন, তারপর আবার চেষ্টা করুন।</string>
 </resources>

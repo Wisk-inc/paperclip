@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Nouvel essai quand la barre sera pleine.</string>
     <string name="sign_in_unavailable">La connexion Google n’est pas configurée dans cette version</string>
     <string name="sign_in_cancelled">Connexion annulée</string>
+    <string name="google_token_title">Se connecter à %1$s avec Google ?</string>
+    <string name="google_token_message">%1$s demande votre connexion Google. Avec elle, ce serveur pourrait aussi se connecter en votre nom sur d\'autres serveurs Automa pendant environ une heure. Ne continuez que si vous lui faites confiance.</string>
+    <string name="google_token_allow">Se connecter</string>
     <string name="sign_in_no_account">Aucun compte Google sur ce téléphone. Ajoutez-en un dans Paramètres, puis réessayez.</string>
 </resources>

@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} menjawab, tetapi itu bukan server Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa tidak berjalan di Termux. Memulainya lagi…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa sudah {0} dimulai di Termux. Automa dimulai di latar belakang, jadi layar Termux sendiri tidak menampilkan apa pun.",
-    "Let Termux keep running": "Biarkan Termux tetap berjalan"
+    "Let Termux keep running": "Biarkan Termux tetap berjalan",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Sesuatu di {0} menjawab tanpa kunci Automa. Automa di ponsel ini selalu punya kunci, jadi aplikasi tidak membukanya dan tidak memberinya kuncinya. Jalankan Automa di Termux (automa run); jika aplikasi lain memakai port ini, tutup dulu aplikasi itu. Untuk sengaja memakai Automa lain di alamat ini (komputer yang terhubung lewat ADB), ketuk × di sebelahnya di bawah Terbaru, lalu sambungkan lagi."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Masuk dengan Google belum diatur di versi ini",
     "sign_in_cancelled": "Proses masuk dibatalkan",
     "sign_in_no_account": "Tidak ada akun Google di ponsel ini. Tambahkan di Setelan, lalu coba lagi.",
-    "closed_frozen": "Automa menutup sendiri karena layar berhenti merespons."
+    "closed_frozen": "Automa menutup sendiri karena layar berhenti merespons.",
+    "google_token_title": "Masuk ke %1$s dengan Google?",
+    "google_token_message": "%1$s meminta login Google Anda. Dengan itu, server ini juga bisa masuk sebagai Anda di server Automa lain selama sekitar satu jam. Lanjutkan hanya jika Anda memercayainya.",
+    "google_token_allow": "Masuk"
   },
   "steps": {
     "Tidying up after the last run": "merapikan sisa proses terakhir",

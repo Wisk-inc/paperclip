@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} respondió, pero no es un servidor de Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa no se está ejecutando en Termux. Iniciándolo de nuevo…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa lleva {0} iniciándose en Termux. Se inicia en segundo plano, así que la pantalla de Termux no muestra nada.",
-    "Let Termux keep running": "Dejar que Termux siga funcionando"
+    "Let Termux keep running": "Dejar que Termux siga funcionando",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Algo en {0} responde sin el bloqueo de Automa. Automa en este teléfono siempre lo tiene, así que la app no lo abrió ni le dio su clave. Inicia Automa en Termux (automa run); si otra app usa este puerto, ciérrala primero. Para usar a propósito otro Automa en esta dirección (un ordenador conectado por ADB), toca la × junto a él en Recientes y vuelve a conectar."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "El inicio de sesión con Google no está configurado en esta versión",
     "sign_in_cancelled": "Se canceló el inicio de sesión",
     "sign_in_no_account": "No hay ninguna cuenta de Google en este teléfono. Agrega una en Ajustes y vuelve a intentarlo.",
-    "closed_frozen": "Automa se cerró porque la pantalla había dejado de responder."
+    "closed_frozen": "Automa se cerró porque la pantalla había dejado de responder.",
+    "google_token_title": "¿Iniciar sesión en %1$s con Google?",
+    "google_token_message": "%1$s pide tu inicio de sesión de Google. Con él, este servidor también podría iniciar sesión como tú en otros servidores de Automa durante aproximadamente una hora. Continúa solo si confías en él.",
+    "google_token_allow": "Iniciar sesión"
   },
   "steps": {
     "Tidying up after the last run": "ordenando lo que quedó de la última ejecución",

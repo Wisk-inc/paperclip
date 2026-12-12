@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Az Automa nem fut a Termuxban. Újraindítás…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Az Automa {0} óta indul a Termuxban. A háttérben indul, ezért a Termux saját képernyője semmit sem mutat.",
   "Let Termux keep running": "A Termux futhasson tovább",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Valami a(z) {0} címen az Automa zárja nélkül válaszol. A telefonon futó Automának mindig van zárja, ezért az app nem nyitotta meg, és nem adta oda neki a kulcsát. Indítsd el az Automát a Termuxban (automa run); ha egy másik app használja ezt a portot, előbb zárd be. Ha szándékosan egy másik Automát használnál ezen a címen (ADB-n át csatlakoztatott számítógép), koppints a mellette lévő ×-re a Legutóbbiak alatt, majd csatlakozz újra.",
   "tidying up after the last run": "rendrakás az előző futás után",
   "applying execution settings": "a futtatási beállítások alkalmazása",
   "starting plugins": "a bővítmények indítása",

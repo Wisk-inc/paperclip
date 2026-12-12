@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "Sumagot ang {0}, pero hindi ito Automa server.{1}",
     "Automa is not running in Termux. Starting it again…": "Hindi tumatakbo ang Automa sa Termux. Sinisimulan itong muli…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "{0} nang nagsisimula ang Automa sa Termux. Nagsisimula ito sa background, kaya walang ipinapakita ang sariling screen ng Termux.",
-    "Let Termux keep running": "Hayaang tumakbo ang Termux"
+    "Let Termux keep running": "Hayaang tumakbo ang Termux",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "May sumasagot sa {0} nang walang lock ng Automa. Laging may lock ang Automa sa phone na ito, kaya hindi ito binuksan ng app at hindi ibinigay ang susi nito. Simulan ang Automa sa Termux (automa run); kung may ibang app na gumagamit ng port na ito, isara muna iyon. Para sadyang gumamit ng ibang Automa sa address na ito (computer na naka-link sa ADB), i-tap ang × sa tabi nito sa ilalim ng Kamakailan, saka kumonekta ulit."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Hindi naka-set up ang pag-sign in gamit ang Google sa build na ito",
     "sign_in_cancelled": "Kinansela ang pag-sign in",
     "sign_in_no_account": "Walang Google account sa teleponong ito. Magdagdag ng isa sa Settings, pagkatapos ay subukang muli.",
-    "closed_frozen": "Kusang nagsara ang Automa dahil huminto sa pagtugon ang screen."
+    "closed_frozen": "Kusang nagsara ang Automa dahil huminto sa pagtugon ang screen.",
+    "google_token_title": "Mag-sign in sa %1$s gamit ang Google?",
+    "google_token_message": "Hinihingi ng %1$s ang Google sign-in mo. Gamit ito, makakapag-sign in din ang server na ito bilang ikaw sa ibang mga Automa server nang mga isang oras. Magpatuloy lang kung pinagkakatiwalaan mo ito.",
+    "google_token_allow": "Mag-sign in"
   },
   "steps": {
     "Tidying up after the last run": "nililinis ang natira sa huling takbo",

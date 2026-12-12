@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Itajaribu tena upau ukijaa.</string>
     <string name="sign_in_unavailable">Kuingia kwa Google hakujawekwa katika muundo huu</string>
     <string name="sign_in_cancelled">Kuingia kumeghairiwa</string>
+    <string name="google_token_title">Ungependa kuingia kwenye %1$s kwa Google?</string>
+    <string name="google_token_message">%1$s inaomba uingiaji wako wa Google. Kwa huo, seva hii pia inaweza kuingia kama wewe kwenye seva nyingine za Automa kwa takriban saa moja. Endelea tu ikiwa unaiamini.</string>
+    <string name="google_token_allow">Ingia</string>
     <string name="sign_in_no_account">Hakuna akaunti ya Google kwenye simu hii. Ongeza moja katika Mipangilio, kisha ujaribu tena.</string>
 </resources>

@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Susubukan ulit kapag napuno ang bar.</string>
     <string name="sign_in_unavailable">Hindi naka-set up ang pag-sign in gamit ang Google sa build na ito</string>
     <string name="sign_in_cancelled">Kinansela ang pag-sign in</string>
+    <string name="google_token_title">Mag-sign in sa %1$s gamit ang Google?</string>
+    <string name="google_token_message">Hinihingi ng %1$s ang Google sign-in mo. Gamit ito, makakapag-sign in din ang server na ito bilang ikaw sa ibang mga Automa server nang mga isang oras. Magpatuloy lang kung pinagkakatiwalaan mo ito.</string>
+    <string name="google_token_allow">Mag-sign in</string>
     <string name="sign_in_no_account">Walang Google account sa teleponong ito. Magdagdag ng isa sa Settings, pagkatapos ay subukang muli.</string>
 </resources>

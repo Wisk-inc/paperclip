@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} జవాబిచ్చింది, కానీ అది Automa సర్వర్ కాదు.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa, Termux లో రన్ కావడం లేదు. మళ్లీ ప్రారంభిస్తోంది…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} నుండి Termux లో ప్రారంభమవుతోంది. ఇది బ్యాక్‌గ్రౌండ్‌లో ప్రారంభమవుతుంది, కాబట్టి Termux సొంత స్క్రీన్‌పై ఏమీ కనిపించదు.",
-    "Let Termux keep running": "Termux ను రన్ అవుతూ ఉండనివ్వండి"
+    "Let Termux keep running": "Termux ను రన్ అవుతూ ఉండనివ్వండి",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} వద్ద ఏదో Automa లాక్ లేకుండా స్పందిస్తోంది. ఈ ఫోన్‌లోని Automaకు ఎప్పుడూ లాక్ ఉంటుంది, కాబట్టి యాప్ దాన్ని తెరవలేదు, దానికి తన కీని ఇవ్వలేదు. Termuxలో Automaను ప్రారంభించండి (automa run); వేరే యాప్ ఈ పోర్ట్‌ను వాడుతుంటే, ముందుగా దాన్ని మూసివేయండి. ఈ చిరునామాలో కావాలనే వేరే Automaను వాడటానికి (ADB ద్వారా లింక్ చేసిన కంప్యూటర్), \"ఇటీవలివి\" కింద దాని పక్కన ఉన్న ×ను నొక్కి, మళ్లీ కనెక్ట్ చేయండి."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "ఈ బిల్డ్‌లో Google సైన్ ఇన్ సెటప్ చేయలేదు",
     "sign_in_cancelled": "సైన్ ఇన్ రద్దయింది",
     "sign_in_no_account": "ఈ ఫోన్‌లో Google ఖాతా లేదు. సెట్టింగ్‌లలో ఒకటి జోడించి, మళ్లీ ప్రయత్నించండి.",
-    "closed_frozen": "స్క్రీన్ స్పందించడం ఆగిపోయినందున Automa దానంతట అదే మూసుకుంది."
+    "closed_frozen": "స్క్రీన్ స్పందించడం ఆగిపోయినందున Automa దానంతట అదే మూసుకుంది.",
+    "google_token_title": "Googleతో %1$sలో సైన్ ఇన్ చేయాలా?",
+    "google_token_message": "%1$s మీ Google సైన్-ఇన్‌ను అడుగుతోంది. దానితో ఈ సర్వర్ సుమారు ఒక గంట పాటు ఇతర Automa సర్వర్లలో కూడా మీలా సైన్ ఇన్ చేయగలదు. దీన్ని నమ్మితేనే కొనసాగించండి.",
+    "google_token_allow": "సైన్ ఇన్ చేయండి"
   },
   "steps": {
     "Tidying up after the last run": "గత రన్ తర్వాత శుభ్రం చేయడం",

@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa non è in esecuzione in Termux. Riavvio in corso…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa è in avvio in Termux da {0}. Si avvia in background, quindi lo schermo di Termux non mostra nulla.",
   "Let Termux keep running": "Lascia Termux in esecuzione",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Qualcosa a {0} risponde senza il blocco di Automa. Automa su questo telefono ne ha sempre uno, quindi l'app non l'ha aperto e non gli ha dato la sua chiave. Avvia Automa in Termux (automa run); se un'altra app usa questa porta, chiudila prima. Per usare di proposito un altro Automa a questo indirizzo (un computer collegato via ADB), tocca la × accanto in Recenti, poi connettiti di nuovo.",
   "tidying up after the last run": "riordino dopo l’ultima esecuzione",
   "applying execution settings": "applicazione delle impostazioni di esecuzione",
   "starting plugins": "avvio dei plugin",

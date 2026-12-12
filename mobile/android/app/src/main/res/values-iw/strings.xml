@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">ניסיון נוסף כשהפס יתמלא.</string>
     <string name="sign_in_unavailable">התחברות עם Google לא הוגדרה בגרסה הזו</string>
     <string name="sign_in_cancelled">ההתחברות בוטלה</string>
+    <string name="google_token_title">להתחבר אל %1$s עם Google?</string>
+    <string name="google_token_message">‏%1$s מבקש את ההתחברות שלך עם Google. בעזרתה השרת הזה יוכל גם להתחבר בשמך לשרתי Automa אחרים למשך כשעה. המשיכו רק אם אתם סומכים עליו.</string>
+    <string name="google_token_allow">התחברות</string>
     <string name="sign_in_no_account">אין חשבון Google בטלפון הזה. אפשר להוסיף חשבון בהגדרות ולנסות שוב.</string>
 </resources>

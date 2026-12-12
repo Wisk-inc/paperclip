@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} imejibu, lakini si seva ya Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa haiendeshwi kwenye Termux. Inawashwa tena…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa imekuwa ikiwaka kwenye Termux kwa {0}. Huwaka chinichini, kwa hivyo skrini ya Termux yenyewe haionyeshi chochote.",
-    "Let Termux keep running": "Ruhusu Termux iendelee kufanya kazi"
+    "Let Termux keep running": "Ruhusu Termux iendelee kufanya kazi",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Kitu kilicho kwenye {0} kinajibu bila kufuli ya Automa. Automa kwenye simu hii huwa na kufuli kila wakati, kwa hiyo programu haikukifungua wala kukipa ufunguo wake. Anzisha Automa katika Termux (automa run); ikiwa programu nyingine inatumia mlango huu, ifunge kwanza. Ili kutumia Automa nyingine kwenye anwani hii kwa makusudi (kompyuta iliyounganishwa kupitia ADB), gusa × iliyo kando yake chini ya Za hivi karibuni, kisha unganisha tena."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Kuingia kwa Google hakujawekwa katika muundo huu",
     "sign_in_cancelled": "Kuingia kumeghairiwa",
     "sign_in_no_account": "Hakuna akaunti ya Google kwenye simu hii. Ongeza moja katika Mipangilio, kisha ujaribu tena.",
-    "closed_frozen": "Automa imejifunga yenyewe kwa sababu skrini iliacha kuitikia."
+    "closed_frozen": "Automa imejifunga yenyewe kwa sababu skrini iliacha kuitikia.",
+    "google_token_title": "Ungependa kuingia kwenye %1$s kwa Google?",
+    "google_token_message": "%1$s inaomba uingiaji wako wa Google. Kwa huo, seva hii pia inaweza kuingia kama wewe kwenye seva nyingine za Automa kwa takriban saa moja. Endelea tu ikiwa unaiamini.",
+    "google_token_allow": "Ingia"
   },
   "steps": {
     "Tidying up after the last run": "inasafisha baada ya uendeshaji wa mwisho",

@@ -376,21 +376,28 @@ class AutomaBridge(
             return resolve(callId, error("Sign in with Google needs an https:// address for a server outside your network."))
         }
         activity.runOnUiThread {
-            val deliver = {
-                googleSignIn.idToken { token ->
-                    resolve(
-                        callId,
-                        if (token == null) error("Not signed in")
-                        else JSONObject().put("ok", true).put("idToken", token).toString(),
-                    )
-                }
+            activity.confirmGoogleSignInFor(origin) { allowed ->
+                if (allowed) handOverIdToken(callId) else resolve(callId, error("Not signed in"))
             }
-            if (googleSignIn.currentUser != null) {
-                deliver()
-            } else {
-                googleSignIn.signIn { result ->
-                    result.onSuccess { deliver() }.onFailure { resolve(callId, error(it.message ?: "Google sign-in failed")) }
-                }
+        }
+    }
+
+    /** Hands the page a Firebase ID token, signing in with Google first when needed. Main thread. */
+    private fun handOverIdToken(callId: String) {
+        val deliver = {
+            googleSignIn.idToken { token ->
+                resolve(
+                    callId,
+                    if (token == null) error("Not signed in")
+                    else JSONObject().put("ok", true).put("idToken", token).toString(),
+                )
+            }
+        }
+        if (googleSignIn.currentUser != null) {
+            deliver()
+        } else {
+            googleSignIn.signIn { result ->
+                result.onSuccess { deliver() }.onFailure { resolve(callId, error(it.message ?: "Google sign-in failed")) }
             }
         }
     }

@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} ਨੇ ਜਵਾਬ ਦਿੱਤਾ, ਪਰ ਇਹ Automa ਸਰਵਰ ਨਹੀਂ ਹੈ।{1}",
     "Automa is not running in Termux. Starting it again…": "Automa, Termux ਵਿੱਚ ਨਹੀਂ ਚੱਲ ਰਿਹਾ। ਇਸਨੂੰ ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} ਤੋਂ Termux ਵਿੱਚ ਸ਼ੁਰੂ ਹੋ ਰਿਹਾ ਹੈ। ਇਹ ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ, ਇਸ ਲਈ Termux ਦੀ ਆਪਣੀ ਸਕ੍ਰੀਨ ’ਤੇ ਕੁਝ ਨਹੀਂ ਦਿਸਦਾ।",
-    "Let Termux keep running": "Termux ਨੂੰ ਚੱਲਦਾ ਰਹਿਣ ਦਿਓ"
+    "Let Termux keep running": "Termux ਨੂੰ ਚੱਲਦਾ ਰਹਿਣ ਦਿਓ",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} 'ਤੇ ਕੁਝ Automa ਦੇ ਲਾਕ ਤੋਂ ਬਿਨਾਂ ਜਵਾਬ ਦੇ ਰਿਹਾ ਹੈ। ਇਸ ਫ਼ੋਨ 'ਤੇ Automa ਦਾ ਹਮੇਸ਼ਾ ਲਾਕ ਹੁੰਦਾ ਹੈ, ਇਸ ਲਈ ਐਪ ਨੇ ਇਸਨੂੰ ਨਹੀਂ ਖੋਲ੍ਹਿਆ ਅਤੇ ਨਾ ਹੀ ਇਸਨੂੰ ਆਪਣੀ ਕੁੰਜੀ ਦਿੱਤੀ। Termux ਵਿੱਚ Automa ਸ਼ੁਰੂ ਕਰੋ (automa run); ਜੇ ਕੋਈ ਹੋਰ ਐਪ ਇਹ ਪੋਰਟ ਵਰਤ ਰਹੀ ਹੈ, ਤਾਂ ਪਹਿਲਾਂ ਉਸਨੂੰ ਬੰਦ ਕਰੋ। ਇਸ ਪਤੇ 'ਤੇ ਜਾਣ-ਬੁੱਝ ਕੇ ਕੋਈ ਹੋਰ Automa ਵਰਤਣ ਲਈ (ADB ਰਾਹੀਂ ਜੁੜਿਆ ਕੰਪਿਊਟਰ), \"ਹਾਲੀਆ\" ਹੇਠਾਂ ਇਸਦੇ ਨਾਲ ਵਾਲੇ × 'ਤੇ ਟੈਪ ਕਰੋ, ਫਿਰ ਦੁਬਾਰਾ ਕਨੈਕਟ ਕਰੋ।"
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "ਇਸ ਬਿਲਡ ਵਿੱਚ Google ਸਾਈਨ ਇਨ ਸੈੱਟ ਨਹੀਂ ਹੈ",
     "sign_in_cancelled": "ਸਾਈਨ ਇਨ ਰੱਦ ਹੋ ਗਿਆ",
     "sign_in_no_account": "ਇਸ ਫ਼ੋਨ ’ਤੇ ਕੋਈ Google ਖਾਤਾ ਨਹੀਂ ਹੈ। ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਇੱਕ ਖਾਤਾ ਜੋੜੋ, ਫਿਰ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
-    "closed_frozen": "ਸਕ੍ਰੀਨ ਨੇ ਜਵਾਬ ਦੇਣਾ ਬੰਦ ਕਰ ਦਿੱਤਾ ਸੀ, ਇਸ ਲਈ Automa ਆਪਣੇ ਆਪ ਬੰਦ ਹੋ ਗਿਆ।"
+    "closed_frozen": "ਸਕ੍ਰੀਨ ਨੇ ਜਵਾਬ ਦੇਣਾ ਬੰਦ ਕਰ ਦਿੱਤਾ ਸੀ, ਇਸ ਲਈ Automa ਆਪਣੇ ਆਪ ਬੰਦ ਹੋ ਗਿਆ।",
+    "google_token_title": "ਕੀ Google ਨਾਲ %1$s ਵਿੱਚ ਸਾਈਨ ਇਨ ਕਰਨਾ ਹੈ?",
+    "google_token_message": "%1$s ਤੁਹਾਡਾ Google ਸਾਈਨ-ਇਨ ਮੰਗ ਰਿਹਾ ਹੈ। ਇਸ ਨਾਲ ਇਹ ਸਰਵਰ ਲਗਭਗ ਇੱਕ ਘੰਟੇ ਲਈ ਹੋਰ Automa ਸਰਵਰਾਂ 'ਤੇ ਵੀ ਤੁਹਾਡੇ ਵਜੋਂ ਸਾਈਨ ਇਨ ਕਰ ਸਕਦਾ ਹੈ। ਸਿਰਫ਼ ਤਾਂ ਹੀ ਜਾਰੀ ਰੱਖੋ ਜੇ ਤੁਸੀਂ ਇਸ 'ਤੇ ਭਰੋਸਾ ਕਰਦੇ ਹੋ।",
+    "google_token_allow": "ਸਾਈਨ ਇਨ ਕਰੋ"
   },
   "steps": {
     "Tidying up after the last run": "ਪਿਛਲੀ ਵਾਰ ਚੱਲਣ ਤੋਂ ਬਾਅਦ ਸਫ਼ਾਈ",

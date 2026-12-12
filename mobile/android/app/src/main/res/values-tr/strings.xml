@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Çubuk dolduğunda tekrar denenecek.</string>
     <string name="sign_in_unavailable">Google ile oturum açma bu derlemede ayarlanmamış</string>
     <string name="sign_in_cancelled">Oturum açma iptal edildi</string>
+    <string name="google_token_title">%1$s hizmetinde Google ile oturum açılsın mı?</string>
+    <string name="google_token_message">%1$s, Google oturum açma bilginizi istiyor. Bununla bu sunucu yaklaşık bir saat boyunca diğer Automa sunucularında da sizin adınıza oturum açabilir. Yalnızca ona güveniyorsanız devam edin.</string>
+    <string name="google_token_allow">Oturum aç</string>
     <string name="sign_in_no_account">Bu telefonda Google hesabı yok. Ayarlar\'dan bir hesap ekle, sonra tekrar dene.</string>
 </resources>

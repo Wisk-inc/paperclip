@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Tentaremos de novo quando a barra encher.</string>
     <string name="sign_in_unavailable">O login com o Google não está configurado nesta versão</string>
     <string name="sign_in_cancelled">O login foi cancelado</string>
+    <string name="google_token_title">Entrar em %1$s com o Google?</string>
+    <string name="google_token_message">%1$s pede seu login do Google. Com ele, este servidor também poderia entrar como você em outros servidores do Automa por cerca de uma hora. Continue só se você confia nele.</string>
+    <string name="google_token_allow">Entrar</string>
     <string name="sign_in_no_account">Não há conta do Google neste celular. Adicione uma em Configurações e tente de novo.</string>
 </resources>

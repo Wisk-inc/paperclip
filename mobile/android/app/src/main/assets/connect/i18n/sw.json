@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa haiendeshwi kwenye Termux. Inawashwa tena…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa imekuwa ikiwaka kwenye Termux kwa {0}. Huwaka chinichini, kwa hivyo skrini ya Termux yenyewe haionyeshi chochote.",
   "Let Termux keep running": "Ruhusu Termux iendelee kufanya kazi",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Kitu kilicho kwenye {0} kinajibu bila kufuli ya Automa. Automa kwenye simu hii huwa na kufuli kila wakati, kwa hiyo programu haikukifungua wala kukipa ufunguo wake. Anzisha Automa katika Termux (automa run); ikiwa programu nyingine inatumia mlango huu, ifunge kwanza. Ili kutumia Automa nyingine kwenye anwani hii kwa makusudi (kompyuta iliyounganishwa kupitia ADB), gusa × iliyo kando yake chini ya Za hivi karibuni, kisha unganisha tena.",
   "tidying up after the last run": "inasafisha baada ya uendeshaji wa mwisho",
   "applying execution settings": "inatumia mipangilio ya uendeshaji",
   "starting plugins": "inawasha programu-jalizi",

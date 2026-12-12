@@ -225,6 +225,7 @@
   "Automa is not running in Termux. Starting it again…": "Automa ไม่ได้ทำงานอยู่ใน Termux กำลังเริ่มใหม่อีกครั้ง…",
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa กำลังเริ่มทำงานใน Termux มาแล้ว {0} โดยเริ่มในเบื้องหลัง หน้าจอของ Termux เองจึงไม่แสดงอะไร",
   "Let Termux keep running": "ให้ Termux ทำงานต่อไป",
+  "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "มีบางอย่างที่ {0} ตอบกลับโดยไม่มีล็อกของ Automa โดย Automa บนโทรศัพท์เครื่องนี้มีล็อกเสมอ แอปจึงไม่ได้เปิดมันและไม่ได้ให้คีย์ของแอปแก่มัน เริ่ม Automa ใน Termux (automa run) หากแอปอื่นใช้พอร์ตนี้อยู่ ให้ปิดแอปนั้นก่อน หากต้องการใช้ Automa ตัวอื่นที่ที่อยู่นี้โดยตั้งใจ (คอมพิวเตอร์ที่เชื่อมต่อผ่าน ADB) ให้แตะ × ข้างรายการนั้นใต้ ล่าสุด แล้วเชื่อมต่ออีกครั้ง",
   "tidying up after the last run": "เก็บกวาดหลังการทำงานครั้งก่อน",
   "applying execution settings": "ใช้การตั้งค่าการทำงาน",
   "starting plugins": "เริ่มปลั๊กอิน",

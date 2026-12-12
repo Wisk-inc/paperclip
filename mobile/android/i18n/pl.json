@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} odpowiedział, ale to nie jest serwer Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa nie działa w Termux. Uruchamianie ponownie…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa uruchamia się w Termux od {0}. Uruchamia się w tle, więc ekran samego Termux nic nie pokazuje.",
-    "Let Termux keep running": "Pozwól Termux dalej działać"
+    "Let Termux keep running": "Pozwól Termux dalej działać",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Coś pod adresem {0} odpowiada bez blokady Automa. Automa na tym telefonie zawsze ją ma, więc aplikacja go nie otworzyła i nie dała mu swojego klucza. Uruchom Automa w Termuksie (automa run); jeśli inna aplikacja używa tego portu, najpierw ją zamknij. Aby celowo używać innego Automa pod tym adresem (komputera połączonego przez ADB), dotknij × obok niego w sekcji Ostatnie, a potem połącz się ponownie."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Logowanie przez Google nie jest skonfigurowane w tej wersji",
     "sign_in_cancelled": "Logowanie zostało anulowane",
     "sign_in_no_account": "Na tym telefonie nie ma konta Google. Dodaj je w Ustawieniach i spróbuj ponownie.",
-    "closed_frozen": "Aplikacja Automa zamknęła się, ponieważ ekran przestał odpowiadać."
+    "closed_frozen": "Aplikacja Automa zamknęła się, ponieważ ekran przestał odpowiadać.",
+    "google_token_title": "Zalogować się do %1$s przez Google?",
+    "google_token_message": "%1$s prosi o Twoje logowanie Google. Dzięki niemu ten serwer mógłby przez około godzinę logować się jako Ty także na innych serwerach Automa. Kontynuuj tylko wtedy, gdy mu ufasz.",
+    "google_token_allow": "Zaloguj się"
   },
   "steps": {
     "Tidying up after the last run": "porządkowanie po ostatnim uruchomieniu",

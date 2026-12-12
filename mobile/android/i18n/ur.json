@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} نے جواب دیا، لیکن یہ Automa سرور نہیں ہے۔{1}",
     "Automa is not running in Termux. Starting it again…": "Automa، Termux میں نہیں چل رہا۔ اسے دوبارہ شروع کیا جا رہا ہے…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa {0} سے Termux میں شروع ہو رہا ہے۔ یہ پس منظر میں شروع ہوتا ہے، اس لیے Termux کی اپنی اسکرین پر کچھ نظر نہیں آتا۔",
-    "Let Termux keep running": "Termux کو چلتا رہنے دیں"
+    "Let Termux keep running": "Termux کو چلتا رہنے دیں",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} پر کوئی چیز Automa کے لاک کے بغیر جواب دے رہی ہے۔ اس فون پر Automa کا ہمیشہ لاک ہوتا ہے، اس لیے ایپ نے اسے نہیں کھولا اور نہ ہی اسے اپنی کلید دی۔ Termux میں Automa شروع کریں (automa run)؛ اگر کوئی دوسری ایپ یہ پورٹ استعمال کر رہی ہے تو پہلے اسے بند کریں۔ اس پتے پر جان بوجھ کر کوئی دوسرا Automa استعمال کرنے کے لیے (ADB سے منسلک کمپیوٹر)، «حالیہ» کے نیچے اس کے ساتھ والے × پر ٹیپ کریں، پھر دوبارہ جوڑیں۔"
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "اس بلڈ میں Google سائن ان سیٹ نہیں ہے",
     "sign_in_cancelled": "سائن ان منسوخ ہو گیا",
     "sign_in_no_account": "اس فون پر کوئی Google اکاؤنٹ نہیں ہے۔ ترتیبات میں ایک اکاؤنٹ شامل کریں، پھر دوبارہ کوشش کریں۔",
-    "closed_frozen": "اسکرین نے جواب دینا بند کر دیا تھا، اس لیے Automa خود بند ہو گیا۔"
+    "closed_frozen": "اسکرین نے جواب دینا بند کر دیا تھا، اس لیے Automa خود بند ہو گیا۔",
+    "google_token_title": "کیا Google کے ساتھ %1$s میں سائن ان کریں؟",
+    "google_token_message": "%1$s آپ کا Google سائن ان مانگ رہا ہے۔ اس کے ذریعے یہ سرور تقریباً ایک گھنٹے تک دوسرے Automa سرورز پر بھی آپ کے طور پر سائن ان کر سکتا ہے۔ صرف اسی صورت میں جاری رکھیں جب آپ اس پر بھروسہ کرتے ہوں۔",
+    "google_token_allow": "سائن ان"
   },
   "steps": {
     "Tidying up after the last run": "پچھلی رن کے بعد صفائی",

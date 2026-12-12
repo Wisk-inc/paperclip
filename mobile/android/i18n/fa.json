@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} پاسخ داد، اما سرور Automa نیست.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa در Termux اجرا نمی‌شود. دوباره راه‌اندازی می‌شود…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa از {0} پیش در Termux در حال راه‌اندازی است. در پس‌زمینه راه‌اندازی می‌شود، برای همین صفحهٔ خود Termux چیزی نشان نمی‌دهد.",
-    "Let Termux keep running": "بگذارید Termux در حال اجرا بماند"
+    "Let Termux keep running": "بگذارید Termux در حال اجرا بماند",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "چیزی در {0} بدون قفل Automa پاسخ می‌دهد. Automa روی این گوشی همیشه قفل دارد، برای همین برنامه آن را باز نکرد و کلیدش را به آن نداد. Automa را در Termux اجرا کنید (automa run)؛ اگر برنامهٔ دیگری از این درگاه استفاده می‌کند، اول آن را ببندید. برای استفادهٔ عمدی از Automa دیگری در این نشانی (رایانه‌ای که با ADB وصل شده)، روی × کنار آن در بخش «اخیر» بزنید و دوباره وصل شوید."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "ورود با Google در این نسخه راه‌اندازی نشده است",
     "sign_in_cancelled": "ورود لغو شد",
     "sign_in_no_account": "هیچ حساب Google روی این گوشی نیست. یکی در تنظیمات اضافه کنید و دوباره امتحان کنید.",
-    "closed_frozen": "Automa خودش بسته شد، چون صفحه دیگر پاسخ نمی‌داد."
+    "closed_frozen": "Automa خودش بسته شد، چون صفحه دیگر پاسخ نمی‌داد.",
+    "google_token_title": "با Google وارد %1$s می‌شوید؟",
+    "google_token_message": "%1$s ورود Google شما را می‌خواهد. با آن، این سرور می‌تواند حدود یک ساعت در سرورهای دیگر Automa هم به جای شما وارد شود. فقط اگر به آن اعتماد دارید ادامه دهید.",
+    "google_token_allow": "ورود"
   },
   "steps": {
     "Tidying up after the last run": "جمع‌وجور کردن پس از آخرین اجرا",

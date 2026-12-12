@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">बार भरते ही फिर कोशिश होगी।</string>
     <string name="sign_in_unavailable">इस बिल्ड में Google साइन इन सेट नहीं है</string>
     <string name="sign_in_cancelled">साइन इन रद्द हो गया</string>
+    <string name="google_token_title">Google से %1$s में साइन इन करें?</string>
+    <string name="google_token_message">%1$s आपका Google साइन-इन माँग रहा है। इससे यह सर्वर लगभग एक घंटे तक दूसरे Automa सर्वरों पर भी आपके रूप में साइन इन कर सकता है। केवल तभी जारी रखें जब आप इस पर भरोसा करते हों।</string>
+    <string name="google_token_allow">साइन इन करें</string>
     <string name="sign_in_no_account">इस फ़ोन पर कोई Google खाता नहीं है। सेटिंग में एक खाता जोड़ें, फिर दोबारा कोशिश करें।</string>
 </resources>

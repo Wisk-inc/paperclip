@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Mencoba lagi saat bilah penuh.</string>
     <string name="sign_in_unavailable">Masuk dengan Google belum diatur di versi ini</string>
     <string name="sign_in_cancelled">Proses masuk dibatalkan</string>
+    <string name="google_token_title">Masuk ke %1$s dengan Google?</string>
+    <string name="google_token_message">%1$s meminta login Google Anda. Dengan itu, server ini juga bisa masuk sebagai Anda di server Automa lain selama sekitar satu jam. Lanjutkan hanya jika Anda memercayainya.</string>
+    <string name="google_token_allow">Masuk</string>
     <string name="sign_in_no_account">Tidak ada akun Google di ponsel ini. Tambahkan di Setelan, lalu coba lagi.</string>
 </resources>

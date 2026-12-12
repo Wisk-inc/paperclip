@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Försöker igen när stapeln är full.</string>
     <string name="sign_in_unavailable">Inloggning med Google är inte konfigurerad i den här versionen</string>
     <string name="sign_in_cancelled">Inloggningen avbröts</string>
+    <string name="google_token_title">Logga in på %1$s med Google?</string>
+    <string name="google_token_message">%1$s ber om din Google-inloggning. Med den kan den här servern också logga in som dig på andra Automa-servrar i ungefär en timme. Fortsätt bara om du litar på den.</string>
+    <string name="google_token_allow">Logga in</string>
     <string name="sign_in_no_account">Det finns inget Google-konto på telefonen. Lägg till ett i Inställningar och försök sedan igen.</string>
 </resources>

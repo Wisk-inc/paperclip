@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Neuer Versuch, sobald der Balken voll ist.</string>
     <string name="sign_in_unavailable">Die Google-Anmeldung ist in diesem Build nicht eingerichtet</string>
     <string name="sign_in_cancelled">Die Anmeldung wurde abgebrochen</string>
+    <string name="google_token_title">Mit Google bei %1$s anmelden?</string>
+    <string name="google_token_message">%1$s möchte deine Google-Anmeldung. Damit könnte sich dieser Server etwa eine Stunde lang auch auf anderen Automa-Servern als du anmelden. Fahre nur fort, wenn du ihm vertraust.</string>
+    <string name="google_token_allow">Anmelden</string>
     <string name="sign_in_no_account">Auf diesem Handy ist kein Google-Konto vorhanden. Füge in den Einstellungen eines hinzu und versuche es dann erneut.</string>
 </resources>

@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} respondeu, mas não é um servidor do Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "O Automa não está rodando no Termux. Iniciando de novo…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "O Automa está iniciando no Termux há {0}. Ele inicia em segundo plano, por isso a tela do Termux não mostra nada.",
-    "Let Termux keep running": "Deixar o Termux continuar rodando"
+    "Let Termux keep running": "Deixar o Termux continuar rodando",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Algo em {0} responde sem o bloqueio do Automa. O Automa neste celular sempre tem um, então o app não o abriu nem lhe deu a chave. Inicie o Automa no Termux (automa run); se outro app estiver usando esta porta, feche-o antes. Para usar de propósito outro Automa neste endereço (um computador conectado por ADB), toque no × ao lado dele em Recentes e conecte de novo."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "O login com o Google não está configurado nesta versão",
     "sign_in_cancelled": "O login foi cancelado",
     "sign_in_no_account": "Não há conta do Google neste celular. Adicione uma em Configurações e tente de novo.",
-    "closed_frozen": "O Automa se fechou porque a tela tinha parado de responder."
+    "closed_frozen": "O Automa se fechou porque a tela tinha parado de responder.",
+    "google_token_title": "Entrar em %1$s com o Google?",
+    "google_token_message": "%1$s pede seu login do Google. Com ele, este servidor também poderia entrar como você em outros servidores do Automa por cerca de uma hora. Continue só se você confia nele.",
+    "google_token_allow": "Entrar"
   },
   "steps": {
     "Tidying up after the last run": "arrumando o que sobrou da última execução",

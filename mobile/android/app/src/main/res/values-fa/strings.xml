@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">وقتی نوار پر شود دوباره امتحان می‌شود.</string>
     <string name="sign_in_unavailable">ورود با Google در این نسخه راه‌اندازی نشده است</string>
     <string name="sign_in_cancelled">ورود لغو شد</string>
+    <string name="google_token_title">با Google وارد %1$s می‌شوید؟</string>
+    <string name="google_token_message">‏%1$s ورود Google شما را می‌خواهد. با آن، این سرور می‌تواند حدود یک ساعت در سرورهای دیگر Automa هم به جای شما وارد شود. فقط اگر به آن اعتماد دارید ادامه دهید.</string>
+    <string name="google_token_allow">ورود</string>
     <string name="sign_in_no_account">هیچ حساب Google روی این گوشی نیست. یکی در تنظیمات اضافه کنید و دوباره امتحان کنید.</string>
 </resources>

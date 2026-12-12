@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} a răspuns, dar nu este un server Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa nu rulează în Termux. Se pornește din nou…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa pornește în Termux de {0}. Pornește în fundal, așa că ecranul propriu al Termux nu arată nimic.",
-    "Let Termux keep running": "Lasă Termux să ruleze în continuare"
+    "Let Termux keep running": "Lasă Termux să ruleze în continuare",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Ceva la {0} răspunde fără încuietoarea Automa. Automa de pe acest telefon are mereu una, așa că aplicația nu l-a deschis și nu i-a dat cheia. Pornește Automa în Termux (automa run); dacă altă aplicație folosește acest port, închide-o mai întâi. Ca să folosești intenționat alt Automa la această adresă (un computer conectat prin ADB), atinge × de lângă el la Recente, apoi conectează-te din nou."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Conectarea cu Google nu este configurată în această versiune",
     "sign_in_cancelled": "Conectarea a fost anulată",
     "sign_in_no_account": "Nu există niciun cont Google pe acest telefon. Adaugă unul din Setări, apoi încearcă din nou.",
-    "closed_frozen": "Automa s-a închis singură, deoarece ecranul nu mai răspundea."
+    "closed_frozen": "Automa s-a închis singură, deoarece ecranul nu mai răspundea.",
+    "google_token_title": "Te conectezi la %1$s cu Google?",
+    "google_token_message": "%1$s îți cere conectarea cu Google. Cu ea, acest server s-ar putea conecta în numele tău și pe alte servere Automa timp de aproximativ o oră. Continuă doar dacă ai încredere în el.",
+    "google_token_allow": "Conectează-te"
   },
   "steps": {
     "Tidying up after the last run": "se face curat după ultima rulare",

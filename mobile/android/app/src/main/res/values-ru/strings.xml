@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Повторим, когда полоса заполнится.</string>
     <string name="sign_in_unavailable">Вход через Google не настроен в этой сборке</string>
     <string name="sign_in_cancelled">Вход отменён</string>
+    <string name="google_token_title">Войти в %1$s через Google?</string>
+    <string name="google_token_message">%1$s запрашивает ваш вход через Google. С ним этот сервер сможет около часа входить от вашего имени и на другие серверы Automa. Продолжайте, только если доверяете ему.</string>
+    <string name="google_token_allow">Войти</string>
     <string name="sign_in_no_account">На этом телефоне нет аккаунта Google. Добавьте его в Настройках и попробуйте снова.</string>
 </resources>

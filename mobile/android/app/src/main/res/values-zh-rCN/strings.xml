@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">进度条填满后会再次尝试。</string>
     <string name="sign_in_unavailable">此版本未设置 Google 登录</string>
     <string name="sign_in_cancelled">已取消登录</string>
+    <string name="google_token_title">要使用 Google 登录 %1$s 吗？</string>
+    <string name="google_token_message">%1$s 请求你的 Google 登录。凭借它，该服务器在大约一小时内也能以你的身份登录其他 Automa 服务器。只有在你信任它时才继续。</string>
+    <string name="google_token_allow">登录</string>
     <string name="sign_in_no_account">这部手机上没有 Google 账号。请在“设置”中添加一个，然后重试。</string>
 </resources>

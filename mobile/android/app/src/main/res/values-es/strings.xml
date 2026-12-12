@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Se volverá a intentar cuando la barra se llene.</string>
     <string name="sign_in_unavailable">El inicio de sesión con Google no está configurado en esta versión</string>
     <string name="sign_in_cancelled">Se canceló el inicio de sesión</string>
+    <string name="google_token_title">¿Iniciar sesión en %1$s con Google?</string>
+    <string name="google_token_message">%1$s pide tu inicio de sesión de Google. Con él, este servidor también podría iniciar sesión como tú en otros servidores de Automa durante aproximadamente una hora. Continúa solo si confías en él.</string>
+    <string name="google_token_allow">Iniciar sesión</string>
     <string name="sign_in_no_account">No hay ninguna cuenta de Google en este teléfono. Agrega una en Ajustes y vuelve a intentarlo.</string>
 </resources>

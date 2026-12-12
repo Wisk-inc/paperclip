@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">Sẽ thử lại khi thanh đầy.</string>
     <string name="sign_in_unavailable">Đăng nhập bằng Google chưa được thiết lập trong bản dựng này</string>
     <string name="sign_in_cancelled">Đã hủy đăng nhập</string>
+    <string name="google_token_title">Đăng nhập vào %1$s bằng Google?</string>
+    <string name="google_token_message">%1$s yêu cầu thông tin đăng nhập Google của bạn. Với nó, máy chủ này cũng có thể đăng nhập với tư cách bạn trên các máy chủ Automa khác trong khoảng một giờ. Chỉ tiếp tục nếu bạn tin tưởng máy chủ này.</string>
+    <string name="google_token_allow">Đăng nhập</string>
     <string name="sign_in_no_account">Không có tài khoản Google nào trên điện thoại này. Hãy thêm một tài khoản trong Cài đặt rồi thử lại.</string>
 </resources>

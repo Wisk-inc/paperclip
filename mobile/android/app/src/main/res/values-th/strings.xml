@@ -48,5 +48,8 @@
     <string name="reconnecting_soon">จะลองอีกครั้งเมื่อแถบเต็ม</string>
     <string name="sign_in_unavailable">บิลด์นี้ยังไม่ได้ตั้งค่าการลงชื่อเข้าใช้ด้วย Google</string>
     <string name="sign_in_cancelled">ยกเลิกการลงชื่อเข้าใช้แล้ว</string>
+    <string name="google_token_title">ลงชื่อเข้าใช้ %1$s ด้วย Google ไหม</string>
+    <string name="google_token_message">%1$s ขอการลงชื่อเข้าใช้ Google ของคุณ ด้วยสิ่งนี้ เซิร์ฟเวอร์นี้ยังลงชื่อเข้าใช้ในนามของคุณบนเซิร์ฟเวอร์ Automa อื่นได้นานประมาณหนึ่งชั่วโมง ดำเนินการต่อเฉพาะเมื่อคุณไว้ใจเซิร์ฟเวอร์นี้</string>
+    <string name="google_token_allow">ลงชื่อเข้าใช้</string>
     <string name="sign_in_no_account">ไม่มีบัญชี Google ในโทรศัพท์เครื่องนี้ เพิ่มบัญชีในการตั้งค่า แล้วลองอีกครั้ง</string>
 </resources>

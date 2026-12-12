@@ -215,7 +215,8 @@
     "{0} answered, but it is not an Automa server.{1}": "{0} odpověděl, ale není to server Automa.{1}",
     "Automa is not running in Termux. Starting it again…": "Automa v Termuxu neběží. Spouští se znovu…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa se v Termuxu spouští už {0}. Spouští se na pozadí, takže obrazovka Termuxu nic neukazuje.",
-    "Let Termux keep running": "Nechat Termux běžet"
+    "Let Termux keep running": "Nechat Termux běžet",
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Na adrese {0} odpovídá něco bez zámku Automa. Automa v tomto telefonu ho má vždy, takže ho aplikace neotevřela a nedala mu svůj klíč. Spusťte Automa v Termuxu (automa run); pokud tento port používá jiná aplikace, nejdřív ji zavřete. Chcete-li na této adrese schválně používat jiné Automa (počítač připojený přes ADB), klepněte na × vedle něj v části Nedávné a pak se připojte znovu."
   },
   "android": {
     "app_name": "Automa",
@@ -265,7 +266,10 @@
     "sign_in_unavailable": "Přihlášení přes Google není v tomto sestavení nastaveno",
     "sign_in_cancelled": "Přihlášení bylo zrušeno",
     "sign_in_no_account": "V tomto telefonu není žádný účet Google. Přidejte ho v Nastavení a zkuste to znovu.",
-    "closed_frozen": "Aplikace Automa se zavřela, protože obrazovka přestala reagovat."
+    "closed_frozen": "Aplikace Automa se zavřela, protože obrazovka přestala reagovat.",
+    "google_token_title": "Přihlásit se k %1$s přes Google?",
+    "google_token_message": "%1$s žádá o vaše přihlášení přes Google. S ním by se tento server mohl asi hodinu přihlašovat jako vy i na jiných serverech Automa. Pokračujte, jen pokud mu věříte.",
+    "google_token_allow": "Přihlásit se"
   },
   "steps": {
     "Tidying up after the last run": "úklid po posledním běhu",
