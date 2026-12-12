@@ -14,9 +14,11 @@
  * it is masked. Only file paths and counts are printed, never the token or any
  * piece of it.
  *
- * Usage: node scripts/check-free-model-token.mjs <file-or-dir>...
- * Directories are walked without following symbolic links. Archives are not
- * opened: unpack them first.
+ * Usage: node scripts/check-free-model-token.mjs [--web] <file-or-dir>...
+ * With --web (the board UI, which a browser loads) the masked form the source
+ * keeps is refused too: only the server may hold it. Directories are walked
+ * without following symbolic links. Archives are not opened: unpack them
+ * first.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -57,6 +59,32 @@ export function tokenNeedles(token) {
     const core = Buffer.from(lead + token, "latin1").toString("base64").replace(/=+$/, "").slice(4, -4);
     needles.add(core);
     needles.add(core.replaceAll("+", "-").replaceAll("/", "_"));
+  }
+  return [...needles].map((needle) => Buffer.from(needle, "latin1"));
+}
+
+/** A run of this many characters of a masked constant counts as the constant. */
+export const MASKED_RUN = 24;
+/** A masked constant shorter than this could turn up by chance, so it can't be looked for. */
+const MIN_MASKED_CHARS = 16;
+
+/**
+ * The masked forms the source keeps the token in (the base64 constants _M and
+ * _E). The phone's server needs them, but a page holding both holds the token
+ * with its decoder beside it: the board's own files (--web) must have neither,
+ * whole or in pieces. Every MASKED_RUN-character run is looked for: the
+ * masked bytes are random, so a run turns up nowhere by chance.
+ */
+export function maskedNeedles(source = readFileSync(PUTER_SOURCE, "utf8")) {
+  const needles = new Set();
+  for (const name of ["_M", "_E"]) {
+    const match = new RegExp(`const ${name} = '([A-Za-z0-9+/=]+)';`).exec(source);
+    if (!match) throw new Error(`The free-model source has no ${name} constant in the expected form: update this check.`);
+    const value = match[1].replace(/=+$/, "");
+    // Shorter than a run is looked for whole (the mask is a short repeating key).
+    if (value.length < MIN_MASKED_CHARS) throw new Error(`The free-model source's ${name} constant is too short to look for.`);
+    needles.add(value);
+    for (let at = 0; at + MASKED_RUN <= value.length; at += 1) needles.add(value.slice(at, at + MASKED_RUN));
   }
   return [...needles].map((needle) => Buffer.from(needle, "latin1"));
 }
@@ -128,12 +156,15 @@ async function defaultLoad() {
   return tsImport(pathToFileURL(PUTER_SOURCE).href, import.meta.url);
 }
 
-export async function main(roots, { load = defaultLoad, log = console.log, error = console.error } = {}) {
+export async function main(args, { load = defaultLoad, log = console.log, error = console.error, maskedSource } = {}) {
+  // --web: files a browser loads (the board UI), which must not hold even the masked form.
+  const web = args.includes("--web");
+  const roots = args.filter((arg) => arg !== "--web");
   if (roots.length === 0) {
-    error("Usage: node scripts/check-free-model-token.mjs <file-or-dir>...");
+    error("Usage: node scripts/check-free-model-token.mjs [--web] <file-or-dir>...");
     return 2;
   }
-  const needles = tokenNeedles(await readFreeModelToken(load));
+  const needles = [...tokenNeedles(await readFreeModelToken(load)), ...(web ? maskedNeedles(maskedSource) : [])];
   const { checked, hits } = findToken(roots, needles);
   if (hits.length > 0) {
     error(`FREE-MODEL TOKEN READABLE in ${hits.length} of ${checked} files:`);
@@ -141,7 +172,7 @@ export async function main(roots, { load = defaultLoad, log = console.log, error
     if (hits.length > 20) error(`  … and ${hits.length - 20} more`);
     return 1;
   }
-  log(`free-model token: not readable in any of ${checked} files (whole, in pieces or base64'd)`);
+  log(`free-model token: not readable in any of ${checked} files (whole, in pieces or base64'd${web ? ", nor its masked form" : ""})`);
   return 0;
 }
 

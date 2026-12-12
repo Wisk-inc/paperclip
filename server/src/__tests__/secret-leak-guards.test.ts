@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { studioChildEnv } from "../services/studio/runner.js";
 // The release check's own way of finding the token (scripts/check-free-model-token.mjs, tested beside it).
-import { findToken, readFreeModelToken, tokenNeedles } from "../../../scripts/check-free-model-token.mjs";
+import { findToken, maskedNeedles, readFreeModelToken, tokenNeedles } from "../../../scripts/check-free-model-token.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -86,13 +86,37 @@ describe.skipIf(BUNDLES.length === 0)("the built web app", () => {
     expect((await tokenNeedlesNow()).length).toBeGreaterThan(3);
   });
 
-  it.each(BUNDLES.map((dir) => [path.relative(REPO, dir), dir]))("%s carries no piece of the free-model token and no key", async (_name, dir) => {
+  it.each(BUNDLES.map((dir) => [path.relative(REPO, dir), dir]))("%s carries no piece of the free-model token, its masked form, or a key", async (_name, dir) => {
     // Only file names are reported, never the token or a piece of it.
-    const { hits } = findToken([dir], await tokenNeedlesNow());
+    const { hits } = findToken([dir], [...(await tokenNeedlesNow()), ...maskedNeedles()]);
     const found = hits.map((file: string) => `token piece in ${path.relative(REPO, file)}`);
     for (const file of textFilesUnder(dir)) {
       const text = readFileSync(file, "utf8");
       for (const shape of KEY_SHAPES) if (shape.test(text)) found.push(`${shape.source.slice(0, 16)} in ${path.relative(REPO, file)}`);
+    }
+    expect(found).toEqual([]);
+  });
+});
+
+/** Every board source file (not tests). */
+function boardSources(dir = path.join(REPO, "ui", "src")): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...boardSources(full));
+    else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+describe("the board's code", () => {
+  // The free-model modules hold the token (masked, with its decoder) and are
+  // for the server only: imported by the board, they ship in its web bundle.
+  it("never imports the free-model service modules", () => {
+    const imports = /(?:from\s+|import\s*\(\s*)["']([^"']*(?:puter-ai|que-engine)[^"']*)["']/g;
+    const found: string[] = [];
+    for (const file of boardSources()) {
+      for (const match of readFileSync(file, "utf8").matchAll(imports)) found.push(`${path.relative(REPO, file)} imports ${match[1]}`);
     }
     expect(found).toEqual([]);
   });

@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { SIGNATURE_RUN, filesUnder, findToken, main, readFreeModelToken, tokenNeedles } from "./check-free-model-token.mjs";
+import { MASKED_RUN, SIGNATURE_RUN, filesUnder, findToken, main, maskedNeedles, readFreeModelToken, tokenNeedles } from "./check-free-model-token.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -170,6 +170,45 @@ test("main passes a clean tree and asks for paths when given none", async (t) =>
   assert.equal(await main([dir], sink), 0);
   assert.match(out.at(-1), /not readable in any of 1 files/);
   assert.equal(await main([], sink), 2);
+});
+
+// A made-up source in the shape of packages/shared/src/puter-ai.ts: two
+// masked base64 constants (random here; the real ones never appear in tests).
+function fakeMaskedSource() {
+  const masked = () => randomBytes(96).toString("base64");
+  return { source: `const _M = '${masked()}';\nconst _E = '${masked()}';\n` };
+}
+
+test("with --web, also refuses the masked form the server keeps, whole or in pieces, and never prints it", async (t) => {
+  const dir = tempDir(t);
+  const token = fakeToken();
+  const { source } = fakeMaskedSource();
+  const [maskValue, dataValue] = [...source.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  // A board bundle that imported the free-model module: the constants are there whole…
+  writeFileSync(path.join(dir, "board.js"), `var a='${maskValue}',b='${dataValue}';`);
+  // …or a minifier cut one of them in two.
+  writeFileSync(path.join(dir, "chunk.js"), `var c='${dataValue.slice(0, 40)}'+'${dataValue.slice(40)}';`);
+  writeFileSync(path.join(dir, "clean.js"), "export const ok = true;\n");
+  const out = [];
+  const sink = { load: fakeModule(token), maskedSource: source, log: (line) => out.push(line), error: (line) => out.push(line) };
+  assert.equal(await main(["--web", dir], sink), 1);
+  const printed = out.join("\n");
+  assert.match(printed, /READABLE in 2 of 3 files/);
+  for (const needle of maskedNeedles(source)) assert.equal(printed.includes(needle.toString("latin1")), false);
+  // Without --web (the phone's server bundle, which needs it) the masked form passes.
+  out.length = 0;
+  assert.equal(await main([dir], sink), 0);
+});
+
+test("the masked form is looked for in runs long enough to turn up nowhere else", () => {
+  const { source } = fakeMaskedSource();
+  const needles = maskedNeedles(source);
+  assert.ok(needles.every((needle) => needle.length >= MASKED_RUN));
+  // A short constant (the real mask is a short repeating key) is looked for whole.
+  const short = `const _M = '${randomBytes(24).toString("base64")}';\nconst _E = '${randomBytes(96).toString("base64")}';\n`;
+  assert.ok(maskedNeedles(short).some((needle) => needle.length === 32));
+  assert.throws(() => maskedNeedles("const _M = 'abc';\nconst _E = 'abc';"), /too short to look for/);
+  assert.throws(() => maskedNeedles("const other = 1;"), /no _M constant in the expected form/);
 });
 
 // Loads packages/shared/src/puter-ai.ts through tsx with fetch stubbed: no

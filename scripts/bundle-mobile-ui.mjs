@@ -54,7 +54,7 @@ writeFileSync(path.join(target, "ui-manifest.json"), `${JSON.stringify({ commit,
 // The free-model token is server-only; the board UI must not carry it in any
 // readable form. On a hit, leave no UI behind for the app to pack.
 try {
-  execFileSync(process.execPath, [path.join(repoRoot, "scripts", "check-free-model-token.mjs"), target], { stdio: "inherit" });
+  execFileSync(process.execPath, [path.join(repoRoot, "scripts", "check-free-model-token.mjs"), "--web", target], { stdio: "inherit" });
 } catch {
   rmSync(target, { recursive: true, force: true });
   console.error(`Removed ${path.relative(repoRoot, target)}: the free-model token is readable in the board UI.`);
