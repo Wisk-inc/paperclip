@@ -274,22 +274,25 @@ export function Terminals() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runningIds]);
 
-  // A deep link from an agent's settings ("Open Claude Code with Ada's model") auto-opens the tool.
+  // A deep link from an agent's settings ("Open Claude Code with Ada's model")
+  // shows that tool ready to open. It opened (or installed) at once, and the
+  // app opens any page another app on the phone hands it: an install of a few
+  // hundred MB could start without anyone asking for it here.
   const [params, setParams] = useSearchParams();
-  const autoStarted = useRef(false);
+  const [linked, setLinked] = useState<{ toolId: TerminalToolId; agentId?: string; model?: string } | null>(null);
+  const linkRead = useRef(false);
   useEffect(() => {
-    if (autoStarted.current || !status.data) return;
+    if (linkRead.current || !status.data) return;
     const toolParam = params.get("tool");
     if (!toolParam || !TERMINAL_TOOLS.some((t) => t.id === toolParam)) return;
-    autoStarted.current = true;
-    const agentParam = params.get("agent") ?? undefined;
+    linkRead.current = true;
     const modelParam = params.get("model") ?? "";
-    const toolId = toolParam as TerminalToolId;
-    const isInstalled = toolId === "shell" || installed.get(toolId);
-    const mode = toolId === "shell" ? "shell" : isInstalled ? "run" : "install";
-    // The agent's own model, so the terminal runs what the agent runs.
-    const model = mode === "run" && TERMINAL_MODEL_PATTERN.test(modelParam) ? modelParam : undefined;
-    start.mutate({ toolId, mode, agentId: agentParam, ...(model ? { model } : {}) });
+    setLinked({
+      toolId: toolParam as TerminalToolId,
+      agentId: params.get("agent") ?? undefined,
+      // The agent's own model, so the terminal runs what the agent runs.
+      ...(TERMINAL_MODEL_PATTERN.test(modelParam) ? { model: modelParam } : {}),
+    });
     const next = new URLSearchParams(params);
     next.delete("tool");
     next.delete("agent");
@@ -297,6 +300,13 @@ export function Terminals() {
     setParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status.data]);
+  const openLinked = () => {
+    if (!linked) return;
+    const isInstalled = linked.toolId === "shell" || installed.get(linked.toolId);
+    const mode = linked.toolId === "shell" ? "shell" : isInstalled ? "run" : "install";
+    start.mutate({ toolId: linked.toolId, mode, agentId: linked.agentId, ...(mode === "run" && linked.model ? { model: linked.model } : {}) });
+    setLinked(null);
+  };
 
   if (!companyId) return null;
 
@@ -420,6 +430,32 @@ export function Terminals() {
               </ul>
             </section>
           ) : null}
+
+          {linked ? (() => {
+            const tool = TERMINAL_TOOLS.find((candidate) => candidate.id === linked.toolId)!;
+            const ready = linked.toolId === "shell" || Boolean(installed.get(linked.toolId));
+            return (
+              <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4" data-testid="terminals-linked-tool">
+                <div className="flex items-center gap-2">
+                  <ToolLogo tool={tool} className="size-5" />
+                  <h2 className="text-sm font-semibold">{tool.label}</h2>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {!ready
+                    ? "It isn't on this device yet: Install downloads and sets it up first."
+                    : linked.model
+                      ? `Opens with ${modelDisplayName(linked.model)}, the agent's model.`
+                      : "Opens in a terminal on this device."}
+                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setLinked(null)}>Not now</Button>
+                  <Button size="sm" onClick={openLinked} disabled={start.isPending || !relayReady} data-testid="terminals-linked-open">
+                    {ready ? <Play /> : null} {ready ? "Open" : "Install"}
+                  </Button>
+                </div>
+              </div>
+            );
+          })() : null}
 
           <FreeModelCheck models={freeListed} />
 

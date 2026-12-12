@@ -191,10 +191,19 @@ describe("Terminals page", () => {
     expect(tile("shell").disabled).toBe(true);
   });
 
-  it("opens an agent's tool with the agent's model from its link", async () => {
+  it("shows an agent's tool from its link, and opens it with the agent's model when asked", async () => {
     search.value = new URLSearchParams({ tool: "claude", agent: "6f1c2c0e-7d55-4a60-9a8f-3f2f8b2d4c11", model: "claude-sonnet-4-6" });
     await render();
 
+    const card = await vi.waitFor(() => {
+      const found = host.querySelector("[data-testid=terminals-linked-tool]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    // Nothing starts from a link alone: another app on the phone can open one.
+    expect(api.start).not.toHaveBeenCalled();
+    expect(card.textContent).toContain("Claude Code");
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=terminals-linked-open]")!.click());
     await vi.waitFor(() => expect(api.start).toHaveBeenCalled());
     expect(api.start).toHaveBeenCalledWith("company-1", expect.objectContaining({
       toolId: "claude",
@@ -202,6 +211,20 @@ describe("Terminals page", () => {
       agentId: "6f1c2c0e-7d55-4a60-9a8f-3f2f8b2d4c11",
       model: "claude-sonnet-4-6",
     }));
+  });
+
+  it("installs a linked tool that isn't on the device only when Install is tapped", async () => {
+    search.value = new URLSearchParams({ tool: "codex" });
+    await render();
+    const open = await vi.waitFor(() => {
+      const found = host.querySelector<HTMLButtonElement>("[data-testid=terminals-linked-open]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(open.textContent).toContain("Install");
+    expect(api.start).not.toHaveBeenCalled();
+    await act(async () => open.click());
+    await vi.waitFor(() => expect(api.start).toHaveBeenCalledWith("company-1", expect.objectContaining({ toolId: "codex", mode: "install" })));
   });
 
   it("lists IMY with its free models, and opens it with the exact model picked", async () => {
@@ -378,6 +401,12 @@ describe("Terminals page", () => {
     search.value = new URLSearchParams({ tool: "claude", model: "bad model; rm -rf /" });
     await render();
 
+    const open = await vi.waitFor(() => {
+      const found = host.querySelector<HTMLButtonElement>("[data-testid=terminals-linked-open]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await act(async () => open.click());
     await vi.waitFor(() => expect(api.start).toHaveBeenCalled());
     expect(api.start.mock.calls[0]![1]).not.toHaveProperty("model");
   });
