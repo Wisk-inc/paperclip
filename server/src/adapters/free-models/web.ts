@@ -6,6 +6,26 @@
 import { lookup } from "node:dns/promises";
 import { findElements, firstElementInner, removeBetween, removeElements, withoutTags } from "./markup.js";
 import { isIP } from "node:net";
+import { guardedLookup, publicRequest } from "./public-http.js";
+
+/**
+ * A tool's time limit, on top of the run's own stop. A run always passes
+ * its stop signal, and the limit used to apply only without one: a site that
+ * never answered held the agent's step (and the phone's connection) for good.
+ */
+function withDeadline(signal: AbortSignal | undefined, ms: number) {
+  const timer = AbortSignal.timeout(ms);
+  return {
+    signal: signal ? AbortSignal.any([signal, timer]) : timer,
+    /** The limit ended it, not the run's stop. */
+    timedOut: () => timer.aborted && !signal?.aborted,
+    /** The limit in words ("20 seconds"). */
+    seconds: (() => {
+      const count = Math.max(1, Math.round(ms / 1000));
+      return count === 1 ? "1 second" : `${count} seconds`;
+    })(),
+  };
+}
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36";
 const DEFAULT_RESULTS = 8;
@@ -145,10 +165,11 @@ export async function webSearch(query: string, limit = DEFAULT_RESULTS, signal?:
   let answered = false;
   for (const source of SEARCH_SOURCES) {
     let parsed: WebSearchResult[];
+    const limit = withDeadline(signal, 20_500);
     try {
       const response = await fetch(source.url(query), {
         headers: { "user-agent": UA, accept: source.accept },
-        signal: signal ?? AbortSignal.timeout(20_500),
+        signal: limit.signal,
       });
       const body = await response.text();
       if (!response.ok || isSearchChallenge(body)) {
@@ -159,7 +180,8 @@ export async function webSearch(query: string, limit = DEFAULT_RESULTS, signal?:
     } catch (error) {
       // The caller's own stop (an aborted signal) ends the search at once.
       if (signal?.aborted) throw error;
-      failures.push(`${source.name}: ${error instanceof Error ? error.message : String(error)}`);
+      if (limit.timedOut()) failures.push(`${source.name} did not answer within ${limit.seconds}`);
+      else failures.push(`${source.name}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     const seen = new Set<string>();
@@ -285,18 +307,32 @@ export function privateAddress(address: string): boolean {
 async function assertPublicUrl(url: URL): Promise<void> {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("URL must start with http:// or https://");
   const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  // A name that can't be looked up is refused here, not let through: the
+  // connection resolves it again (checking each address then, see
+  // public-http.ts), and a failed lookup used to skip this check.
   const addresses = isIP(host) ? [host]
     : host === "localhost" || host.endsWith(".localhost") ? ["127.0.0.1"]
-    : (await lookup(host, { all: true }).catch(() => [])).map((entry) => entry.address);
+    : (await lookup(host, { all: true }).catch((error: NodeJS.ErrnoException) => {
+        throw new Error(`Could not find ${url.host}${error.code ? ` (${error.code})` : ""}.`);
+      })).map((entry) => entry.address);
+  if (addresses.length === 0) throw new Error(`Could not find ${url.host}.`);
   if (addresses.some(privateAddress)) throw new Error(`${url.host} is on this device or a private network; the web tools only open public sites.`);
 }
+
+/** The connection-time address check every web-tool request uses. */
+const PUBLIC_LOOKUP = guardedLookup(privateAddress);
+
+/** How the web tools reach a site (tests stand in for it). */
+export const webTransport = {
+  request: (url: URL, init: { headers: Record<string, string>; signal: AbortSignal }): Promise<Response> => publicRequest(url, { ...init, lookup: PUBLIC_LOOKUP }),
+};
 
 /** A GET that follows redirects itself, checking that each hop is a public site before connecting to it. */
 async function fetchPublic(url: string, init: { headers: Record<string, string>; signal: AbortSignal }): Promise<{ response: Response; url: string }> {
   let current = new URL(url);
   for (let hop = 0; ; hop += 1) {
     await assertPublicUrl(current);
-    const response = await fetch(current.toString(), { ...init, redirect: "manual" });
+    const response = await webTransport.request(current, init);
     const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
     if (!location) return { response, url: current.toString() };
     await response.body?.cancel().catch(() => undefined);
@@ -369,12 +405,22 @@ export function linkMatcher(pattern: string): (text: string) => boolean {
 export async function webFetch(
   url: string,
   signal?: AbortSignal,
-  options: { mode?: "text" | "raw"; offset?: number; maxChars?: number } = {},
+  options: { mode?: "text" | "raw"; offset?: number; maxChars?: number; timeoutMs?: number } = {},
 ): Promise<WebPage> {
+  const limit = withDeadline(signal, options.timeoutMs ?? 29_250);
+  try {
+    return await fetchPage(url, limit.signal, options);
+  } catch (error) {
+    if (limit.timedOut()) throw new Error(`${hostOf(url) || url} did not answer within ${limit.seconds}.`);
+    throw error;
+  }
+}
+
+async function fetchPage(url: string, signal: AbortSignal, options: { mode?: "text" | "raw"; offset?: number; maxChars?: number }): Promise<WebPage> {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL must start with http:// or https://");
   const { response, url: pageUrl } = await fetchPublic(url, {
     headers: { "user-agent": UA, accept: options.mode === "raw" ? "*/*" : "text/html,application/xhtml+xml,application/json,text/plain,*/*;q=0.5" },
-    signal: signal ?? AbortSignal.timeout(29_250),
+    signal,
   });
   if (!response.ok) throw new Error(`The page answered ${response.status}`);
   const type = (response.headers.get("content-type") ?? "").toLowerCase();
@@ -513,12 +559,18 @@ export async function webCrawl(
 }
 
 /** Download a file as bytes (up to 20 MB), for saving into the agent's workspace. */
-export async function webDownload(url: string, signal?: AbortSignal): Promise<{ url: string; bytes: Uint8Array; contentType: string }> {
+export async function webDownload(url: string, signal?: AbortSignal, options: { timeoutMs?: number } = {}): Promise<{ url: string; bytes: Uint8Array; contentType: string }> {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL must start with http:// or https://");
-  const { response, url: fileUrl } = await fetchPublic(url, { headers: { "user-agent": UA, accept: "*/*" }, signal: signal ?? AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`The file answered ${response.status}`);
-  const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) throw new Error("That file is over 20 MB.");
-  const bytes = await readBody(response, MAX_DOWNLOAD_BYTES, "That file is over 20 MB.");
-  return { url: fileUrl, bytes, contentType: (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]! };
+  const limit = withDeadline(signal, options.timeoutMs ?? 60_000);
+  try {
+    const { response, url: fileUrl } = await fetchPublic(url, { headers: { "user-agent": UA, accept: "*/*" }, signal: limit.signal });
+    if (!response.ok) throw new Error(`The file answered ${response.status}`);
+    const declared = Number(response.headers.get("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) throw new Error("That file is over 20 MB.");
+    const bytes = await readBody(response, MAX_DOWNLOAD_BYTES, "That file is over 20 MB.");
+    return { url: fileUrl, bytes, contentType: (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]! };
+  } catch (error) {
+    if (limit.timedOut()) throw new Error(`${hostOf(url) || url} did not answer within ${limit.seconds}.`);
+    throw error;
+  }
 }

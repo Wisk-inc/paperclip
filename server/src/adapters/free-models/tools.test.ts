@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PuterHttpError } from "@paperclipai/shared/puter-ai";
 import { runFreeTool, type FreeToolContext, type FreeToolToggles } from "./tools.js";
+import { webTransport } from "./web.js";
 
 let tmp: string;
 let work: string;
@@ -16,6 +17,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
@@ -39,7 +41,9 @@ function stubWeb(body: string | Uint8Array<ArrayBuffer>, contentType = "applicat
     Object.defineProperty(response, "url", { value: String(input) });
     return response;
   });
+  // Searches use fetch() itself; pages and downloads go through webTransport.
   vi.stubGlobal("fetch", fetch);
+  vi.spyOn(webTransport, "request").mockImplementation((url) => fetch(String(url)));
   return fetch;
 }
 

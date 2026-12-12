@@ -3,7 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { lookup } = vi.hoisted(() => ({ lookup: vi.fn(async (host: string) => [{ address: host === "metadata.evil.test" ? "169.254.169.254" : "93.184.216.34", family: 4 }]) }));
 vi.mock("node:dns/promises", () => ({ lookup }));
 
-const { isSearchChallenge, linkMatcher, pageLinks, parseBingRss, privateAddress, readableText, webCrawl, webDownload, webFetch, webSearch } = await import("./web.js");
+const { isSearchChallenge, linkMatcher, pageLinks, parseBingRss, privateAddress, readableText, webCrawl, webDownload, webFetch, webSearch, webTransport } = await import("./web.js");
+
+/** Answers the web tools' requests with `fetch` (searches use fetch() itself; pages and downloads go through webTransport). */
+function answerWith(fetch: (input: string, init?: RequestInit) => Promise<Response>) {
+  vi.stubGlobal("fetch", fetch);
+  vi.spyOn(webTransport, "request").mockImplementation((url, init) => fetch(String(url), init));
+}
 
 type Hop = { status?: number; location?: string; body?: string | Uint8Array<ArrayBuffer>; contentType?: string; contentLength?: string };
 
@@ -22,11 +28,11 @@ function stubFetch(hops: Hop[] | ((url: string) => Hop)) {
     Object.defineProperty(response, "url", { value: url });
     return response;
   });
-  vi.stubGlobal("fetch", fetch);
+  answerWith(fetch);
   return seen;
 }
 
-afterEach(() => { vi.unstubAllGlobals(); lookup.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); lookup.mockClear(); });
 
 describe("readable page text", () => {
   it("keeps the article and drops the site around it", () => {
@@ -127,7 +133,7 @@ describe("streaming size caps", () => {
       Object.defineProperty(response, "url", { value: String(input) });
       return response;
     });
-    vi.stubGlobal("fetch", fetch);
+    answerWith(fetch);
     await expect(webDownload("https://example.com/huge.bin")).rejects.toThrow(/20 MB/);
   });
 
@@ -233,5 +239,42 @@ describe("web search sources", () => {
     }));
     await expect(webSearch("jamaica", 8, controller.signal)).rejects.toThrow(/aborted/);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("time limits and addresses that can't be checked", () => {
+  /** A site that never answers: the request ends only when its signal does. */
+  function neverAnswers() {
+    return vi.spyOn(webTransport, "request").mockImplementation(
+      (_url, init) => new Promise<Response>((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true })),
+    );
+  }
+
+  it("keep the tool's time limit when the run passes its own stop, as a run always does", async () => {
+    neverAnswers();
+    const run = new AbortController();
+    const started = Date.now();
+    await expect(webFetch("https://slow.example/page", run.signal, { timeoutMs: 300 })).rejects.toThrow("slow.example did not answer within 1 second.");
+    await expect(webDownload("https://slow.example/file.zip", run.signal, { timeoutMs: 300 })).rejects.toThrow("slow.example did not answer within 1 second.");
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+
+  it("still end at once when the run is stopped, saying so rather than blaming the site", async () => {
+    neverAnswers();
+    const run = new AbortController();
+    const fetching = webFetch("https://slow.example/page", run.signal, { timeoutMs: 60_000 });
+    setTimeout(() => run.abort(), 50);
+    const error = await fetching.catch((caught: unknown) => caught as Error);
+    expect(error).toBeInstanceOf(Error);
+    expect(String((error as Error).message)).not.toContain("did not answer");
+  });
+
+  it("refuse a host whose name can't be looked up, instead of letting the connection look again", async () => {
+    const request = vi.spyOn(webTransport, "request");
+    lookup.mockRejectedValueOnce(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }));
+    await expect(webFetch("http://guard-lookup-fails.invalid/secret")).rejects.toThrow("Could not find guard-lookup-fails.invalid (ENOTFOUND).");
+    lookup.mockResolvedValueOnce([]);
+    await expect(webFetch("http://no-address.example/secret")).rejects.toThrow("Could not find no-address.example.");
+    expect(request).not.toHaveBeenCalled();
   });
 });
