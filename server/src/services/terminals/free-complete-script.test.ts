@@ -20,6 +20,13 @@ globalThis.fetch = async (_url, init) => {
   if (process.env.FREE_STUB_MODE === "refuse") {
     return new Response(JSON.stringify({ code: "upstream_auth_failed", message: "only available on another plan (" + process.env.PUTER_AUTH_TOKEN + ")" }), { status: 403 });
   }
+  if (process.env.FREE_STUB_MODE === "long") {
+    // A big compiled program: 300 KB of text, more than a pipe holds at once.
+    const piece = { type: "text", text: "x".repeat(1000) };
+    const long = Array.from({ length: 300 }, () => JSON.stringify(piece));
+    long.push(JSON.stringify({ type: "usage", usage: { prompt: 9, completion: 4 } }));
+    return new Response(long.join("\\n") + "\\n", { headers: { "content-type": "application/x-ndjson" } });
+  }
   const lines = [{ type: "text", text: '{"status": ' }, { type: "text", text: '"ok"}' }, { type: "usage", usage: { prompt: 9, completion: 4 } }];
   return new Response(lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n", { headers: { "content-type": "application/x-ndjson" } });
 };
@@ -56,6 +63,13 @@ async function bridge(stdin: string, mode = "reply") {
 }
 
 describe("IMY free-models bridge", () => {
+  it("sends a reply larger than the pipe holds whole, as JSON IMY can read", async () => {
+    const result = await bridge(JSON.stringify({ op: "complete", model: PUTER_DEFAULT_MODEL, system: "Compile.", messages: [{ role: "user", content: "big program" }] }), "long");
+    expect(result.code).toBe(0);
+    expect(result.reply.ok).toBe(true);
+    expect(result.reply.text).toHaveLength(300_000);
+  });
+
   it("answers one completion with the system prompt first and the exact model", async () => {
     const model = PUTER_MODELS["deepseek-flash"];
     const { code, reply, requests, out, err } = await bridge(

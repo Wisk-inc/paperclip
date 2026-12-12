@@ -24,7 +24,9 @@ const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 // A content-safety classifier, not a model that writes code.
 const NOT_FOR_CODE = new Set(["nemotron-safety"]);
 
-const answer = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+// Resolves once the line has left: a reply larger than the pipe holds (64 KiB)
+// is written in parts, and exiting before that cut it, so IMY read broken JSON.
+const answer = (value) => new Promise((resolve) => process.stdout.write(`${JSON.stringify(value)}\n`, () => resolve()));
 const fail = (kind, message) => answer({ ok: false, error: { kind, message: String(message).slice(0, 400) } });
 
 const labelOf = (id) => {
@@ -72,16 +74,16 @@ let request;
 try {
   request = await readRequest();
 } catch (error) {
-  fail("bad_request", `IMY sent a request the bridge can't read: ${error?.message ?? error}`);
+  await fail("bad_request", `IMY sent a request the bridge can't read: ${error?.message ?? error}`);
   process.exit(0);
 }
 
 if (request?.op === "models") {
-  answer({ ok: true, models: models() });
+  await answer({ ok: true, models: models() });
   process.exit(0);
 }
 if (request?.op !== "complete") {
-  fail("bad_request", `unknown op ${JSON.stringify(request?.op)}`);
+  await fail("bad_request", `unknown op ${JSON.stringify(request?.op)}`);
   process.exit(0);
 }
 
@@ -90,7 +92,7 @@ let messages;
 try {
   messages = messagesFrom(request);
 } catch (error) {
-  fail("bad_request", error.message);
+  await fail("bad_request", error.message);
   process.exit(0);
 }
 
@@ -105,13 +107,13 @@ try {
       stopReason = event.stopReason ?? null;
     }
   }
-  answer({ ok: true, text, model, usage, stopReason });
+  await answer({ ok: true, text, model, usage, stopReason });
 } catch (error) {
   if (error instanceof PuterHttpError) {
     const why = error.upstream ? `: ${error.upstream}` : "";
-    fail(error.kind, `${labelOf(model)} could not answer (${error.status}${why}). Try again, or pick another free model.`);
+    await fail(error.kind, `${labelOf(model)} could not answer (${error.status}${why}). Try again, or pick another free model.`);
   } else {
-    fail(errorKind(error), `${labelOf(model)} could not answer: ${error?.message ?? error}`);
+    await fail(errorKind(error), `${labelOf(model)} could not answer: ${error?.message ?? error}`);
   }
 }
 process.exit(0);
