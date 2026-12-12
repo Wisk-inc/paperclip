@@ -5,6 +5,9 @@ import {
   activityLog,
   agentApiKeys,
   agents,
+  approvals,
+  budgetIncidents,
+  budgetPolicies,
   chatEndpoints,
   companies,
   costEvents,
@@ -28,6 +31,7 @@ import {
 } from "./helpers/embedded-postgres.js";
 import { HttpError } from "../errors.js";
 import { agentService } from "../services/agents.js";
+import { budgetService } from "../services/budgets.js";
 
 const embeddedPostgresSupport = await getEmbeddedPostgresTestSupport();
 const describeEmbeddedPostgres = embeddedPostgresSupport.supported ? describe : describe.skip;
@@ -50,6 +54,9 @@ describeEmbeddedPostgres("agentService.remove referential integrity", () => {
   }, 20_000);
 
   afterEach(async () => {
+    await db.delete(budgetIncidents);
+    await db.delete(budgetPolicies);
+    await db.delete(approvals);
     await db.delete(chatEndpoints);
     await db.delete(toolConnections);
     await db.delete(toolApplications);
@@ -325,5 +332,45 @@ describeEmbeddedPostgres("agentService.remove referential integrity", () => {
       details: { code: "agent_assigned_to_chat_endpoint" },
     });
     expect(await db.select().from(agents).where(eq(agents.id, agentId))).toHaveLength(1);
+  });
+
+  // The budget of a removed agent stayed (nothing ties a policy's scope to the agent row), and
+  // every budget view of the company (Home, Inbox, Costs) then answered "Agent not found".
+  it("removes the agent's budget, its incidents and its pending override, and the budget view still loads", async () => {
+    const { companyId, agentId } = await seedCompanyAndAgent();
+    const otherAgentId = randomUUID();
+    await db.insert(agents).values({ id: otherAgentId, companyId, name: "Stays", role: "engineer", status: "idle", adapterType: "claude_local", adapterConfig: {}, runtimeConfig: {}, permissions: {} });
+    const [policy] = await db.insert(budgetPolicies).values({ companyId, scopeType: "agent", scopeId: agentId, windowKind: "calendar_month_utc", amount: 500 }).returning();
+    const [kept] = await db.insert(budgetPolicies).values({ companyId, scopeType: "agent", scopeId: otherAgentId, windowKind: "calendar_month_utc", amount: 700 }).returning();
+    const [approval] = await db.insert(approvals).values({ companyId, type: "budget_override_required", payload: { scopeType: "agent", scopeId: agentId } }).returning();
+    const now = new Date();
+    await db.insert(budgetIncidents).values({
+      companyId, policyId: policy!.id, scopeType: "agent", scopeId: agentId, metric: "billed_cents", windowKind: "calendar_month_utc",
+      windowStart: now, windowEnd: now, thresholdType: "hard", amountLimit: 500, amountObserved: 650, approvalId: approval!.id,
+    });
+
+    await svc.remove(agentId);
+
+    expect(await db.select().from(budgetPolicies).where(eq(budgetPolicies.scopeId, agentId))).toHaveLength(0);
+    expect(await db.select().from(budgetIncidents).where(eq(budgetIncidents.scopeId, agentId))).toHaveLength(0);
+    const [closed] = await db.select().from(approvals).where(eq(approvals.id, approval!.id));
+    expect(closed).toMatchObject({ status: "cancelled", decisionNote: "Probe was removed." });
+    const overview = await budgetService(db).overview(companyId);
+    expect(overview.policies.map((row) => row.policyId)).toEqual([kept!.id]);
+  });
+
+  it("still shows the company's budgets when a policy outlived its agent (removed before this was fixed)", async () => {
+    const { companyId, agentId } = await seedCompanyAndAgent();
+    const gone = randomUUID();
+    const [orphan] = await db.insert(budgetPolicies).values({ companyId, scopeType: "agent", scopeId: gone, windowKind: "calendar_month_utc", amount: 100 }).returning();
+    const [kept] = await db.insert(budgetPolicies).values({ companyId, scopeType: "agent", scopeId: agentId, windowKind: "calendar_month_utc", amount: 300 }).returning();
+    const now = new Date();
+    await db.insert(budgetIncidents).values({
+      companyId, policyId: orphan!.id, scopeType: "agent", scopeId: gone, metric: "billed_cents", windowKind: "calendar_month_utc",
+      windowStart: now, windowEnd: now, thresholdType: "soft", amountLimit: 100, amountObserved: 90,
+    });
+    const overview = await budgetService(db).overview(companyId);
+    expect(overview.policies.map((row) => row.policyId)).toEqual([kept!.id]);
+    expect(overview.activeIncidents).toEqual([]);
   });
 });

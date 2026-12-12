@@ -14,6 +14,8 @@ import {
   approvalComments,
   approvals,
   assets,
+  budgetIncidents,
+  budgetPolicies,
   chatEndpoints,
   companySkillTestRuns,
   costEvents,
@@ -1302,6 +1304,26 @@ export function agentService(db: Db) {
         await tx.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, id));
         await tx.delete(agentApiKeys).where(eq(agentApiKeys.agentId, id));
         await tx.delete(agentRuntimeState).where(eq(agentRuntimeState.agentId, id));
+        // Its budget goes with it. A policy or incident left for a removed agent
+        // (nothing ties their scope to the agent row) made every budget view of
+        // the company (Home, Inbox, Costs) answer "Agent not found", and a
+        // pending budget override for it could never be settled.
+        const agentBudgetScope = (table: typeof budgetPolicies | typeof budgetIncidents) =>
+          and(eq(table.companyId, existing.companyId), eq(table.scopeType, "agent"), eq(table.scopeId, id));
+        const agentIncidents = await tx
+          .select({ approvalId: budgetIncidents.approvalId })
+          .from(budgetIncidents)
+          .where(agentBudgetScope(budgetIncidents));
+        const overrideApprovalIds = agentIncidents.flatMap((incident) => (incident.approvalId ? [incident.approvalId] : []));
+        if (overrideApprovalIds.length > 0) {
+          const closedAt = new Date();
+          await tx
+            .update(approvals)
+            .set({ status: "cancelled", decisionNote: `${existing.name} was removed.`, decidedAt: closedAt, updatedAt: closedAt })
+            .where(and(inArray(approvals.id, overrideApprovalIds), inArray(approvals.status, ["pending", "revision_requested"])));
+        }
+        await tx.delete(budgetIncidents).where(agentBudgetScope(budgetIncidents));
+        await tx.delete(budgetPolicies).where(agentBudgetScope(budgetPolicies));
         const deleted = await tx
           .delete(agents)
           .where(eq(agents.id, id))

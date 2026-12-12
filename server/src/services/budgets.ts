@@ -22,7 +22,7 @@ import type {
   BudgetThresholdType,
   BudgetWindowKind,
 } from "@paperclipai/shared";
-import { notFound, unprocessable } from "../errors.js";
+import { HttpError, notFound, unprocessable } from "../errors.js";
 import { logActivity } from "./activity-log.js";
 
 type ScopeRecord = {
@@ -77,6 +77,20 @@ function budgetStatusFromObserved(
 function normalizeScopeName(scopeType: BudgetScopeType, name: string) {
   if (scopeType === "company") return name;
   return name.trim().length > 0 ? name : scopeType;
+}
+
+/**
+ * The scope a policy or incident is for, or null when it is gone. A removed
+ * agent (or project) used to leave its policy behind, and every budget view
+ * of the company (Home, Inbox, Costs) then answered "Agent not found".
+ */
+async function findScopeRecord(db: Db, scopeType: BudgetScopeType, scopeId: string): Promise<ScopeRecord | null> {
+  try {
+    return await resolveScopeRecord(db, scopeType, scopeId);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 async function resolveScopeRecord(db: Db, scopeType: BudgetScopeType, scopeId: string): Promise<ScopeRecord> {
@@ -365,8 +379,8 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
       .orderBy(desc(budgetPolicies.updatedAt));
   }
 
-  async function buildPolicySummary(policy: PolicyRow): Promise<BudgetPolicySummary> {
-    const scope = await resolveScopeRecord(db, policy.scopeType as BudgetScopeType, policy.scopeId);
+  async function buildPolicySummary(policy: PolicyRow, knownScope?: ScopeRecord): Promise<BudgetPolicySummary> {
+    const scope = knownScope ?? await resolveScopeRecord(db, policy.scopeType as BudgetScopeType, policy.scopeId);
     const observedAmount = await computeObservedAmount(db, policy);
     const { start, end } = resolveWindow(policy.windowKind as BudgetWindowKind);
     const amount = policy.isActive ? policy.amount : 0;
@@ -529,9 +543,11 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
       : [];
     const approvalStatusById = new Map(approvalRows.map((row) => [row.id, row.status]));
 
-    return Promise.all(
-      rows.map(async (row) => {
-        const scope = await resolveScopeRecord(db, row.scopeType as BudgetScopeType, row.scopeId);
+    const hydrated = await Promise.all(
+      rows.map(async (row): Promise<BudgetIncident | null> => {
+        const scope = await findScopeRecord(db, row.scopeType as BudgetScopeType, row.scopeId);
+        // An incident of a removed agent or project is not shown.
+        if (!scope) return null;
         return {
           id: row.id,
           companyId: row.companyId,
@@ -555,6 +571,7 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
         };
       }),
     );
+    return hydrated.filter((incident): incident is BudgetIncident => incident !== null);
   }
 
   return {
@@ -692,7 +709,11 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
 
     overview: async (companyId: string): Promise<BudgetOverview> => {
       const rows = await listPolicyRows(companyId);
-      const policies = await Promise.all(rows.map((row) => buildPolicySummary(row)));
+      // A policy of a removed agent or project is left out, not an error for the whole company.
+      const policies = (await Promise.all(rows.map(async (row) => {
+        const scope = await findScopeRecord(db, row.scopeType as BudgetScopeType, row.scopeId);
+        return scope ? buildPolicySummary(row, scope) : null;
+      }))).filter((policy): policy is BudgetPolicySummary => policy !== null);
       const activeIncidentRows = await db
         .select()
         .from(budgetIncidents)
