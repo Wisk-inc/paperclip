@@ -64,8 +64,14 @@ function trustedOriginsForRequest(req: Request) {
  */
 export function trustedBoardMutationOrigin(req: Request): string | null {
   const allowedOrigins = trustedOriginsForRequest(req);
-  const origin = parseOrigin(req.header("origin"));
-  if (origin && allowedOrigins.has(origin)) return origin;
+  const rawOrigin = req.header("origin");
+  if (rawOrigin !== undefined) {
+    // A request that names its origin is judged by it alone. A sandboxed
+    // frame sends `Origin: null` with its page's Referer, which is this site,
+    // and passed on that Referer as Automa's own page.
+    const origin = parseOrigin(rawOrigin);
+    return origin && allowedOrigins.has(origin) ? origin : null;
+  }
 
   const refererOrigin = parseOrigin(req.header("referer"));
   if (refererOrigin && allowedOrigins.has(refererOrigin)) return refererOrigin;

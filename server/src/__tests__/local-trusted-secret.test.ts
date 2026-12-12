@@ -64,6 +64,23 @@ describe("local trusted secret", () => {
     expect((await request(app).post("/mutate").set("Origin", "http://127.0.0.1:3100").set("Host", "127.0.0.1:3100").send({})).status).toBe(200);
     expect((await request(app).post("/mutate").set("Origin", "null").send({})).status).toBe(403);
     expect((await request(app).post("/mutate").set("Origin", "https://evil.example").send({})).status).toBe(403);
+    // A sandboxed frame sends Origin "null" with its page's Referer, which is this site.
+    expect((await request(app).post("/mutate").set("Host", "127.0.0.1:3100").set("Origin", "null").set("Referer", "http://127.0.0.1:3100/studio/app").send({})).status).toBe(403);
+  });
+
+  it("lets the live sockets take the configured public address, behind a proxy", () => {
+    const saved = process.env.PAPERCLIP_PUBLIC_URL;
+    process.env.PAPERCLIP_PUBLIC_URL = "https://automa.example.com";
+    try {
+      // The proxy reaches Automa as an internal name.
+      expect(originMatchesHost("https://automa.example.com", "automa-internal:3100")).toBe(true);
+      expect(originMatchesHost("http://automa.example.com", "automa-internal:3100")).toBe(false);
+      expect(originMatchesHost("https://evil.example", "automa-internal:3100")).toBe(false);
+      expect(originMatchesHost("null", "automa-internal:3100")).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.PAPERCLIP_PUBLIC_URL;
+      else process.env.PAPERCLIP_PUBLIC_URL = saved;
+    }
   });
 
   it("matches a socket's Origin against the host it reached", () => {

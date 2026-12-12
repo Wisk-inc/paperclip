@@ -98,7 +98,26 @@ export function originMatchesHost(origin: HeaderValue, host: HeaderValue): boole
   const originHost = url.hostname.toLowerCase();
   const originPort = url.port || defaultPort;
   const [hostName, hostPort] = splitHost(hostValue);
-  return originHost === hostName && originPort === (hostPort ?? defaultPort);
+  if (originHost === hostName && originPort === (hostPort ?? defaultPort)) return true;
+  return originIsPublicUrl(url);
+}
+
+/**
+ * The address the operator configured for Automa (PAPERCLIP_PUBLIC_URL):
+ * behind a proxy the Host that reaches Automa is often an internal name, and
+ * the board's live sockets were refused there, as the mutation guard is not.
+ */
+function originIsPublicUrl(origin: URL): boolean {
+  const configured = process.env.PAPERCLIP_PUBLIC_URL?.trim();
+  if (!configured) return false;
+  let publicUrl: URL;
+  try {
+    publicUrl = new URL(configured);
+  } catch {
+    return false;
+  }
+  const port = (url: URL) => url.port || (url.protocol === "https:" ? "443" : "80");
+  return publicUrl.protocol === origin.protocol && publicUrl.hostname.toLowerCase() === origin.hostname.toLowerCase() && port(publicUrl) === port(origin);
 }
 
 function splitHost(host: string): [string, string | null] {

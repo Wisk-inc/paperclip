@@ -89,8 +89,10 @@ script scoped to the connect and server origins, and inline in the HTML the
 app serves). A sandboxed preview has an opaque origin and never gets the key;
 a call without it does nothing. Previews are also served with
 `Content-Security-Policy: sandbox` (no `allow-same-origin`), so their requests
-are cross-site: the app key cookie is `SameSite=Strict` and is not sent, and
-a mutation with `Origin: null` is refused.
+are cross-site: the app key cookie is `SameSite=Lax` (Strict would be left
+off a connector's sign-in coming back from the provider's site), so it is not
+sent with a frame's fetches or forms, and a mutation with `Origin: null` is
+refused, whatever its Referer says.
 
 **What if the server you connected to is malicious?** It gets what the page
 can ask the bridge for: the device name and install id, a Google sign-in token
