@@ -718,6 +718,11 @@ second-line\" status=401`,
         LOGIN_BASE_URL: { type: "plain", value: "https://user:pass@gateway.example.com" },
         TOKEN_ENDPOINT: { type: "plain", value: "https://gateway.example.com/?api_key=sk-123" },
         API_KEY: { type: "plain", value: "https://looks-like-a-url.example.com" },
+        // A key in the path, or after #, was shown as written.
+        WEBHOOK_ENDPOINT: { type: "plain", value: "https://hooks.example.com/services/T0001/B0002/x8Kq2mZp4Lr7Vt9Nw3Yd" },
+        BOT_API_URL: "https://api.example.com/bot123456789:AAFz9kQx7RmPq2LwYt5Vn/",
+        HASH_BASE_URL: { type: "plain", value: "https://gateway.example.com/v1#token=sk-456" },
+        GOOGLE_API_BASE: { type: "plain", value: "https://generativelanguage.googleapis.com/v1beta/openai/" },
       },
     });
     expect(result.env).toEqual({
@@ -726,6 +731,10 @@ second-line\" status=401`,
       LOGIN_BASE_URL: { type: "plain", value: "***REDACTED***" },
       TOKEN_ENDPOINT: { type: "plain", value: "***REDACTED***" },
       API_KEY: { type: "plain", value: "***REDACTED***" },
+      WEBHOOK_ENDPOINT: { type: "plain", value: "***REDACTED***" },
+      BOT_API_URL: { type: "plain", value: "***REDACTED***" },
+      HASH_BASE_URL: { type: "plain", value: "***REDACTED***" },
+      GOOGLE_API_BASE: { type: "plain", value: "https://generativelanguage.googleapis.com/v1beta/openai/" },
     });
   });
 

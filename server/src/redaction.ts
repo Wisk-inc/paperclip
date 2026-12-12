@@ -962,12 +962,17 @@ export function redactEventPayload(
 
 const ENDPOINT_ENV_KEY_RE = /(?:_BASE_URL|_API_BASE|_ENDPOINT|_API_URL)$/;
 const SECRET_QUERY_PARAM_RE = /(?:key|token|secret|password|sig|signature|auth)/i;
+/**
+ * A path part that may be a key: long, letters and digits mixed (a webhook's
+ * secret path, a bot token, an account's key in the URL).
+ */
+const KEY_LIKE_PATH_SEGMENT_RE = /^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_\-.:~%+=]{16,}$/;
 
 /**
  * An endpoint address is shown as written, so people can see which server an
  * agent talks to; it stayed "***REDACTED***" like a key. Only a plain URL
- * qualifies: one carrying a login, or a query parameter that looks like a
- * credential, is still hidden.
+ * qualifies: one carrying a login, a query parameter that looks like a
+ * credential, a key-like part of its path, or a fragment is still hidden.
  */
 function isPublicEndpointValue(key: string, value: unknown): value is string {
   if (!ENDPOINT_ENV_KEY_RE.test(key) || typeof value !== "string" || value.length > 2048) return false;
@@ -975,6 +980,10 @@ function isPublicEndpointValue(key: string, value: unknown): value is string {
     const url = new URL(value);
     if (url.protocol !== "https:" && url.protocol !== "http:") return false;
     if (url.username || url.password) return false;
+    // A key in the path (https://hooks.example.com/services/T0/B0/<key>,
+    // https://api.example.com/bot<token>/) or after # is hidden as well.
+    if (url.hash) return false;
+    if (url.pathname.split("/").some((segment) => KEY_LIKE_PATH_SEGMENT_RE.test(segment))) return false;
     return ![...url.searchParams.keys()].some((name) => SECRET_QUERY_PARAM_RE.test(name));
   } catch {
     return false;
