@@ -215,6 +215,22 @@ describe("Studio assistant loop", () => {
     expect(toolResults()[3]).toContain("You already ran write_file with exactly this input 3 times");
   });
 
+  it("hears back from a command that left a program running in the background, and is told how it can be ended", async () => {
+    const { reply } = await turn({
+      lead: [{ call: { name: "run_command", args: { command: "sleep 30 & echo $! > server.pid; echo started", timeout_seconds: 60 } } }, { content: "Started it." }],
+    });
+    // The step ends with the command's shell, not when the program in the background does.
+    expect(reply.text).toBe("Started it.");
+    const toolResult = requests.at(-1)!.messages.filter((message) => message.role === "tool").map((message) => String(message.content)).at(-1)!;
+    expect(toolResult).toContain("still running in the background");
+    expect(toolResult).toContain("Stop in the console");
+    expect(toolResult).toContain("exit code: 0");
+    const { existingStudioRuntime } = await import("../services/studio/runner.js");
+    const runtime = existingStudioRuntime(`loop-${workspace}`)!;
+    expect(runtime.state.commandsRunning).toBe(1);
+    expect(await runtime.stopCommands()).toBe(1);
+  });
+
   it("stops between tool calls when the person taps Stop", async () => {
     const { reply, files } = await turn({
       lead: [{ calls: [{ name: "run_command", args: { command: "sleep 5" } }, { name: "write_file", args: { path: "late.txt", content: "after Stop" } }] }],

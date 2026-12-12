@@ -1,4 +1,4 @@
-import { rmSync, type ReadStream } from "node:fs";
+import { readFileSync, rmSync, type ReadStream } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import net, { type AddressInfo } from "node:net";
@@ -52,10 +52,38 @@ async function fatalErrorsDuring(work: () => Promise<void>): Promise<Error[]> {
 function isAlive(pid: number) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
   }
+  // A program that ended but was never collected by its parent (a zombie:
+  // here the first process collects nothing) is not running.
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return !["Z", "X"].includes(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]!);
+  } catch {
+    return process.platform !== "linux";
+  }
+}
+
+/** Polls `check` until it holds or `ms` have passed; says whether it held. */
+async function waitUntil(check: () => boolean, ms: number) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) return false;
+    await sleep(25);
+  }
+  return true;
+}
+
+/** Waits for a command to write a process id into `file`, and returns it. */
+async function waitForPid(file: string) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const text = await readFile(file, "utf8").catch(() => "");
+    const pid = Number(text.trim());
+    if (pid > 0) return pid;
+    await sleep(25);
+  }
+  throw new Error(`${path.basename(file)} was never written`);
 }
 
 /** Asks for a path over a plain socket and resolves once `enough` bytes arrived; the socket stays open. */
@@ -143,6 +171,193 @@ describe("Studio runtime", () => {
     } finally {
       await runtime.dispose();
     }
+  });
+
+  describe("a program that ignores the request to stop", () => {
+    // The shell ends at once on Stop; a program it started ignores the
+    // request (as a server finishing its work can) and keeps running in the
+    // app's group. Stop used to wait for the shell alone.
+    const IGNORES_STOP = "(trap '' TERM; sleep 60 & echo $! > ignorer.pid; wait); echo done";
+
+    it("is ended by Stop once the grace period is over", async () => {
+      const runtime = new runner.StudioRuntime("ignores-stop");
+      let ignorer = 0;
+      try {
+        await runtime.start(root, IGNORES_STOP);
+        ignorer = await waitForPid(path.join(root, "ignorer.pid"));
+        expect(isAlive(ignorer)).toBe(true);
+        await runtime.stop();
+        expect(await waitUntil(() => !isAlive(ignorer), 1_000)).toBe(true);
+        expect(runtime.state.status).toBe("stopped");
+      } finally {
+        if (ignorer && isAlive(ignorer)) process.kill(ignorer, "SIGKILL");
+        await runtime.dispose();
+      }
+    }, 15_000);
+
+    it("is ended when Automa closes while the project is being deleted", async () => {
+      const runtime = runner.studioRuntime("closing-while-deleting");
+      let ignorer = 0;
+      try {
+        await runtime.start(root, IGNORES_STOP);
+        ignorer = await waitForPid(path.join(root, "ignorer.pid"));
+        // Deleting the project asks the app to stop and waits the grace period…
+        const deleting = runner.disposeStudioRuntime("closing-while-deleting");
+        await sleep(300);
+        expect(isAlive(ignorer)).toBe(true);
+        // …and Automa closes before that is over.
+        runner.killAllStudioProcessesNow();
+        expect(await waitUntil(() => !isAlive(ignorer), 1_000)).toBe(true);
+        await deleting;
+      } finally {
+        if (ignorer && isAlive(ignorer)) process.kill(ignorer, "SIGKILL");
+        await runtime.dispose();
+      }
+    }, 15_000);
+  });
+
+  describe("console commands", () => {
+    it("are done when their shell is, although a program they left running in the background keeps the output open", async () => {
+      const runtime = new runner.StudioRuntime("background-program");
+      let background = 0;
+      try {
+        const result = await within(runtime.exec(root, "sleep 60 & echo $! > background.pid; echo started", { timeoutMs: 30_000 }), 3_000, "still waiting");
+        expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+        expect((result as { output: string }).output).toContain("started");
+        background = await waitForPid(path.join(root, "background.pid"));
+        expect(isAlive(background)).toBe(true);
+        // It stays listed, so Stop in the console can still end it.
+        expect(runtime.state.commandsRunning).toBe(1);
+        expect(runtime.consoleTail(5)).toContain("left a program running in the background");
+        expect(await runtime.stopCommands()).toBe(1);
+        expect(await waitUntil(() => !isAlive(background), 1_000)).toBe(true);
+        expect(runtime.state.commandsRunning).toBe(0);
+      } finally {
+        if (background && isAlive(background)) process.kill(background, "SIGKILL");
+        await runtime.dispose();
+      }
+    });
+
+    it("are done when their shell is, although a program started in a session of its own keeps the output open", async () => {
+      const runtime = new runner.StudioRuntime("own-session");
+      let daemon = 0;
+      try {
+        const result = await within(runtime.exec(root, "setsid sleep 60 & echo $! > daemon.pid", { timeoutMs: 1_000 }), 3_000, "still waiting");
+        expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+        daemon = await waitForPid(path.join(root, "daemon.pid"));
+        // That program left the command's group: nothing of the command is left to list.
+        expect(await waitUntil(() => runtime.state.commandsRunning === 0, 3_000)).toBe(true);
+      } finally {
+        if (daemon && isAlive(daemon)) process.kill(daemon, "SIGKILL");
+        await runtime.dispose();
+      }
+    });
+
+    it("end at their time limit", async () => {
+      const runtime = new runner.StudioRuntime("time-limit");
+      let shell = 0;
+      try {
+        const started = Date.now();
+        const result = await within(runtime.exec(root, "echo $$ > shell.pid; sleep 60", { timeoutMs: 500 }), 3_000, "still waiting");
+        expect(result).toMatchObject({ exitCode: null, timedOut: true });
+        expect(Date.now() - started).toBeLessThan(2_500);
+        shell = Number((await readFile(path.join(root, "shell.pid"), "utf8")).trim());
+        expect(isAlive(shell)).toBe(false);
+        expect(runtime.consoleTail(3)).toContain("Stopped after 1 seconds.");
+        expect(runtime.state.commandsRunning).toBe(0);
+      } finally {
+        if (shell && isAlive(shell)) process.kill(shell, "SIGKILL");
+        await runtime.dispose();
+      }
+    });
+
+    it("end when the AI's Stop is tapped", async () => {
+      const runtime = new runner.StudioRuntime("ai-stop");
+      try {
+        const controller = new AbortController();
+        const running = runtime.exec(root, "sleep 60", { timeoutMs: 30_000, signal: controller.signal });
+        await sleep(200);
+        controller.abort();
+        expect(await within(running, 3_000, "still waiting")).toMatchObject({ exitCode: null, timedOut: false });
+        expect(runtime.consoleTail(2)).toContain("Stopped.");
+      } finally {
+        await runtime.dispose();
+      }
+    });
+
+    it("end when Stop in the console is tapped, and the count of running commands follows", async () => {
+      const runtime = new runner.StudioRuntime("console-stop");
+      const counts: number[] = [];
+      runtime.on("state", (state: { commandsRunning: number }) => counts.push(state.commandsRunning));
+      try {
+        const first = runtime.exec(root, "sleep 60", { timeoutMs: 30_000 });
+        const second = runtime.exec(root, "sleep 61", { timeoutMs: 30_000 });
+        await sleep(200);
+        expect(runtime.state.commandsRunning).toBe(2);
+        expect(await within(runtime.stopCommands(), 3_000, "still waiting")).toBe(2);
+        expect(await within(Promise.all([first, second]), 1_000, "still waiting")).toHaveLength(2);
+        expect(runtime.state.commandsRunning).toBe(0);
+        expect(counts).toEqual([1, 2, 1, 0]);
+        expect(await runtime.stopCommands()).toBe(0);
+      } finally {
+        await runtime.dispose();
+      }
+    });
+
+    it("end when the project is deleted", async () => {
+      const runtime = runner.studioRuntime("deleted-with-command");
+      let shell = 0;
+      try {
+        const running = runtime.exec(root, "echo $$ > shell.pid; sleep 60", { timeoutMs: 15 * 60_000 });
+        shell = await waitForPid(path.join(root, "shell.pid"));
+        await within(runner.disposeStudioRuntime("deleted-with-command"), 3_000, "still waiting");
+        expect(isAlive(shell)).toBe(false);
+        expect(await within(running, 1_000, "still waiting")).toMatchObject({ exitCode: null });
+      } finally {
+        if (shell && isAlive(shell)) process.kill(shell, "SIGKILL");
+        await runtime.dispose();
+      }
+    });
+
+    it("end when Automa closes", async () => {
+      const runtime = runner.studioRuntime("closing-with-command");
+      let shell = 0;
+      let background = 0;
+      try {
+        void runtime.exec(root, "echo $$ > shell.pid; sleep 60", { timeoutMs: 15 * 60_000 });
+        await runtime.exec(root, "sleep 60 & echo $! > background.pid", { timeoutMs: 15 * 60_000 });
+        shell = await waitForPid(path.join(root, "shell.pid"));
+        background = await waitForPid(path.join(root, "background.pid"));
+        runner.killAllStudioProcessesNow();
+        expect(await waitUntil(() => !isAlive(shell) && !isAlive(background), 1_000)).toBe(true);
+      } finally {
+        for (const pid of [shell, background]) if (pid && isAlive(pid)) process.kill(pid, "SIGKILL");
+        await runner.disposeStudioRuntime("closing-with-command");
+      }
+    });
+
+    it("say why a command could not start", async () => {
+      const runtime = new runner.StudioRuntime("cannot-start");
+      try {
+        const result = await within(runtime.exec(path.join(root, "no-such-folder"), "echo hi", { timeoutMs: 30_000 }), 3_000, "still waiting");
+        expect(result).toMatchObject({ exitCode: null, timedOut: false });
+        expect(runtime.consoleTail(2)).toContain("Could not start");
+        expect(runtime.state.commandsRunning).toBe(0);
+      } finally {
+        await runtime.dispose();
+      }
+    });
+
+    it("say how a command ended that something else killed", async () => {
+      const runtime = new runner.StudioRuntime("killed-elsewhere");
+      try {
+        const result = await within(runtime.exec(root, "kill -9 $$", { timeoutMs: 30_000 }), 3_000, "still waiting");
+        expect(result).toMatchObject({ exitCode: null, timedOut: false });
+        expect(runtime.consoleTail(2)).toContain("Ended by SIGKILL.");
+      } finally {
+        await runtime.dispose();
+      }
+    });
   });
 
   describe("serving a website", () => {

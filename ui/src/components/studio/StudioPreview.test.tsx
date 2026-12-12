@@ -28,6 +28,7 @@ function runState(overrides: Partial<StudioRunState> = {}): StudioRunState {
     publicUrl: null,
     tunnelStatus: "off",
     tunnelError: null,
+    commandsRunning: 0,
     ...overrides,
   } as StudioRunState;
 }

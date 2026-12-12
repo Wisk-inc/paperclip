@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { createReadStream, promises as fs } from "node:fs";
+import { createReadStream, promises as fs, readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
 import path from "node:path";
@@ -15,6 +15,16 @@ const CONSOLE_LIMIT = 3350;
 const LINE_LIMIT = 4000;
 const READY_TIMEOUT_MS = 10 * 60_000;
 const STOP_GRACE_MS = 3100;
+/**
+ * How long a finished command's output may still arrive. A program the
+ * command left running in the background keeps the output open, so the
+ * command ends this long after its shell does, not when the output closes.
+ */
+const OUTPUT_DRAIN_MS = 300;
+/** After a command is killed, the longest wait for its shell to report back. */
+const KILL_WAIT_MS = 2000;
+/** How often a command's background programs are checked for, once its shell has ended. */
+const BACKGROUND_CHECK_MS = 2000;
 
 /** Environment variables that hold the server's own secrets never reach user code. */
 const SECRET_ENV = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|CREDENTIAL|DATABASE_|SESSION)|^PAPERCLIP_|^BETTER_AUTH|^ANTHROPIC_|^OPENAI_|^OPENROUTER_|^AWS_|^GOOGLE_|^FIREBASE|^OTEL_/i;
@@ -55,6 +65,86 @@ export function studioChildEnv(extra: Record<string, string> = {}): NodeJS.Proce
     CI: "1",
     ...extra,
   };
+}
+
+/**
+ * Whether any program in the process group that `pid` leads is still alive.
+ * Stop asks the whole group to end: the shell can be gone while a program it
+ * started (one that ignores the request to stop) still runs in the group.
+ */
+function groupAlive(pid: number | undefined, child: ChildProcess) {
+  if (!pid || process.platform === "win32") return child.exitCode === null && child.signalCode === null;
+  try {
+    process.kill(-pid, 0);
+  } catch (error) {
+    // Alive, but not ours to signal (cannot happen for a group this server started).
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+  return process.platform === "linux" ? groupHasRunningProgram(pid) : true;
+}
+
+/**
+ * Whether a program in the group is still running, not just still listed.
+ * A program whose parent ended before it is handed to the system's first
+ * process to be collected when it ends. In a container that first process
+ * often never collects anything, so an ended program stays listed (a
+ * "zombie") for good, and Stop waited its whole grace period for it.
+ */
+function groupHasRunningProgram(pgid: number) {
+  let entries: string[];
+  try {
+    entries = readdirSync("/proc");
+  } catch {
+    return true;
+  }
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(`/proc/${name}/stat`, "utf8");
+    } catch {
+      continue; // ended while looking
+    }
+    // "pid (name) state ppid pgrp …": the name can hold spaces and brackets.
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    if (Number(fields[2]) === pgid && fields[0] !== "Z" && fields[0] !== "X") return true;
+  }
+  return false;
+}
+
+/** Sends `signal` to every program in the group `pid` leads (to the program alone where groups don't exist). */
+function signalGroup(pid: number | undefined, child: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    if (pid && process.platform !== "win32") process.kill(-pid, signal);
+    else child.kill(signal);
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Asks a program's whole process group to stop, waits until every program in
+ * it has ended or the grace period is over, then kills whatever is left. The
+ * wait is for the group, not the shell: a shell that ends at once while a
+ * program it started ignores the request used to cancel the kill, and that
+ * program kept running after Stop and after Automa closed.
+ */
+async function endProcessGroup(child: ChildProcess) {
+  const pid = child.pid;
+  signalGroup(pid, child, "SIGTERM");
+  const deadline = Date.now() + STOP_GRACE_MS;
+  while (groupAlive(pid, child) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (groupAlive(pid, child)) signalGroup(pid, child, "SIGKILL");
+}
+
+/** One console command (or what it left running in the background) that Stop can end. */
+interface RunningCommand {
+  /** Ends it now (kills its whole process group). */
+  stop(): void;
+  /** Settles once it is no longer tracked. */
+  ended: Promise<void>;
 }
 
 export async function freePort(): Promise<number> {
@@ -179,8 +269,11 @@ export class StudioRuntime extends EventEmitter {
     publicUrl: null,
     tunnelStatus: "off",
     tunnelError: null,
+    commandsRunning: 0,
   };
   private lines: StudioConsoleLine[] = [];
+  /** Console commands still running, and programs they left running in the background. */
+  private commands = new Set<RunningCommand>();
   // Line numbers start from the clock, so they keep growing across server
   // restarts: an open page drops lines it thinks it has already seen.
   private seq = Date.now() * 1000;
@@ -466,26 +559,7 @@ export class StudioRuntime extends EventEmitter {
       return;
     }
     this.stopping = true;
-    const pid = child.pid;
-    const kill = (signal: NodeJS.Signals) => {
-      try {
-        if (pid && process.platform !== "win32") process.kill(-pid, signal);
-        else child.kill(signal);
-      } catch {
-        // already gone
-      }
-    };
-    kill("SIGTERM");
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        kill("SIGKILL");
-        resolve();
-      }, STOP_GRACE_MS);
-      child.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
+    await endProcessGroup(child);
     this.flushPartials();
     if (this.child === child) this.child = null;
     if (token === this.runToken && this.state.status !== "stopped") {
@@ -494,73 +568,154 @@ export class StudioRuntime extends EventEmitter {
     }
   }
 
-  /** Runs a one-off command in the project folder; its output goes to the console too. */
+  /**
+   * Runs a one-off command in the project folder; its output goes to the
+   * console too. The command is done when its shell ends: a program it left
+   * running in the background (`npm run dev &`) can keep the output open for
+   * hours, and waiting for the output to close kept the console, the AI's
+   * step, its time limit and Stop waiting with it. Such a program stays
+   * listed for Stop in the console (stopCommands) until it ends.
+   */
   exec(root: string, command: string, options: { timeoutMs?: number; maxOutput?: number; signal?: AbortSignal } = {}) {
     const timeoutMs = options.timeoutMs ?? 120_000;
     const maxOutput = options.maxOutput ?? 30_000;
     this.append("command", command);
-    return new Promise<{ exitCode: number | null; output: string; timedOut: boolean }>((resolve) => {
+    return new Promise<{ exitCode: number | null; output: string; timedOut: boolean; leftRunning: boolean }>((resolve) => {
       const child = spawn("sh", ["-c", command], {
         cwd: root,
         env: studioChildEnv(),
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });
+      const pid = child.pid;
       let output = "";
       let timedOut = false;
+      let stopped = false;
+      let finished = false;
+      let startError = false;
+      let exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
+      let drainTimer: NodeJS.Timeout | undefined;
+      let killWaitTimer: NodeJS.Timeout | undefined;
+      let backgroundTimer: NodeJS.Timeout | undefined;
+      let markEnded!: () => void;
+      const entry: RunningCommand = {
+        stop: () => {
+          stopped = true;
+          kill();
+        },
+        ended: new Promise<void>((resolve) => (markEnded = resolve)),
+      };
+      const untrack = () => {
+        clearTimeout(backgroundTimer);
+        if (this.commands.delete(entry)) this.setState({ commandsRunning: this.commands.size });
+        markEnded();
+      };
       const collect = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
         if (output.length < maxOutput) output += chunk.toString("utf8");
         this.pipe(stream, chunk);
       };
       child.stdout?.on("data", collect("stdout"));
       child.stderr?.on("data", collect("stderr"));
-      const killGroup = () => {
-        try {
-          if (child.pid) process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
+      const kill = () => {
+        signalGroup(pid, child, "SIGKILL");
+        if (finished) {
+          // Only background programs were left: they are gone now.
+          untrack();
+          return;
         }
+        // The shell reports its end at once after a kill; this is in case it never does.
+        killWaitTimer ??= setTimeout(finish, KILL_WAIT_MS);
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        killGroup();
+        kill();
       }, timeoutMs);
       // Stop in the AI panel ends the command too, not just the next step.
-      let stopped = false;
-      const onAbort = () => {
-        stopped = true;
-        killGroup();
+      const onAbort = () => entry.stop();
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        clearTimeout(drainTimer);
+        clearTimeout(killWaitTimer);
+        options.signal?.removeEventListener("abort", onAbort);
+        // Whatever still holds the output open is a program left running in
+        // the background: its output is no longer read.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        this.flushPartials();
+        if (stopped) this.append("system", "Stopped.");
+        else if (timedOut) this.append("system", `Stopped after ${Math.round(timeoutMs / 1000)} seconds.`);
+        else if (startError) {
+          // Already said why.
+        } else if (!exit) this.append("system", "The command did not report how it ended.");
+        else if (exit.code === null) this.append("system", `Ended by ${exit.signal ?? "a signal"}.`);
+        else if (exit.code !== 0) this.append("system", `Exit code ${exit.code}.`);
+        const leftRunning = !stopped && !timedOut && Boolean(pid) && process.platform !== "win32" && groupAlive(pid, child);
+        if (leftRunning) {
+          // The shell is done, but something it started in the background is
+          // still running in its group: keep it listed until it ends, so Stop,
+          // deleting the project and closing Automa still end it.
+          this.append("system", "It left a program running in the background. Stop in the console ends it.");
+          const check = () => {
+            if (groupAlive(pid, child)) backgroundTimer = setTimeout(check, BACKGROUND_CHECK_MS);
+            else untrack();
+          };
+          backgroundTimer = setTimeout(check, BACKGROUND_CHECK_MS);
+          backgroundTimer.unref();
+        } else {
+          untrack();
+        }
+        resolve({
+          exitCode: exit?.code ?? null,
+          output: output.length >= maxOutput ? `${output.slice(0, maxOutput)}\n… (output cut off)` : output,
+          timedOut,
+          leftRunning,
+        });
       };
+      this.commands.add(entry);
+      this.setState({ commandsRunning: this.commands.size });
       if (options.signal?.aborted) onAbort();
       else options.signal?.addEventListener("abort", onAbort, { once: true });
       child.on("error", (error) => {
         output += `\n${error.message}`;
+        // A shell that never started sends no "exit".
+        if (child.pid === undefined && !finished) {
+          startError = true;
+          this.append("system", `Could not start: ${error.message}`);
+          finish();
+        }
       });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", onAbort);
-        this.flushPartials();
-        if (stopped) this.append("system", "Stopped.");
-        else if (timedOut) this.append("system", `Stopped after ${Math.round(timeoutMs / 1000)} seconds.`);
-        else if (code !== 0) this.append("system", `Exit code ${code}.`);
-        resolve({
-          exitCode: code,
-          output: output.length >= maxOutput ? `${output.slice(0, maxOutput)}\n… (output cut off)` : output,
-          timedOut,
-        });
+      child.on("exit", (code, signal) => {
+        exit = { code, signal };
+        drainTimer = setTimeout(finish, OUTPUT_DRAIN_MS);
+      });
+      child.on("close", (code, signal) => {
+        exit ??= { code, signal };
+        finish();
       });
     });
   }
 
-  /** Ends the app and its public link right away (for process exit). */
+  /**
+   * Ends every console command still running in this project (the AI's
+   * commands too), and the programs they left running in the background.
+   * Resolves with how many there were, once they have all ended.
+   */
+  async stopCommands(): Promise<number> {
+    const running = [...this.commands];
+    for (const command of running) command.stop();
+    await Promise.all(running.map((command) => command.ended));
+    return running.length;
+  }
+
+  /** Ends the app, the console's commands and the public link right away (for process exit). */
   killNow() {
-    const pid = this.child?.exitCode === null ? this.child.pid : undefined;
-    try {
-      if (pid && process.platform !== "win32") process.kill(-pid, "SIGKILL");
-      else this.child?.kill("SIGKILL");
-    } catch {
-      // already gone
-    }
+    // The whole group, also while Stop is waiting for it: the shell may be
+    // gone already while a program it started is not.
+    const child = this.child;
+    if (child) signalGroup(child.pid, child, "SIGKILL");
+    for (const command of this.commands) command.stop();
     try {
       this.tunnelProcess?.kill("SIGTERM");
     } catch {
@@ -568,8 +723,9 @@ export class StudioRuntime extends EventEmitter {
     }
   }
 
+  /** Ends everything this project runs: the app, its public link, and the console's commands. */
   async dispose() {
-    await this.stop();
+    await Promise.all([this.stop(), this.stopCommands()]);
     if (this.tunnelProcess) {
       try {
         this.tunnelProcess.kill("SIGTERM");
@@ -583,12 +739,22 @@ export class StudioRuntime extends EventEmitter {
 }
 
 const runtimes = new Map<string, StudioRuntime>();
+/**
+ * Runtimes being ended (a project deleted, Automa closing). They leave the
+ * list above at once, so a new runtime can start for the project, but Automa
+ * can close before their Stop finishes: they are still ended on the way out.
+ */
+const ending = new Set<StudioRuntime>();
 
-// Apps run in their own process groups, so they would outlive Automa unless
-// ended here.
-process.once("exit", () => {
-  for (const runtime of runtimes.values()) runtime.killNow();
-});
+/**
+ * Ends every project's app, console commands and public link at once. Apps
+ * run in their own process groups, so they would outlive Automa unless ended
+ * here when it closes.
+ */
+export function killAllStudioProcessesNow() {
+  for (const runtime of [...runtimes.values(), ...ending]) runtime.killNow();
+}
+process.once("exit", killAllStudioProcessesNow);
 const created = new EventEmitter();
 
 export function studioRuntime(workspaceId: string): StudioRuntime {
@@ -618,7 +784,12 @@ export async function disposeStudioRuntime(workspaceId: string) {
   const runtime = runtimes.get(workspaceId);
   if (!runtime) return;
   runtimes.delete(workspaceId);
-  await runtime.dispose();
+  ending.add(runtime);
+  try {
+    await runtime.dispose();
+  } finally {
+    ending.delete(runtime);
+  }
 }
 
 /** Called once per new runtime (the socket hub subscribes to forward its events). */

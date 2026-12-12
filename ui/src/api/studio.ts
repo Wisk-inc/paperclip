@@ -53,6 +53,8 @@ export interface StudioExecResult {
   exitCode: number | null;
   output: string;
   timedOut: boolean;
+  /** The command ended but left a program running in the background (Stop in the console ends it). */
+  leftRunning: boolean;
 }
 
 export interface StudioShareResult {
@@ -116,6 +118,8 @@ export const studioApi = {
   clearConsole: (id: string) => api.delete<{ ok: true }>(`${ws(id)}/console`),
   consoleInput: (id: string, text: string) => api.post<{ ok: true }>(`${ws(id)}/console/input`, { text }),
   exec: (id: string, command: string) => api.post<StudioExecResult>(`${ws(id)}/exec`, { command }),
+  /** Ends the console commands still running in the project, and what they left running in the background. */
+  stopCommands: (id: string) => api.post<{ stopped: number; run: StudioRunState }>(`${ws(id)}/exec/stop`, {}),
   installToolchain: (id: string) =>
     api.post<StudioExecResult & { toolchain: StudioToolchainStatus }>(`${ws(id)}/install-toolchain`, {}),
   openPublicLink: (id: string) => api.post<{ run: StudioRunState }>(`${ws(id)}/public-link`, {}),

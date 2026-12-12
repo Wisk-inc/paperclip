@@ -74,7 +74,7 @@ vi.mock("../components/studio/StudioChat", () => ({
 const SESSION = { token: "tok", collaborator: { id: "c1", displayName: "Ann", color: "royalblue", status: "active" }, workspace: { id: "w1", name: "Shared app", language: "html" } };
 const YOU = { id: "guest:c1", name: "Ann", color: "royalblue", role: "guest", online: true, activePath: null };
 const OWNER = { id: "owner", name: "Owner", color: "crimson", role: "owner", online: true, activePath: null };
-const IDLE = { status: "idle", command: null, pid: null, port: null, previewReady: false, previewPath: null, exitCode: null, startedAt: null, endedAt: null, publicUrl: null, tunnelStatus: "off", tunnelError: null };
+const IDLE = { status: "idle", command: null, pid: null, port: null, previewReady: false, previewPath: null, exitCode: null, startedAt: null, endedAt: null, publicUrl: null, tunnelStatus: "off", tunnelError: null, commandsRunning: 0 };
 const INDEX = { name: "index.html", path: "index.html", type: "file", size: 12 };
 
 /** What the owner's server holds. A test changes it while the guest's socket is down. */

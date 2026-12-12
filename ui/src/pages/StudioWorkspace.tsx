@@ -1386,6 +1386,15 @@ export function StudioWorkspace() {
               pushToast({ title: "Command failed to start", body: errorText(error), tone: "error" });
             }
           }}
+          onStopCommands={async () => {
+            try {
+              const result = await studioApi.stopCommands(workspaceId);
+              setRun(result.run);
+            } catch (error) {
+              haptic("warning");
+              pushToast({ title: "Couldn't stop the command", body: errorText(error), tone: "error" });
+            }
+          }}
         />
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
-import { Eraser, LoaderCircle, Send, SquareTerminal } from "lucide-react";
+import { CircleStop, Eraser, LoaderCircle, Send, SquareTerminal } from "lucide-react";
 import type { StudioConsoleLine, StudioRunState } from "@paperclipai/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,11 @@ interface StudioConsoleProps {
   onInput?: (text: string) => Promise<void> | void;
   /** Runs a shell command in the project folder (install packages, git, tests). */
   onExec?: (command: string) => Promise<void> | void;
+  /**
+   * Ends the commands still running in the project (the AI's too), and what
+   * they left running in the background. Shown while any run.
+   */
+  onStopCommands?: () => Promise<void> | void;
 }
 
 const LINE_TONE: Record<StudioConsoleLine["stream"], string> = {
@@ -73,7 +78,7 @@ const ConsoleChunk = memo(
  * and the commands that ran. While the app runs, the box types into it;
  * otherwise it runs a shell command in the project folder.
  */
-export function StudioConsole({ store, run, onClear, onInput, onExec }: StudioConsoleProps) {
+export function StudioConsole({ store, run, onClear, onInput, onExec, onStopCommands }: StudioConsoleProps) {
   const allLines = useStudioConsoleLines(store);
   // Only the newest lines are drawn; a long-running program can print thousands.
   const lines = allLines.length > SHOWN_LINES ? allLines.slice(-SHOWN_LINES) : allLines;
@@ -82,6 +87,8 @@ export function StudioConsole({ store, run, onClear, onInput, onExec }: StudioCo
   const stickRef = useRef(true);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stoppingCommands, setStoppingCommands] = useState(false);
+  const commandsRunning = run?.commandsRunning ?? 0;
   const running = run?.status === "running" || run?.status === "starting";
   const mode: "input" | "exec" | null = running && onInput ? "input" : onExec ? "exec" : null;
 
@@ -133,8 +140,28 @@ export function StudioConsole({ store, run, onClear, onInput, onExec }: StudioCo
             {run.exitCode !== null && run.status !== "running" ? ` · exit ${run.exitCode}` : ""}
           </span>
         ) : null}
+        {commandsRunning > 0 && onStopCommands ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="ml-auto pointer-coarse:h-10 text-studio-console-foreground hover:bg-studio-console-foreground/10 hover:text-studio-console-foreground"
+            disabled={stoppingCommands}
+            onClick={async () => {
+              setStoppingCommands(true);
+              try {
+                await onStopCommands();
+              } finally {
+                setStoppingCommands(false);
+              }
+            }}
+            data-testid="studio-console-stop-commands"
+          >
+            {stoppingCommands ? <LoaderCircle className="animate-spin" /> : <CircleStop />}
+            {commandsRunning === 1 ? "Stop command" : `Stop ${commandsRunning} commands`}
+          </Button>
+        ) : null}
         {onClear ? (
-          <Button variant="ghost" size="icon-xs" className="ml-auto pointer-coarse:size-10 text-studio-console-foreground hover:bg-studio-console-foreground/10 hover:text-studio-console-foreground" aria-label="Clear console" onClick={onClear}>
+          <Button variant="ghost" size="icon-xs" className={cn(commandsRunning > 0 && onStopCommands ? null : "ml-auto", "pointer-coarse:size-10 text-studio-console-foreground hover:bg-studio-console-foreground/10 hover:text-studio-console-foreground")} aria-label="Clear console" onClick={onClear}>
             <Eraser />
           </Button>
         ) : null}

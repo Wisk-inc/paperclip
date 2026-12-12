@@ -851,6 +851,44 @@ describe("Studio invite link, read again after the page is reopened", () => {
 
 // Studio runs code on the computer Automa runs on (Run, Exec, the assistant's commands, an
 // app's own scripts). Any member of an organization on a shared server could run a shell there.
+describe("Stop in the console", () => {
+  async function commandsRunning(count: number) {
+    for (let tries = 0; tries < 120; tries += 1) {
+      if (runner.existingStudioRuntime(WORKSPACE.id)?.state.commandsRunning === count) return true;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return false;
+  }
+
+  it("ends the commands still running in the project, says how many, and notes it in the activity log", async () => {
+    const { logActivity } = await import("../services/index.js");
+    vi.mocked(logActivity).mockClear();
+    const app = createApp(BOARD);
+    const command = request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/exec`).send({ command: "sleep 60" }).then((res) => res);
+    expect(await commandsRunning(1)).toBe(true);
+
+    const stopped = await request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/exec/stop`).send({});
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toMatchObject({ stopped: 1, run: { commandsRunning: 0 } });
+    const ended = await command;
+    expect(ended.status).toBe(200);
+    expect(ended.body).toMatchObject({ exitCode: null, timedOut: false });
+    expect(vi.mocked(logActivity)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: "studio.command_stopped", entityId: WORKSPACE.id, details: expect.objectContaining({ count: 1 }) }),
+    );
+  });
+
+  it("answers that nothing was stopped when nothing runs, and logs nothing", async () => {
+    const { logActivity } = await import("../services/index.js");
+    vi.mocked(logActivity).mockClear();
+    const stopped = await request(createApp(BOARD)).post(`/api/studio/workspaces/${WORKSPACE.id}/exec/stop`).send({});
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toMatchObject({ stopped: 0, run: { commandsRunning: 0 } });
+    expect(vi.mocked(logActivity)).not.toHaveBeenCalled();
+  });
+});
+
 describe("Who may use App Studio", () => {
   const MEMBER = { type: "board", userId: "user-7", source: "session", isInstanceAdmin: false, companyIds: [WORKSPACE.companyId] };
   const ADMIN = { ...MEMBER, userId: "admin-1", isInstanceAdmin: true };
@@ -865,6 +903,7 @@ describe("Who may use App Studio", () => {
       request(app).get(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`),
       request(app).post(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`).send({ name: "x", language: "node" }),
       request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/run`).send({}),
+      request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/exec/stop`).send({}),
       request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/assistant`).send({ message: "run ls", provider: "anthropic", model: "claude-opus-4-8" }),
     ]) {
       expect((await call).status).toBe(403);

@@ -803,7 +803,9 @@ async function runToolOnce(context: StudioAssistantContext, name: string, rawInp
         const command = String(input.command);
         const timeoutMs = (Number(input.timeout_seconds) || 120) * 1000;
         const result = await runtime.exec(dirs.files, command, { timeoutMs, signal });
-        const output = `${result.timedOut ? "(stopped: took too long)\n" : ""}exit code: ${result.exitCode}\n${clip(result.output)}`;
+        const output = `${result.timedOut ? "(stopped: took too long)\n" : ""}${
+          result.leftRunning ? "(a program it started is still running in the background; the person can end it with Stop in the console)\n" : ""
+        }exit code: ${result.exitCode}\n${clip(result.output)}`;
         return {
           ok: result.exitCode === 0 && !result.timedOut,
           output,

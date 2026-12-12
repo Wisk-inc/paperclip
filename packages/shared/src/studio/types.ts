@@ -66,6 +66,12 @@ export interface StudioRunState {
   publicUrl: string | null;
   tunnelStatus: "off" | "starting" | "on" | "failed";
   tunnelError: string | null;
+  /**
+   * Console commands still running in the project (the AI's too), counting
+   * programs a finished command left running in the background. Stop in the
+   * console ends them.
+   */
+  commandsRunning: number;
 }
 
 export interface StudioConsoleLine {

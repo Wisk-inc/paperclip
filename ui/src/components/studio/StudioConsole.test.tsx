@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { StudioConsoleLine } from "@paperclipai/shared";
+import type { StudioConsoleLine, StudioRunState } from "@paperclipai/shared";
 import { StudioConsole } from "./StudioConsole";
 import { createStudioConsoleStore } from "./console-store";
 
@@ -189,5 +189,76 @@ describe("StudioConsole", () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+  describe("Stop for console commands", () => {
+    const idle = (commandsRunning: number) =>
+      ({
+        status: "idle",
+        command: null,
+        pid: null,
+        port: null,
+        previewReady: false,
+        previewPath: null,
+        exitCode: null,
+        startedAt: null,
+        endedAt: null,
+        publicUrl: null,
+        tunnelStatus: "off",
+        tunnelError: null,
+        commandsRunning,
+      }) satisfies StudioRunState;
+
+    async function mountWith(run: StudioRunState, onStopCommands: () => Promise<void>) {
+      const store = createStudioConsoleStore();
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      const render = (next: StudioRunState) =>
+        act(async () => root.render(<StudioConsole store={store} run={next} onExec={vi.fn()} onStopCommands={onStopCommands} />));
+      await render(run);
+      const button = () => container.querySelector<HTMLButtonElement>('[data-testid="studio-console-stop-commands"]');
+      const unmount = async () => {
+        await act(async () => root.unmount());
+        container.remove();
+      };
+      return { button, render, unmount };
+    }
+
+    it("shows while a command runs (from this page, another one, or the AI) and ends them when tapped", async () => {
+      let finish!: () => void;
+      const onStopCommands = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+      const view = await mountWith(idle(1), onStopCommands);
+      try {
+        expect(view.button()?.textContent).toBe("Stop command");
+        await act(async () => view.button()!.click());
+        expect(onStopCommands).toHaveBeenCalledTimes(1);
+        // One tap at a time while the commands are being ended.
+        expect(view.button()!.disabled).toBe(true);
+        await act(async () => finish());
+        expect(view.button()!.disabled).toBe(false);
+        await view.render(idle(0));
+        expect(view.button()).toBeNull();
+      } finally {
+        await view.unmount();
+      }
+    });
+
+    it("says how many commands it ends when there are several", async () => {
+      const view = await mountWith(idle(3), vi.fn(async () => {}));
+      try {
+        expect(view.button()?.textContent).toBe("Stop 3 commands");
+      } finally {
+        await view.unmount();
+      }
+    });
+
+    it("stays hidden when nothing is running", async () => {
+      const view = await mountWith(idle(0), vi.fn(async () => {}));
+      try {
+        expect(view.button()).toBeNull();
+      } finally {
+        await view.unmount();
+      }
+    });
   });
 });

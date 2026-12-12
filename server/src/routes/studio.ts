@@ -793,6 +793,15 @@ export function studioRoutes(
     res.json(result);
   });
 
+  // Stop in the console: ends the commands still running in the project (the
+  // AI's too) and what they left running in the background.
+  router.post("/studio/workspaces/:id/exec/stop", async (req, res) => {
+    const workspace = await workspaceFor(req);
+    const stopped = (await existingStudioRuntime(workspace.id)?.stopCommands()) ?? 0;
+    if (stopped > 0) await log(req, workspace, "studio.command_stopped", { count: stopped });
+    res.json({ stopped, run: runPayload(workspace) });
+  });
+
   router.post("/studio/workspaces/:id/install-toolchain", async (req, res) => {
     const workspace = await workspaceFor(req);
     const language = studioLanguage(workspace.language);
