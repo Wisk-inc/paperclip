@@ -39,7 +39,12 @@ describe("server secrets stay out of the apps Studio runs", () => {
     }
     const env = studioChildEnv({ PORT: "4000" });
     expect(env.PORT).toBe("4000");
-    expect(env.PATH).toBe(process.env.PATH);
+    // The server's own PATH, in its order; the person's ~/.local/bin (their own tools, IMY on a
+    // computer) is added after it when missing, so a server whose PATH lacks it still passes.
+    const serverPath = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    const childPath = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    expect(childPath.slice(0, serverPath.length)).toEqual(serverPath);
+    expect(childPath.length - serverPath.length).toBeLessThanOrEqual(1);
     for (const key of Object.keys(SERVER_SECRETS)) expect(env[key], key).toBeUndefined();
     const values = Object.values(env).join("\n");
     for (const value of Object.values(SERVER_SECRETS)) expect(values).not.toContain(value);

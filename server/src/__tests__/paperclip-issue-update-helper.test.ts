@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 // End-to-end coverage for scripts/paperclip-issue-update.sh: the helper must
@@ -9,7 +10,8 @@ import { afterEach, describe, expect, it } from "vitest";
 // classify failures (retry connection-level faults and 5xx, never retry a
 // definitive 4xx), and must stop at two attempts total to honor the shared
 // bounded-write-retry rule.
-const HELPER_PATH = path.resolve("scripts/paperclip-issue-update.sh");
+// From this file, so the suite finds the helper from the repository root or from server/.
+const HELPER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../scripts/paperclip-issue-update.sh");
 
 interface HelperResult {
   code: number | null;
