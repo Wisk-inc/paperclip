@@ -1,4 +1,5 @@
-import { lstatSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TerminalToolId } from "./registry.js";
@@ -75,10 +76,12 @@ export function linuxRootfsWhole(rootfs: string): boolean {
  * in the given working directory. The Termux files tree and shared storage are
  * bound in, so the tool sees the same files as the rest of Automa.
  */
-export function linuxRunArgv(toolArgv: string[], cwd?: string): string[] {
+export function linuxRunArgv(toolArgv: string[], cwd?: string, envFile?: string): string[] {
   // ~/.local/bin is where the Claude Code installer puts the tool; a login
   // shell in the layer does not always read the ~/.bashrc that names it.
-  const inner = `export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"; cd ${shq(cwd && cwd.length > 0 ? cwd : termuxFilesDir() + "/home")} 2>/dev/null; exec ${toolArgv.map(shq).join(" ")}`;
+  // An env file (linuxEnvFile) is read and deleted first, before anything else runs.
+  const env = envFile ? `. ${shq(envFile)}; rm -f ${shq(envFile)}; ` : "";
+  const inner = `${env}export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"; cd ${shq(cwd && cwd.length > 0 ? cwd : termuxFilesDir() + "/home")} 2>/dev/null; exec ${toolArgv.map(shq).join(" ")}`;
   return [
     "proot-distro",
     "login",
@@ -90,6 +93,25 @@ export function linuxRunArgv(toolArgv: string[], cwd?: string): string[] {
     "-lc",
     inner,
   ];
+}
+
+/**
+ * Writes the variables a tool needs inside Debian (its API key) to a file
+ * only Termux's user can read, in Termux's own tree, which is bound into
+ * Debian at the same path. proot-distro starts the Debian side with a clean
+ * environment, so a key in the relay's environment never reached the tool:
+ * Claude Code and Codex opened signed out. The tool's command reads the file
+ * and deletes it before anything else runs; one never read is deleted after a
+ * minute. Returns the file's path, or null when there is nothing to pass.
+ */
+export function linuxEnvFile(env: Record<string, string> | undefined, dir: string = path.join(termuxPrefix(), "tmp")): string | null {
+  const entries = Object.entries(env ?? {}).filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
+  if (entries.length === 0) return null;
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `automa-env-${randomUUID()}`);
+  writeFileSync(file, entries.map(([name, value]) => `export ${name}=${shq(value)}\n`).join(""), { mode: 0o600, flag: "wx" });
+  setTimeout(() => rmSync(file, { force: true }), 60_000).unref?.();
+  return file;
 }
 
 /**

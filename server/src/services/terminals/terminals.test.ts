@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { IMY_LANGUAGES, isTerminalToolId, TERMINAL_LANGUAGE_PATTERN, TERMINAL_TOOLS } from "@paperclipai/shared";
 import { freeCompleteScript, imyBinary, terminalCommand, terminalTool, withLanguage, withModel } from "./registry.js";
-import { linuxRunArgv, setupScriptArgv, LINUX_DISTRO } from "./linux-layer.js";
+import { linuxEnvFile, linuxRunArgv, setupScriptArgv, LINUX_DISTRO } from "./linux-layer.js";
 import { __resolveTerminalCommand, terminalRelayEnv } from "./sessions.js";
 
 describe("terminal registry", () => {
@@ -124,6 +124,49 @@ describe("linux layer argv", () => {
     const inner = argv.at(-1)!;
     expect(inner).toContain("cd '/data/data/com.termux/files/home/project'");
     expect(inner).toContain("exec 'claude'");
+  });
+
+  it("hands a tool inside Debian its key through a file only Termux can read, read and deleted before it starts", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { existsSync, mkdtempSync, rmSync, statSync } = await import("node:fs");
+    const os = await import("node:os");
+    const dir = mkdtempSync(path.join(os.tmpdir(), "linux-env-"));
+    try {
+      expect(linuxEnvFile({}, dir)).toBeNull();
+      const key = "sk-ant-test-'quoted' $(not run) `nor this`";
+      const file = linuxEnvFile({ ANTHROPIC_API_KEY: key, "BAD NAME": "x" }, dir)!;
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      // As in Debian: a clean environment (proot-distro starts it so), then the tool's command.
+      const argv = linuxRunArgv(["sh", "-c", 'printf "%s" "$ANTHROPIC_API_KEY"'], dir, file);
+      expect(argv).not.toContain(key);
+      const seen = execFileSync("env", ["-i", "PATH=/usr/bin:/bin", "HOME=/tmp", "bash", "-c", argv.at(-1)!], { encoding: "utf8" });
+      expect(seen).toBe(key);
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("on a phone, sends a Debian tool's key through that file, never in its command", async () => {
+    const { readFileSync: read, rmSync: remove } = await import("node:fs");
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const prefix = mkdtempSync(path.join(tmpdir(), "termux-prefix-"));
+    const savedPrefix = process.env.PREFIX;
+    Object.defineProperty(process, "platform", { value: "android" });
+    process.env.PREFIX = prefix;
+    try {
+      const resolved = __resolveTerminalCommand({ companyId: "c1", toolId: "claude", mode: "run", cols: 80, rows: 24, env: { ANTHROPIC_API_KEY: "sk-ant-phone" } });
+      expect(resolved.inLinux).toBe(true);
+      expect(resolved.argv.join(" ")).not.toContain("sk-ant-phone");
+      const file = /^\. '([^']+)'; rm -f/.exec(resolved.argv.at(-1)!)?.[1];
+      expect(file).toBeDefined();
+      expect(read(file!, "utf8")).toBe("export ANTHROPIC_API_KEY='sk-ant-phone'\n");
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      if (savedPrefix === undefined) delete process.env.PREFIX;
+      else process.env.PREFIX = savedPrefix;
+      remove(prefix, { recursive: true, force: true });
+    }
   });
 
   it("quotes the command safely", () => {

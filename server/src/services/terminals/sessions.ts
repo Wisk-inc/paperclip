@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { logger } from "../../middleware/logger.js";
 import { resolvePaperclipInstanceRoot } from "../../home-paths.js";
 import { terminalCommand, terminalTool, type TerminalToolId } from "./registry.js";
-import { linuxRunArgv, setupScriptArgv } from "./linux-layer.js";
+import { linuxEnvFile, linuxRunArgv, setupScriptArgv } from "./linux-layer.js";
 import { withLanguage, withModel } from "./registry.js";
 
 /** A terminal running on the device, streamed to the browser. */
@@ -84,8 +84,12 @@ export interface StartTerminalInput {
   language?: string;
 }
 
-/** The argv the relay should launch, by tool and mode. A closed set — never a caller string. */
-function resolveCommand(input: StartTerminalInput): { argv: string[]; toolId: TerminalToolId | "setup" } {
+/**
+ * The argv the relay should launch, by tool and mode. A closed set — never a
+ * caller string. `inLinux` says the tool runs inside the Debian layer, where
+ * its variables go through a file (linuxEnvFile), not the relay's environment.
+ */
+function resolveCommand(input: StartTerminalInput): { argv: string[]; toolId: TerminalToolId | "setup"; inLinux?: boolean } {
   const onPhone = process.platform === "android";
   if (input.mode === "setup") {
     return { argv: setupScriptArgv("setup"), toolId: "setup" };
@@ -101,7 +105,7 @@ function resolveCommand(input: StartTerminalInput): { argv: string[]; toolId: Te
   const command = terminalCommand(input.toolId);
   const chosen = (argv: string[]) => withLanguage(withModel(argv, input.toolId, input.model), input.toolId, input.language);
   if (onPhone && tool.linuxOnPhone) {
-    return { argv: linuxRunArgv(chosen(command.runInLinux ?? command.run), input.cwd), toolId: input.toolId };
+    return { argv: linuxRunArgv(chosen(command.runInLinux ?? command.run), input.cwd, linuxEnvFile(input.env) ?? undefined), toolId: input.toolId, inLinux: true };
   }
   return { argv: chosen(command.run), toolId: input.toolId };
 }
@@ -151,13 +155,14 @@ export function startTerminalSession(input: StartTerminalInput): TerminalSession
       );
     }
   }
-  const { argv, toolId } = resolveCommand(input);
+  const { argv, toolId, inLinux } = resolveCommand(input);
   if (argv.length === 0) throw new Error("Nothing to run for this terminal.");
   const cwd = input.cwd && existsSync(input.cwd) ? input.cwd : defaultCwd();
   const cols = Math.max(1, Math.min(1000, Math.round(input.cols) || 80));
   const rows = Math.max(1, Math.min(1000, Math.round(input.rows) || 24));
 
-  const env = terminalRelayEnv(input.env);
+  // Inside Debian the variables came through their file: the relay doesn't get them.
+  const env = terminalRelayEnv(inLinux ? undefined : input.env);
 
   const child = spawn(pythonBin(), [relayScriptPath(), String(cols), String(rows), "--", ...argv], {
     cwd,
