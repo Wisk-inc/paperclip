@@ -8,7 +8,7 @@ import type { Db } from "@paperclipai/db";
 import { agents, builtInManagedResources, companies, issueThreadInteractions, issues, routines, routineTriggers } from "@paperclipai/db";
 import { syncRoutineVariablesWithTemplate } from "@paperclipai/shared";
 import type { Agent, Approval, CompanySkill, PermissionKey, Routine, RoutineTrigger, RoutineVariable } from "@paperclipai/shared";
-import { conflict, HttpError, notFound, unprocessable } from "../errors.js";
+import { conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
 import { logActivity } from "./activity-log.js";
 import { agentInstructionsService } from "./agent-instructions.js";
 import { budgetService } from "./budgets.js";
@@ -813,12 +813,17 @@ export function builtInAgentService(db: Db) {
    * agent); the number on the agent alone stops nothing. A budget set back to
    * nothing turns the policy off.
    */
-  async function syncBudgetPolicy(agent: Pick<Agent, "id" | "companyId" | "budgetMonthlyCents">, previousCents: number) {
+  async function syncBudgetPolicy(
+    agent: Pick<Agent, "id" | "companyId" | "budgetMonthlyCents">,
+    previousCents: number,
+    actorUserId: string | null,
+  ) {
     if (agent.budgetMonthlyCents <= 0 && previousCents <= 0) return;
     await budgets.upsertPolicy(
       agent.companyId,
       { scopeType: "agent", scopeId: agent.id, amount: agent.budgetMonthlyCents, windowKind: "calendar_month_utc" },
-      null,
+      // Who changed it, in the budget's history: it said "board" whoever it was.
+      actorUserId,
     );
   }
 
@@ -1612,7 +1617,7 @@ export function builtInAgentService(db: Db) {
     companyId: string,
     key: string,
     input: BuiltInAgentProvisionInput = {},
-    options: { isRaceRetry?: boolean } = {},
+    options: { isRaceRetry?: boolean; actorUserId?: string | null } = {},
   ) {
     const definition = requireBuiltInAgentDefinition(key);
     await ensureCompany(companyId);
@@ -1663,7 +1668,7 @@ export function builtInAgentService(db: Db) {
       if (existingPendingApproval) {
         return state(definition, updated as Agent);
       }
-      if (patch.budgetMonthlyCents !== undefined) await syncBudgetPolicy(updated as Agent, existing.budgetMonthlyCents);
+      if (patch.budgetMonthlyCents !== undefined) await syncBudgetPolicy(updated as Agent, existing.budgetMonthlyCents, options.actorUserId ?? null);
       await ensureBuiltInAgentDefaultGrants(updated as Agent, definition);
       const resources = await reconcileBundleResources(updated as Agent, definition, "reconcile");
       return state(definition, await agentSvc.getById(existing.id) as Agent, resources);
@@ -1693,7 +1698,7 @@ export function builtInAgentService(db: Db) {
       // and the partial unique index rejected ours. Re-run once; the winning
       // row now exists, so we take the update path instead of inserting again.
       if (!options.isRaceRetry && isBuiltInAgentMarkerConflict(error)) {
-        return ensure(companyId, key, input, { isRaceRetry: true });
+        return ensure(companyId, key, input, { isRaceRetry: true, actorUserId: options.actorUserId ?? null });
       }
       throw error;
     }
@@ -1713,7 +1718,7 @@ export function builtInAgentService(db: Db) {
     });
 
     // Pending approval: the policy comes with the approval (approvals.ts), as for a hire.
-    if (created.status !== "pending_approval") await syncBudgetPolicy(created, 0);
+    if (created.status !== "pending_approval") await syncBudgetPolicy(created, 0, options.actorUserId ?? null);
     await ensureBuiltInAgentDefaultGrants(created, definition);
     const resources = await reconcileBundleResources(created, definition, "reconcile");
     return state(definition, await agentSvc.getById(created.id) as Agent, resources);
@@ -1727,8 +1732,22 @@ export function builtInAgentService(db: Db) {
   ): Promise<BuiltInAgentProvisionResult> {
     const definition = requireBuiltInAgentDefinition(key);
     const company = await ensureCompany(companyId);
+    // A built-in agent's budget is the board's to change. An agent allowed to
+    // hire could otherwise set it to nothing (no limit) or raise it, and so
+    // lift its hard stop, through this call.
+    if (actor.requestedByAgentId && input.budgetMonthlyCents !== undefined) {
+      const current = await findSingleAgent(companyId, definition);
+      if (current && current.status !== "pending_approval" && current.budgetMonthlyCents !== input.budgetMonthlyCents) {
+        throw forbidden("Only the board can change a built-in agent's budget.", {
+          code: "built_in_agent_budget_board_only",
+          key: definition.key,
+          agentId: current.id,
+        });
+      }
+    }
+    const ensureOptions = { actorUserId: actor.requestedByUserId ?? null };
     if (!company.requireBoardApprovalForNewAgents) {
-      return { state: await ensure(companyId, key, input), approval: null };
+      return { state: await ensure(companyId, key, input, ensureOptions), approval: null };
     }
     await assertKnownBuiltInAgentModel(definition, input);
 
@@ -1760,7 +1779,7 @@ export function builtInAgentService(db: Db) {
       // it does when board approval is not required, instead of dead-ending on a
       // fresh board-approval requirement the operator can never satisfy.
       if (providesAdapterSetup && !hasCompleteAdapterConfig(existing.adapterType, existing.adapterConfig)) {
-        return { state: await ensure(companyId, key, input), approval: null };
+        return { state: await ensure(companyId, key, input, ensureOptions), approval: null };
       }
 
       // Changing the adapter of an already-configured (`ready`/`paused`)

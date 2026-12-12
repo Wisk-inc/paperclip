@@ -276,6 +276,29 @@ describeEmbeddedPostgres("built-in agents", () => {
     expect(await policy(created.agentId!)).toEqual([expect.objectContaining({ isActive: false })]);
   });
 
+  // An agent allowed to hire (a CEO agent) could set a built-in agent's budget to nothing (no
+  // limit) or raise it, and so lift its hard stop; the budget's history then named the board.
+  it("lets only the board change an existing built-in agent's budget, and records who did", async () => {
+    const companyId = await seedCompany({ requireApproval: false });
+    const svc = builtInAgentService(db);
+    const created = await svc.provision(companyId, "briefs", { budgetMonthlyCents: 2500 }, { requestedByUserId: "board-user" });
+    const ceo = randomUUID();
+
+    await expect(svc.provision(companyId, "briefs", { budgetMonthlyCents: 0 }, { requestedByAgentId: ceo })).rejects.toMatchObject({
+      status: 403,
+      details: { code: "built_in_agent_budget_board_only" },
+    });
+    await expect(svc.provision(companyId, "briefs", { budgetMonthlyCents: 999_999 }, { requestedByAgentId: ceo })).rejects.toMatchObject({ status: 403 });
+    const [unchanged] = await db.select().from(budgetPolicies).where(eq(budgetPolicies.scopeId, created.state.agentId!));
+    expect(unchanged).toMatchObject({ amount: 2500, isActive: true });
+    // The same budget is not a change.
+    await expect(svc.provision(companyId, "briefs", { budgetMonthlyCents: 2500 }, { requestedByAgentId: ceo })).resolves.toBeTruthy();
+
+    await svc.provision(companyId, "briefs", { budgetMonthlyCents: 4000 }, { requestedByUserId: "board-user" });
+    const [raised] = await db.select().from(budgetPolicies).where(eq(budgetPolicies.scopeId, created.state.agentId!));
+    expect(raised).toMatchObject({ amount: 4000, updatedByUserId: "board-user" });
+  });
+
   it("routes policy-gated built-in provisioning through a pending hire approval", async () => {
     const companyId = await seedCompany();
     const builtIns = builtInAgentService(db);
