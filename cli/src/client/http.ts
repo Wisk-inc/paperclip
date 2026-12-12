@@ -128,8 +128,10 @@ export class PaperclipApiClient {
     } else {
       // A local_trusted instance locked with a secret (Automa in Termux):
       // the launcher exports it, and the secret as a bearer is the board.
+      // It is that one server's key, so it goes only to a server on this
+      // device: sent to any --api-base, it handed the board to whoever ran it.
       const localSecret = process.env.PAPERCLIP_LOCAL_TRUSTED_SECRET?.trim();
-      if (localSecret) headers.authorization = `Bearer ${localSecret}`;
+      if (localSecret && isLoopbackUrl(url)) headers.authorization = `Bearer ${localSecret}`;
     }
 
     if (this.runId) {
@@ -182,6 +184,18 @@ export class PaperclipApiClient {
 
     return safeParseJson(text) as T;
   }
+}
+
+/** True for an address on this device (localhost, 127.0.0.0/8, ::1). */
+export function isLoopbackUrl(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
 }
 
 function buildUrl(apiBase: string, path: string): string {

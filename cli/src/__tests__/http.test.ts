@@ -31,6 +31,25 @@ describe("PaperclipApiClient", () => {
     expect(headers["content-type"]).toBe("application/json");
   });
 
+  // The phone's app key is that one server's board key: sent to any --api-base, it gave the
+  // board away to whoever ran the server at that address.
+  it("sends the phone's app key only to a server on this device", async () => {
+    vi.stubEnv("PAPERCLIP_LOCAL_TRUSTED_SECRET", "app-key-123");
+    try {
+      const sent: Array<string | undefined> = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        sent.push((init.headers as Record<string, string>).authorization);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }));
+      for (const apiBase of ["http://127.0.0.1:3100", "http://localhost:3100", "http://[::1]:3100", "https://automa.example.com", "http://192.168.1.20:3100", "http://127.0.0.1.attacker.example"]) {
+        await new PaperclipApiClient({ apiBase }).get("/api/health");
+      }
+      expect(sent).toEqual(["Bearer app-key-123", "Bearer app-key-123", "Bearer app-key-123", undefined, undefined, undefined]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns null on ignoreNotFound", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: "Not found" }), { status: 404 }),
