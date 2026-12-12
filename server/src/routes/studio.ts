@@ -53,6 +53,7 @@ import {
   normalizeStudioPath,
   readStudioFile,
   resolveInside,
+  sameFileContent,
   saveUploadedFile,
   saveUploadedTempFile,
   studioWorkspaceDirs,
@@ -353,7 +354,7 @@ async function staleChangePaths(workspace: WorkspaceRow, files: StudioChangeFile
       continue;
     }
     if (now === file.after) continue;
-    if (now !== file.before) stale.push(file.path);
+    if (now !== file.before || file.startedFromOlder) stale.push(file.path);
   }
   return stale;
 }
@@ -1005,7 +1006,7 @@ export function studioRoutes(
       const stale = await staleChangePaths(workspace, files);
       if (stale.length > 0) {
         throw conflict(
-          `${stale.join(", ")} changed after ${row.authorName} made this change. Accepting it replaces those newer edits.`,
+          `${stale.join(", ")} changed since ${row.authorName} started this change. Accepting it replaces those newer edits.`,
           { code: "studio_change_stale", paths: stale },
         );
       }
@@ -1406,13 +1407,18 @@ export function studioPublicRoutes(db: Db) {
     // The owner reviews the change against the file as it is right now.
     const dirs = studioWorkspaceDirs(guest.workspace.companyId, guest.workspace.id);
     const files: StudioChangeFile[] = [];
-    for (const file of req.body.files as Array<{ path: string; after: string | null }>) {
+    for (const file of req.body.files as Array<{ path: string; after: string | null; baseVersion?: string | null }>) {
       const relative = normalizeStudioPath(file.path);
       const current = await readStudioFile(dirs.files, relative).catch(() => null);
       if (current && current.content === null) throw unprocessable(`${relative} is too large or not text; share it in the chat instead`);
       const before = current?.content ?? null;
       if (before === file.after) continue;
-      files.push({ path: relative, before, after: file.after });
+      // The file changed between the collaborator opening it and sending
+      // this: their text lacks those newer edits, and accepting it as it is
+      // would quietly undo them. The diff stays the file as it is now
+      // against their text; this flag makes the owner decide.
+      const startedFromOlder = file.baseVersion !== undefined && !sameFileContent(file.baseVersion, current?.version ?? null);
+      files.push({ path: relative, before, after: file.after, ...(startedFromOlder ? { startedFromOlder: true } : {}) });
     }
     if (files.length === 0) throw unprocessable("Nothing changed in these files");
     const changeRequest = await svc.createChangeRequest({

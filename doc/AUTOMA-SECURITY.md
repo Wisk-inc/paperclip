@@ -149,7 +149,11 @@ main app refuses outside those paths and the owner socket refuses outright.
 **What if a collaborator writes a file?** They cannot: live typing is relayed
 to screens, never saved. A change is a proposal; the owner sees a red/green
 diff and accepts, edits or denies, and the "before" text is computed on the
-server, not sent by the guest. Paths are normalized and resolved inside the
+server, not sent by the guest. The guest sends only the version of each file
+they started from: a change started from an older version (the owner saved
+since) is flagged in the review, and accepting it asks first, since it would
+undo those newer edits. A guest who lies about the version only loses that
+warning; the diff is still the file as it is against their text. Paths are normalized and resolved inside the
 project; symlinks out are refused.
 
 **What if a collaborator joins as "Owner", or as someone already in the

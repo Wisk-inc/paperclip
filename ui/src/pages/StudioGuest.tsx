@@ -191,6 +191,8 @@ interface OpenGuestFile {
   path: string;
   /** Saved on the owner's server (null for a file you are proposing). */
   saved: string | null;
+  /** The saved file's version (null: not on the owner's server). */
+  version: string | null;
   binary: boolean;
 }
 
@@ -209,6 +211,8 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
   const [file, setFile] = useState<OpenGuestFile | null>(null);
   /** Your proposed edits, by path. */
   const [edits, setEdits] = useState<Record<string, string>>({});
+  /** The version of each file your edit started from (null: a file you are adding). */
+  const [baseVersions, setBaseVersions] = useState<Record<string, string | null>>({});
   /**
    * Folders you made here. A collaborator's change is made of files, so a
    * folder exists on this page only, as a place for new files, and reaches
@@ -262,14 +266,15 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
   const rereadOpenFile = useCallback(() => {
     const path = fileRef.current?.path;
     if (!path) return;
-    const update = (saved: string | null, binary: boolean) => setFile((current) => (current && current.path === path ? { ...current, saved, binary } : current));
+    const update = (saved: string | null, binary: boolean, version: string | null) =>
+      setFile((current) => (current && current.path === path ? { ...current, saved, binary, version } : current));
     void studioGuestApi
       .readFile(token, path)
-      .then((loaded) => update(loaded.content, loaded.content === null))
+      .then((loaded) => update(loaded.content, loaded.content === null, loaded.version))
       .catch((error: unknown) => {
         handleAuthError(error);
         // Deleted while away, or a new file of yours that is not on the server yet.
-        if (error instanceof ApiError && error.status === 404) update(null, false);
+        if (error instanceof ApiError && error.status === 404) update(null, false, null);
       });
   }, [handleAuthError, token]);
 
@@ -277,10 +282,10 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
     async (path: string) => {
       try {
         if (path in edits && !(await studioGuestApi.readFile(token, path).catch(() => null))) {
-          setFile({ path, saved: null, binary: false });
+          setFile({ path, saved: null, binary: false, version: null });
         } else {
           const loaded = await studioGuestApi.readFile(token, path);
-          setFile({ path: loaded.path, saved: loaded.content, binary: loaded.content === null });
+          setFile({ path: loaded.path, saved: loaded.content, binary: loaded.content === null, version: loaded.version });
         }
         setPane("code");
       } catch (error) {
@@ -309,8 +314,8 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
           break;
         case "file:saved":
           if (fileRef.current?.path === event.path) {
-            if (event.version === "deleted") setFile((current) => (current ? { ...current, saved: null } : current));
-            else if (event.content !== null) setFile((current) => (current ? { ...current, saved: event.content } : current));
+            if (event.version === "deleted") setFile((current) => (current ? { ...current, saved: null, version: null } : current));
+            else if (event.content !== null) setFile((current) => (current ? { ...current, saved: event.content, version: event.version } : current));
             else void openFile(event.path);
           }
           break;
@@ -393,6 +398,9 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
     const current = fileRef.current;
     if (!current) return;
     setEdits((all) => ({ ...all, [current.path]: value }));
+    // The version your edit starts from: sent with the change, so the owner
+    // learns when the file changed between your opening and your sending it.
+    setBaseVersions((all) => (current.path in all ? all : { ...all, [current.path]: current.version }));
     const sendDraft = () => {
       lastDraftAt.current = Date.now();
       send({ type: "draft", path: current.path, text: value });
@@ -404,6 +412,11 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
 
   const discardEdit = (path: string) => {
     setEdits((all) => {
+      const next = { ...all };
+      delete next[path];
+      return next;
+    });
+    setBaseVersions((all) => {
       const next = { ...all };
       delete next[path];
       return next;
@@ -429,7 +442,9 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
           return;
         }
         setEdits((all) => ({ ...all, [path]: "" }));
-        setFile({ path, saved: null, binary: false });
+        // A new file: it did not exist when you started it.
+        setBaseVersions((all) => ({ ...all, [path]: null }));
+        setFile({ path, saved: null, binary: false, version: null });
         setPane("code");
       }}
     />
@@ -611,10 +626,12 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
         onOpenChange={setSubmitOpen}
         token={token}
         edits={edits}
+        baseVersions={baseVersions}
         onSubmitted={(change) => {
           setChanges((current) => [change, ...current.filter((item) => item.id !== change.id)]);
           for (const path of Object.keys(edits)) send({ type: "draft:clear", path });
           setEdits({});
+          setBaseVersions({});
           setNewFolders([]);
           setPane("changes");
           setSideTab("changes");
@@ -637,12 +654,14 @@ function SubmitDialog({
   onOpenChange,
   token,
   edits,
+  baseVersions,
   onSubmitted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   token: string;
   edits: Record<string, string>;
+  baseVersions: Record<string, string | null>;
   onSubmitted: (change: StudioChangeRequest) => void;
 }) {
   const [message, setMessage] = useState("");
@@ -674,7 +693,10 @@ function SubmitDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await studioGuestApi.submitChange(token, { message: message.trim() || null, files: files.map(({ path, after }) => ({ path, after })) });
+      const result = await studioGuestApi.submitChange(token, {
+        message: message.trim() || null,
+        files: files.map(({ path, after }) => ({ path, after, ...(path in baseVersions ? { baseVersion: baseVersions[path] } : {}) })),
+      });
       haptic("success");
       setMessage("");
       onOpenChange(false);

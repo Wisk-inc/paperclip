@@ -42,7 +42,7 @@ function button(text: string) {
   return [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim().includes(text));
 }
 
-async function openReview() {
+async function openReview(reviewed: StudioChangeRequest = change) {
   await act(async () => {
     root.render(
       <StudioTeamPanel
@@ -53,7 +53,7 @@ async function openReview() {
         participants={[]}
         collaborators={[]}
         messages={[]}
-        changeRequests={[change]}
+        changeRequests={[reviewed]}
         onShare={vi.fn()}
         onStopSharing={vi.fn()}
         onRemoveCollaborator={vi.fn()}
@@ -104,13 +104,24 @@ describe("Reviewing a collaborator's change", () => {
     await act(async () => button("Accept")!.click());
     // Still on the review, asking.
     const notice = container.querySelector("[data-testid=studio-change-stale]");
-    expect(notice?.textContent).toContain("app.py changed after Sam made this change");
+    expect(notice?.textContent).toContain("app.py changed since Sam started this change");
 
     await act(async () => container.querySelector<HTMLButtonElement>("[data-testid=studio-change-overwrite]")!.click());
     expect(onAccept).toHaveBeenLastCalledWith("change-1", undefined, { overwriteNewer: true });
     // Accepted: back to the list.
     expect(container.querySelector("[data-testid=studio-change-stale]")).toBeNull();
     expect(container.querySelector("[data-testid=studio-change-row]")).not.toBeNull();
+  });
+
+  it("says, before Accept, when the collaborator started from an older version of a file", async () => {
+    await openReview({ ...change, files: [{ path: "app.py", before: "print(0)\nnewer()\n", after: "print(1)\n", startedFromOlder: true }] });
+    const notice = container.querySelector("[data-testid=studio-change-started-older]");
+    expect(notice?.textContent).toBe("Sam started from an older version of app.py. Lines shown as removed may be newer edits, not theirs.");
+  });
+
+  it("says nothing of the kind when they started from the file as it is", async () => {
+    await openReview();
+    expect(container.querySelector("[data-testid=studio-change-started-older]")).toBeNull();
   });
 
   it("stays on the review when accepting failed", async () => {

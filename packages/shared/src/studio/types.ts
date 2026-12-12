@@ -132,10 +132,16 @@ export interface StudioCollaborator {
 
 export interface StudioChangeFile {
   path: string;
-  /** Contents when the collaborator started editing; null for a new file. */
+  /** The file as Automa had it when the change arrived (read on the server); null for a new file. */
   before: string | null;
   /** Proposed contents; null to delete the file. */
   after: string | null;
+  /**
+   * The collaborator started from an older version of the file: it changed
+   * (or was created or deleted) between their opening it and sending the
+   * change, so accepting replaces those newer edits.
+   */
+  startedFromOlder?: boolean;
 }
 
 export type StudioChangeRequestStatus = "open" | "accepted" | "rejected";
@@ -675,6 +681,12 @@ export const createStudioChangeRequestSchema = z.object({
         /** Ignored: Automa records the file as it is when the change arrives. */
         before: z.string().max(5_000_000).nullable().optional(),
         after: z.string().max(5_000_000).nullable(),
+        /**
+         * The version of the file the collaborator started editing from
+         * (null: it did not exist yet). A different version now flags the
+         * change as started from an older version.
+         */
+        baseVersion: z.string().max(200).nullable().optional(),
       }),
     )
     .min(1)

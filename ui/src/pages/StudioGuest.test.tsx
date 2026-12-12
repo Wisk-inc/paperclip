@@ -230,6 +230,29 @@ describe("StudioGuest", () => {
     expect(editor()!.value).toBe("<h1>changed while away</h1>\n");
   });
 
+  it("sends, with your change, the version of each file you started from", async () => {
+    serverState();
+    mockGuestApi.submitChange.mockImplementation(async (_token: string, input: { files: unknown[] }) => ({
+      changeRequest: { id: "change-1", status: "open", authorName: "Ann", collaboratorId: "c1", message: null, files: input.files, createdAt: new Date().toISOString(), resolvedAt: null },
+    }));
+    await openAsGuest();
+    await act(async () => row("index.html")!.click());
+    await settle();
+    await typeInto(editor()!, "<h1>my idea</h1>\n");
+    // The owner saves a newer version while you edit the one you opened.
+    await serverSends({ type: "file:saved", path: "index.html", version: "v-newer", content: "<h1>the owner's newer text</h1>\n", by: "owner" });
+    await typeInto(editor()!, "<h1>my idea, longer</h1>\n");
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="studio-guest-submit"]')!.click());
+    await settle();
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="studio-guest-send-changes"]')!.click());
+    await settle();
+    expect(mockGuestApi.submitChange).toHaveBeenCalledWith("tok", {
+      message: null,
+      files: [{ path: "index.html", after: "<h1>my idea, longer</h1>\n", baseVersion: "v12" }],
+    });
+  });
+
   it("stops showing the owner's typing from before the break once the saved file is read again", async () => {
     const server = serverState();
     await openAsGuest();

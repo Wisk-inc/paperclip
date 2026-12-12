@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ReadStream } from "node:fs";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import net, { type AddressInfo } from "node:net";
 import os from "node:os";
@@ -38,6 +38,7 @@ const svc = vi.hoisted(() => ({
   getChangeRequest: vi.fn(),
   resolveChangeRequest: vi.fn(),
   reopenChangeRequest: vi.fn(async () => undefined),
+  createChangeRequest: vi.fn(async (input: { files: unknown[] }) => ({ id: "change-1", status: "open", authorName: "Sam", files: input.files })),
   removeCollaborator: vi.fn(),
   enableShare: vi.fn(),
   disableShare: vi.fn(),
@@ -725,7 +726,7 @@ describe("Studio change requests", () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe("studio_change_stale");
       expect(res.body.details.paths).toEqual(["notes.txt"]);
-      expect(res.body.error).toContain("notes.txt changed after Sam made this change");
+      expect(res.body.error).toContain("notes.txt changed since Sam started this change");
       expect(await readFile(projectFile("notes.txt"), "utf8")).toBe("the owner's newer text\n");
       expect(svc.resolveChangeRequest).not.toHaveBeenCalled();
     });
@@ -740,6 +741,57 @@ describe("Studio change requests", () => {
         .send({ overwriteNewer: true });
       expect(res.status).toBe(200);
       expect(await readFile(projectFile("replace.txt"), "utf8")).toBe("from Sam\n");
+    });
+
+    it("is flagged when it changed between the collaborator opening it and sending the change, and Accept asks first", async () => {
+      // Sam opens the file…
+      await writeFile(projectFile("shared.txt"), "original\n");
+      const opened = await request(createApp(BOARD)).get(`/api/studio/workspaces/${WORKSPACE.id}/file`).query({ path: "shared.txt" });
+      expect(opened.status).toBe(200);
+      // …the owner saves a newer version while Sam edits the one Sam opened…
+      await writeFile(projectFile("shared.txt"), "original\nthe owner's newer line\n");
+      svc.createChangeRequest.mockClear();
+      const sent = await request(createApp({}))
+        .post("/api/studio-guest/changes")
+        .set("x-studio-guest", GUEST_TOKEN)
+        .send({ files: [{ path: "shared.txt", after: "original\nSam's line\n", baseVersion: opened.body.version }] });
+      expect(sent.status).toBe(201);
+      // …so the change is the file as it is now against Sam's text, flagged.
+      const files = (svc.createChangeRequest.mock.calls.at(-1)![0] as { files: unknown[] }).files;
+      expect(files).toEqual([{ path: "shared.txt", before: "original\nthe owner's newer line\n", after: "original\nSam's line\n", startedFromOlder: true }]);
+
+      // The file has not changed since the change arrived, yet accepting it undoes the owner's line: the owner decides.
+      svc.resolveChangeRequest.mockReset();
+      const row = { id: changeId, workspaceId: WORKSPACE.id, status: "open", authorName: "Sam", files };
+      svc.getChangeRequest.mockResolvedValue(row);
+      const refused = await request(createApp(BOARD)).post(`/api/studio/workspaces/${WORKSPACE.id}/changes/${changeId}/accept`).send({});
+      expect(refused.status).toBe(409);
+      expect(refused.body.details).toMatchObject({ code: "studio_change_stale", paths: ["shared.txt"] });
+      expect(svc.resolveChangeRequest).not.toHaveBeenCalled();
+      expect(await readFile(projectFile("shared.txt"), "utf8")).toBe("original\nthe owner's newer line\n");
+
+      svc.resolveChangeRequest.mockResolvedValue({ ...row, status: "accepted" });
+      const replaced = await request(createApp(BOARD)).post(`/api/studio/workspaces/${WORKSPACE.id}/changes/${changeId}/accept`).send({ overwriteNewer: true });
+      expect(replaced.status).toBe(200);
+      expect(await readFile(projectFile("shared.txt"), "utf8")).toBe("original\nSam's line\n");
+    });
+
+    it("is not flagged when the collaborator started from the file as it is, or it was only saved again unchanged", async () => {
+      await writeFile(projectFile("steady.txt"), "original\n");
+      const opened = await request(createApp(BOARD)).get(`/api/studio/workspaces/${WORKSPACE.id}/file`).query({ path: "steady.txt" });
+      // Saved again with the same text: a new save time, the same file.
+      const later = new Date(Date.now() + 60_000);
+      await utimes(projectFile("steady.txt"), later, later);
+      svc.createChangeRequest.mockClear();
+      const sent = await request(createApp({}))
+        .post("/api/studio-guest/changes")
+        .set("x-studio-guest", GUEST_TOKEN)
+        .send({ files: [{ path: "steady.txt", after: "from Sam\n", baseVersion: opened.body.version }, { path: "brand-new.txt", after: "new\n", baseVersion: null }] });
+      expect(sent.status).toBe(201);
+      expect((svc.createChangeRequest.mock.calls.at(-1)![0] as { files: unknown[] }).files).toEqual([
+        { path: "steady.txt", before: "original\n", after: "from Sam\n" },
+        { path: "brand-new.txt", before: null, after: "new\n" },
+      ]);
     });
 
     it("is accepted straight away when nothing changed since, with the owner's own adjustments", async () => {

@@ -246,7 +246,7 @@ export const studioGuestApi = {
   archiveUrl: (token: string, path?: string | null) =>
     `/api/studio-guest/archive?${path ? `${pathQuery(path)}&` : ""}token=${encodeURIComponent(token)}`,
   changes: (token: string) => guestRequest<{ changeRequests: StudioChangeRequest[] }>(token, "/changes"),
-  submitChange: (token: string, input: { message?: string | null; files: Array<{ path: string; after: string | null }> }) =>
+  submitChange: (token: string, input: { message?: string | null; files: Array<{ path: string; after: string | null; baseVersion?: string | null }> }) =>
     guestRequest<{ changeRequest: StudioChangeRequest }>(token, "/changes", { method: "POST", body: JSON.stringify(input) }),
 };
 

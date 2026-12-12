@@ -99,6 +99,16 @@ export function contentVersion(content: Buffer | string, mtimeMs: number): strin
   return `${createHash("sha256").update(content).digest("hex").slice(0, 16)}-${Math.round(mtimeMs)}`;
 }
 
+/**
+ * Whether two versions of a file hold the same text. A version is the
+ * content's hash and the time it was saved: saving the same text again
+ * changes the time, not the text.
+ */
+export function sameFileContent(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.split("-")[0] === b.split("-")[0];
+}
+
 function looksBinary(buffer: Buffer): boolean {
   const sample = buffer.subarray(0, 8000);
   return sample.includes(0);

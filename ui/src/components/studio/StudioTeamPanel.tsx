@@ -157,6 +157,8 @@ function ChangeReview({
   // Files that changed since the collaborator started from them: accepting replaces those edits.
   const [stalePaths, setStalePaths] = useState<string[] | null>(null);
   const open = change.status === "open";
+  // Files that changed between the collaborator opening them and sending the change.
+  const startedFromOlder = change.files.filter((file) => file.startedFromOlder).map((file) => file.path);
   // The owner's adjustments stay when they switch back to the diff: what
   // they see there, and what Accept sends, is their version.
   const adjusted = edited.some((file, index) => file.after !== change.files[index]?.after);
@@ -203,6 +205,11 @@ function ChangeReview({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {change.message ? <p className="mb-3 text-sm whitespace-pre-wrap">{change.message}</p> : null}
+        {open && startedFromOlder.length > 0 ? (
+          <p className="mb-3 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="studio-change-started-older">
+            {change.authorName} started from an older version of {startedFromOlder.join(", ")}. Lines shown as removed may be newer edits, not theirs.
+          </p>
+        ) : null}
         {editing ? (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-muted-foreground">Adjust their version before you accept it.</p>
@@ -232,7 +239,7 @@ function ChangeReview({
       {open && stalePaths ? (
         <div className="flex flex-col gap-2 border-t border-border p-2" role="alert" data-testid="studio-change-stale">
           <p className="text-sm">
-            {stalePaths.join(", ")} changed after {change.authorName} made this change. Accepting it replaces those newer edits.
+            {stalePaths.join(", ")} changed since {change.authorName} started this change. Accepting it replaces those newer edits.
           </p>
           <div className="flex items-center gap-2">
             <Button variant="outline" className="flex-1" disabled={busy !== null} onClick={() => setStalePaths(null)}>
