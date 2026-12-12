@@ -9,7 +9,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { Db } from "@paperclipai/db";
 import { readDocument } from "../../adapters/free-models/office.js";
-import { webDownload, webFetch } from "../../adapters/free-models/web.js";
+import { fetchPublicText, webDownload, webFetch } from "../../adapters/free-models/web.js";
 import type { MoanSource } from "./sources.js";
 import { replacePage, storedPage, touchSource, sourcePageCount } from "./store.js";
 import { chunkText, hashText, parseFeed, trimReferences, type FeedItem } from "./text.js";
@@ -60,10 +60,14 @@ async function assertPublic(url: string): Promise<void> {
   if (refused) throw new Error(`${parsed.host} is not a public site`);
 }
 
+// Every link on a listing page: a laws index or a news section lists far more than the 40 the
+// agents' web tool hands a model, and with that cap a source saw only its menus.
+const ALL_LINKS = 5_000;
+
 /** A page from a public site, checked before the request and again after its redirects. */
 async function readPage(url: string, signal: AbortSignal, maxChars: number): Promise<Awaited<ReturnType<typeof webFetch>>> {
   await assertPublic(url);
-  const page = await webFetch(url, signal, { maxChars });
+  const page = await webFetch(url, signal, { maxChars, maxLinks: ALL_LINKS });
   await assertPublic(page.url);
   return page;
 }
@@ -75,17 +79,22 @@ async function download(url: string, signal: AbortSignal): Promise<Awaited<Retur
   return file;
 }
 
+/** A feed's text: each redirect checked before it is followed, the body read only as far as 3 MB. */
 async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
   await assertPublic(url);
-  const response = await fetch(url, {
-    headers: { "user-agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36 AutomaMoan/1", accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.5" },
-    redirect: "follow",
-    signal: timeoutSignal(FETCH_TIMEOUT_MS, signal),
+  return fetchPublicText(url, timeoutSignal(FETCH_TIMEOUT_MS, signal), {
+    accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.5",
+    maxBytes: 3_000_000,
   });
-  if (!response.ok) throw new Error(`answered ${response.status}`);
-  await assertPublic(response.url || url);
-  const text = await response.text();
-  return text.length > 3_000_000 ? text.slice(0, 3_000_000) : text;
+}
+
+/** A link's text with its %-escapes read, or as it is when they don't read (a stray "%" used to fail the whole source). */
+function decodedOrAsIs(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /** The first address that answers with feed items. */
@@ -210,7 +219,7 @@ async function ingestPdfList(db: Db, source: MoanSource, signal?: AbortSignal): 
   const seen = new Set<string>();
   const pdfs = listing.links.filter((link) => {
     if (!/\.pdf(\?|$)/i.test(link.url) || seen.has(link.url)) return false;
-    if (matcher && !matcher.test(link.text) && !matcher.test(decodeURIComponent(link.url))) return false;
+    if (matcher && !matcher.test(link.text) && !matcher.test(decodedOrAsIs(link.url))) return false;
     seen.add(link.url);
     return true;
   }).slice(0, source.maxItems);
@@ -221,7 +230,7 @@ async function ingestPdfList(db: Db, source: MoanSource, signal?: AbortSignal): 
     try {
       if (await isFresh(db, link.url, LAW_FRESH_MS)) continue;
       const file = await download(link.url, timeoutSignal(PDF_TIMEOUT_MS, signal));
-      const name = decodeURIComponent(new URL(file.url).pathname.split("/").pop() || "law.pdf");
+      const name = decodedOrAsIs(new URL(file.url).pathname.split("/").pop() || "law.pdf");
       const read = await readDocument(file.bytes, name, { contentType: file.contentType, maxChars: LAW_CHARS });
       const title = link.text.trim() || name.replace(/\.pdf$/i, "");
       if (await storeText(db, source, file.url, title, read.text, null, { size: 1_800, max: 160 })) stored += 1;

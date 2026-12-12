@@ -150,3 +150,38 @@ describe("AppInspector: deleting a project", () => {
     expect(api.pushToast).not.toHaveBeenCalled();
   });
 });
+
+describe("AppInspector: when its status can't be read", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  // The status is asked three more times, a few seconds apart, before the page says why it failed.
+  const drawFailed = async () => {
+    await draw();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    await settle();
+  };
+
+  it("tells someone without access to run Automa for themselves", async () => {
+    api.status.mockRejectedValue(new ApiError("Forbidden", 403, null));
+    await drawFailed();
+    expect(document.body.textContent).toContain("Run Automa for yourself to use it.");
+    expect(byId("inspector-status-retry")).toBeNull();
+  });
+
+  it("says what went wrong otherwise, and lets them try again", async () => {
+    api.status.mockRejectedValue(new ApiError("Automa is restarting", 503, null));
+    await drawFailed();
+    expect(document.body.textContent).toContain("Couldn't reach the App Inspector: Automa is restarting");
+    expect(document.body.textContent).not.toContain("Run Automa for yourself");
+    api.status.mockResolvedValue(status());
+    await act(async () => byId<HTMLButtonElement>("inspector-status-retry")!.click());
+    await settle();
+    expect(document.body.textContent).not.toContain("Couldn't reach the App Inspector");
+  });
+});

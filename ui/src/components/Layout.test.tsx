@@ -1402,4 +1402,36 @@ describe("Layout", () => {
       root.unmount();
     });
   });
+  it("asks an open dialog to close on the phone's Back with an Escape it can decline, as a real one", async () => {
+    const root = createRoot(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Layout />
+        </QueryClientProvider>,
+      );
+    });
+    await flushReact();
+    // A dialog that steps back inside itself on Escape (the file viewer returning to its list).
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("data-state", "open");
+    document.body.appendChild(dialog);
+    const seen: Array<{ cancelable: boolean; prevented: boolean }> = [];
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      seen.push({ cancelable: event.cancelable, prevented: event.defaultPrevented });
+    };
+    document.addEventListener("keydown", onKey);
+    const closeOverlay = (window as Window & { __automaCloseOverlay?: () => boolean }).__automaCloseOverlay!;
+    expect(closeOverlay()).toBe(true);
+    expect(seen).toEqual([{ cancelable: true, prevented: true }]);
+    document.removeEventListener("keydown", onKey);
+    dialog.remove();
+    await act(async () => {
+      root.unmount();
+    });
+  });
 });

@@ -177,6 +177,24 @@ describe("CloudAccessGate", () => {
     unmountRoot(root);
   });
 
+  it("says that Automa answered with an error when it keeps doing so, and stops asking by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockHealthApi.get.mockRejectedValue(new ApiError("Internal server error", 500, null));
+      const root = renderGate(container);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await waitForText(container, "Automa had a problem");
+      expect(container.textContent).toContain("It answered with an error: Internal server error");
+      expect(container.textContent).not.toContain("isn't answering");
+      const asked = mockHealthApi.get.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(mockHealthApi.get.mock.calls.length).toBe(asked);
+      unmountRoot(root);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("treats a raw fetch failure the same way", async () => {
     mockHealthApi.get
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))

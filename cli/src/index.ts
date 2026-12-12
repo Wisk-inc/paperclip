@@ -203,6 +203,7 @@ const run = program
   .option("--repair", "Attempt automatic repairs during doctor", true)
   .option("--no-repair", "Disable automatic repairs during doctor")
   .option("--force", "Run even when the same instance is active under the service manager")
+  .option("-y, --yes", "Accept the defaults without asking: onboarding, doctor repairs and pending database migrations", false)
   .action(runCommand);
 
 registerRunCommands(run);

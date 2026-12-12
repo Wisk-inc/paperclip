@@ -4,6 +4,7 @@ import * as ReactDOM from "react-dom";
 import { BrowserRouter } from "@/lib/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
+import { listenForStaleBuild } from "./lib/stale-build";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { SentryGate } from "./components/SentryGate";
 import { ConnectionRecovery } from "./components/ConnectionRecovery";
@@ -28,6 +29,9 @@ import { installInputLimitHaptics } from "./lib/haptics";
 import "@mdxeditor/editor/style.css";
 import "./index.css";
 import { queryNetworkMode } from "./lib/network-mode";
+
+// A page open across an update of Automa reloads once to the new build when a page's code is gone (see stale-build.ts).
+listenForStaleBuild();
 
 initPluginBridge(React, ReactDOM);
 

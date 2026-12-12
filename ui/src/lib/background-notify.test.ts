@@ -12,6 +12,7 @@ import {
   runOutcomeNotice,
   setNotificationPathOpener,
   showingIssue,
+  startAwayReplyWatch,
   studioReplyNotice,
   watchIssueReplies,
   watchedIssuePath,
@@ -179,5 +180,48 @@ describe("askForNotificationsOnce", () => {
     askForNotificationsOnce();
     expect(bridge.requestNotifications).toHaveBeenCalledTimes(1);
     expect(bridge.requestNotifications).toHaveBeenCalledWith("page-key");
+  });
+});
+
+describe("the quiet connection while away", () => {
+  it("waits on a task left on screen for as long as on one written to, then closes and stays closed", () => {
+    vi.useFakeTimers();
+    const sockets: Array<{ close: ReturnType<typeof vi.fn>; onclose: unknown; url: string }> = [];
+    class FakeSocket {
+      onopen: unknown = null;
+      onmessage: unknown = null;
+      onclose: unknown = null;
+      close = vi.fn();
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("WebSocket", FakeSocket);
+    try {
+      let clock = Date.now();
+      const stopShowing = showingIssue("open", "/ACME/chats/ada");
+      setVisibility("hidden");
+      const stop = startAwayReplyWatch("company-1", () => "Ada", { now: () => clock, checkEveryMs: 1000 });
+      expect(sockets).toHaveLength(1);
+      expect(hasWatchedIssues(clock)).toBe(true);
+      // Five hours away: still waited on, still connected.
+      clock += 5 * 60 * 60 * 1000;
+      vi.advanceTimersByTime(1000);
+      expect(sockets[0]!.close).not.toHaveBeenCalled();
+      // Past six hours: nothing waited on, the connection closes and no new one opens.
+      clock += 2 * 60 * 60 * 1000;
+      vi.advanceTimersByTime(1000);
+      expect(hasWatchedIssues(clock)).toBe(false);
+      expect(sockets[0]!.close).toHaveBeenCalledWith(1000, "nothing_watched");
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      expect(sockets).toHaveLength(1);
+      stop();
+      // Shown again, the task on screen is watched as before.
+      expect(hasWatchedIssues(clock)).toBe(true);
+      stopShowing();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

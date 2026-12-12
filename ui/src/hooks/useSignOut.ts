@@ -31,6 +31,8 @@ export function isAccountScopedQueryKey(queryKey: readonly unknown[]): boolean {
 
 interface UseSignOutOptions {
   onSignedOut?: () => void;
+  /** Stay on this page afterwards (an invite page that signs out to take another account), not the app's connect screen. */
+  stayOnPage?: boolean;
 }
 
 /**
@@ -42,7 +44,7 @@ interface UseSignOutOptions {
  * left here to clear. Authenticated self-hosted instances keep the local API
  * flow and drop the account-scoped caches afterward.
  */
-export function useSignOut({ onSignedOut }: UseSignOutOptions = {}) {
+export function useSignOut({ onSignedOut, stayOnPage = false }: UseSignOutOptions = {}) {
   const cloud = useCloudInstance();
   const queryClient = useQueryClient();
 
@@ -118,7 +120,7 @@ export function useSignOut({ onSignedOut }: UseSignOutOptions = {}) {
       await queryClient.invalidateQueries({ queryKey: queryKeys.health });
 
       // The app's signed-out home is its connect screen.
-      if (isAutomaApp()) automaNative.openConnectScreen();
+      if (isAutomaApp() && !stayOnPage) automaNative.openConnectScreen();
     },
   });
 }

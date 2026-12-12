@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSignOut } from "../hooks/useSignOut";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AGENT_ADAPTER_TYPES } from "@paperclipai/shared";
 import type { AgentAdapterType, JoinRequest } from "@paperclipai/shared";
@@ -391,13 +392,14 @@ export function InviteLandingPage() {
     navigate("/", { replace: true });
   }, [openingApprovedMembership, invite?.companyId, token, setSelectedCompanyId, navigate]);
 
-  const signOutForAnotherAccount = useMutation({
-    mutationFn: () => authApi.signOut(),
-    onSuccess: async () => {
+  // The same sign-out as everywhere else (Google first, then this phone's notifications, then the
+  // session), staying on this invite page: only the session used to end, so the first account's
+  // notifications kept coming and Google signed it straight back in.
+  const signOutForAnotherAccount = useSignOut({
+    stayOnPage: true,
+    onSignedOut: () => {
       setJustSignedIn(false);
       rememberPendingInviteToken(token);
-      await queryClient.resetQueries({ queryKey: queryKeys.auth.session });
-      await queryClient.resetQueries({ queryKey: queryKeys.companies.all });
     },
   });
 

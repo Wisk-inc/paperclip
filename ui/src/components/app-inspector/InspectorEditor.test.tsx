@@ -181,3 +181,50 @@ describe("InspectorEditor: why a file can't be saved", () => {
     expect(byId("inspector-read-only")).toBeNull();
   });
 });
+
+describe("saving", () => {
+  const code = () => document.body.querySelector<HTMLTextAreaElement>('[data-testid="code"]')!;
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(code(), value);
+      code().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const saveButton = () => document.body.querySelector<HTMLButtonElement>('[data-testid="inspector-save"]')!;
+
+  it("keeps what was typed while a save was on its way as an edit, never marks it saved", async () => {
+    let answer: () => void = () => undefined;
+    api.writeFile.mockImplementation(() => new Promise<void>((resolve) => (answer = () => resolve())));
+    await draw();
+    await type("first change\n");
+    await act(async () => saveButton().click());
+    expect(api.writeFile).toHaveBeenCalledWith(COMPANY, PROJECT, SMALI, "first change\n");
+    await type("first change\nand more typed while it saved\n");
+    await act(async () => answer());
+    await settle();
+    // The editor keeps the newer text, and it is still unsaved (the Save button is on, the name has its dot).
+    expect(code().value).toBe("first change\nand more typed while it saved\n");
+    expect(saveButton().disabled).toBe(false);
+    expect(document.body.textContent).toContain("MainActivity.smali •");
+  });
+
+  it("reads the file again when it is opened again, instead of the copy kept from last time", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const open = () =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <InspectorEditor companyId={COMPANY} projectId={PROJECT} view="files" path={SMALI} building={false} appName="Notes" onClose={vi.fn()} />
+          </QueryClientProvider>,
+        ),
+      );
+    await open();
+    await settle();
+    expect(code().value).toBe(".class public Lcom/example/notes/MainActivity;\n");
+    await act(async () => root.render(<QueryClientProvider client={client}><div /></QueryClientProvider>));
+    // An agent changed the file on disk meanwhile.
+    api.file.mockResolvedValue({ text: ".class public Lcom/example/notes/MainActivity;\n.field changed:I\n", truncated: false, binary: false, readOnly: false });
+    await open();
+    await settle();
+    expect(code().value).toBe(".class public Lcom/example/notes/MainActivity;\n.field changed:I\n");
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CompanyDevice, DeviceFileRequest } from "@paperclipai/shared";
 import { ApiError } from "../api/client";
@@ -29,16 +29,19 @@ function basename(path: string) {
  */
 export function DeviceFilesSync({ companyId }: { companyId: string | null }) {
   const queryClient = useQueryClient();
-  const busy = useRef(false);
-  const lastIndexAt = useRef(0);
-  const indexPaths = useRef<Set<string>>(new Set());
-  const attempted = useRef<Set<string>>(new Set());
-  const rememberedDevice = useRef<string | null>(null);
 
   useEffect(() => {
     if (!companyId || !isAutomaApp()) return;
     const company = companyId;
     let stopped = false;
+    // What this organization's sync knows, made anew for each organization: the folder's
+    // listing, when it was taken, and the requests already tried. Kept across a switch, one
+    // organization's request was answered from the listing (and folder) of the one before.
+    const busy = { current: false };
+    const lastIndexAt = { current: 0 };
+    const indexPaths = { current: new Set<string>() };
+    const attempted = { current: new Set<string>() };
+    const rememberedDevice = { current: null as string | null };
 
     /** Lists the folder for agents; tells the server when there is none here any more. */
     async function syncIndex(deviceId: string, device: CompanyDevice) {
@@ -59,9 +62,11 @@ export function DeviceFilesSync({ companyId }: { companyId: string | null }) {
       lastIndexAt.current = Date.now();
     }
 
-    async function answer(deviceId: string, request: DeviceFileRequest) {
+    async function answer(deviceId: string, device: CompanyDevice, request: DeviceFileRequest) {
       if (!request.devicePath || !indexPaths.current.has(request.devicePath)) return false;
       if (attempted.current.has(request.id)) return false;
+      // Only from a folder this phone shares with this organization, asked again each time.
+      if (!sharedFolderFor(company, device.sharedFolderName)) return false;
       attempted.current.add(request.id);
       const blob = await automaNative.readSharedFile(request.devicePath);
       await deviceFilesApi.fulfillRequest(request.id, {
@@ -127,7 +132,7 @@ export function DeviceFilesSync({ companyId }: { companyId: string | null }) {
         if (device.autoFulfill && device.sharedFolderName && indexPaths.current.size > 0) {
           for (const request of pendingRequests) {
             try {
-              if (await answer(deviceId, request)) answered += 1;
+              if (await answer(deviceId, device, request)) answered += 1;
             } catch {
               // Leave it pending for the person to answer by hand.
             }

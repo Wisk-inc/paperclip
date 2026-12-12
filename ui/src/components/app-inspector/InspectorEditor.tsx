@@ -64,19 +64,30 @@ export function InspectorEditor({
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    // Opened again, the file is read again: an agent may have changed it on disk since, and a
+    // save of the copy kept from last time wrote over that change.
+    refetchOnMount: "always",
   });
+  // The text last read or saved: the editor follows it only while nothing was typed since.
+  const loadedText = useRef<string | null>(null);
   useEffect(() => {
-    if (file.data) setDraft(file.data.text);
+    if (!file.data) return;
+    const previous = loadedText.current;
+    const text = file.data.text;
+    loadedText.current = text;
+    setDraft((current) => (previous === null || current === previous ? text : current));
   }, [file.data]);
 
   const editable = Boolean(file.data && !file.data.readOnly && !file.data.binary);
   const dirty = editable && file.data!.text !== draft;
 
+  // The text sent is what counts as saved: what was typed while it was on its way stays an edit
+  // (it used to be marked saved, and was lost).
   const save = useMutation({
-    mutationFn: () => appInspectorApi.writeFile(companyId, projectId, path, draft),
-    onSuccess: () => {
+    mutationFn: (text: string) => appInspectorApi.writeFile(companyId, projectId, path, text),
+    onSuccess: (_saved, text) => {
       haptic("success");
-      client.setQueryData<InspectorFileContent>(fileKey, (old) => (old ? { ...old, text: draft } : old));
+      client.setQueryData<InspectorFileContent>(fileKey, (old) => (old ? { ...old, text } : old));
       // An APK built before this change is no longer the app: the server drops it, so the explorer reads the project again.
       void client.invalidateQueries({ queryKey: ["inspector", "project", companyId, projectId] });
       pushToast({ title: "Saved", body: "Build the app to put the change into an APK.", tone: "success" });
@@ -130,7 +141,7 @@ export function InspectorEditor({
           </>
         ) : null}
         {editable ? (
-          <Button size="sm" disabled={!dirty || save.isPending || building} onClick={() => save.mutate()} data-testid="inspector-save">
+          <Button size="sm" disabled={!dirty || save.isPending || building} onClick={() => save.mutate(draft)} data-testid="inspector-save">
             {save.isPending ? <Loader2 className="animate-spin" /> : <Save />} Save
           </Button>
         ) : null}
@@ -165,7 +176,7 @@ export function InspectorEditor({
             value={draft}
             onChange={setDraft}
             readOnly={!editable}
-            onSave={() => dirty && !building && save.mutate()}
+            onSave={() => dirty && !building && !save.isPending && save.mutate(draft)}
             onReady={(editor) => {
               editorRef.current = editor;
             }}

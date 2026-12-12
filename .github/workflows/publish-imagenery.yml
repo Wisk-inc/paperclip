@@ -11,6 +11,13 @@ name: Publish imagenery to PyPI
 # Release: bump __version__ in imy-engine/src/imy/__init__.py, rebuild the wheel
 # shipped in server/src/services/scripts/terminals/imy/, then push the tag
 # imagenery-v<version> (for example imagenery-v1.0.0).
+#
+# Two jobs. `build` installs the test tools, runs the tests and builds the
+# distributions with no way to publish. `publish` holds the PyPI identity
+# (id-token: write) and does nothing else: it takes the built files and hands
+# them to PyPI's own publish action, pinned to a commit. Installing packages and
+# running code in the job that can mint an upload token would let any of them
+# publish. Only a release tag publishes; a manual run builds and tests.
 
 on:
   push:
@@ -26,16 +33,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Test, build and publish imagenery
+  build:
+    name: Test and build imagenery
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: pypi
-      url: https://pypi.org/project/imagenery/
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - name: Checkout repository
@@ -71,6 +74,35 @@ jobs:
           .venv/bin/twine check --strict dist/*
           ls -l dist
 
+      - name: Keep the distributions for the publish job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: imagenery-dist
+          path: imy-engine/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish imagenery to PyPI
+    needs: build
+    # A release tag only: a manual run (from any branch) builds and tests, and publishes nothing.
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/imagenery-v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/imagenery/
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Take the built distributions
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: imagenery-dist
+          path: dist/
+
       - name: Publish to PyPI (Trusted Publishing, no stored token)
-        working-directory: imy-engine
-        run: .venv/bin/twine upload --non-interactive dist/*
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/

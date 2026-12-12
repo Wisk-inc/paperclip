@@ -276,3 +276,38 @@ describe("LiveTranslator", () => {
     expect(lookup.mock.calls.length).toBe(calls);
   });
 });
+
+describe("a page open for a long time", () => {
+  it("lets go of what left the page instead of keeping every screen it ever showed", async () => {
+    const index = buildUiStringIndex(["Sign out", "Settings"]);
+    const es: Record<string, string> = { "Sign out": "Cerrar sesión", Settings: "Ajustes" };
+    const root = document.createElement("div");
+    document.body.append(root);
+    const translator = new LiveTranslator({ root, index, lookup: (source) => es[source] });
+    translator.start();
+    for (let page = 0; page < 300; page += 1) {
+      const screen = document.createElement("section");
+      for (let i = 0; i < 20; i += 1) {
+        const button = document.createElement("button");
+        button.textContent = i % 2 ? "Sign out" : "Settings";
+        button.setAttribute("title", "Settings");
+        screen.append(button);
+      }
+      root.append(screen);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      screen.remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    // 300 screens of 40 tracked nodes and elements each were 12,000; what is kept stays bounded.
+    expect(translator.trackedCount).toBeLessThanOrEqual(LiveTranslator.PRUNE_FLOOR + 40);
+    // What is on the page is still translated and still put back.
+    const kept = document.createElement("button");
+    kept.textContent = "Settings";
+    root.append(kept);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kept.textContent).toBe("Ajustes");
+    translator.stop();
+    expect(kept.textContent).toBe("Settings");
+    root.remove();
+  });
+});

@@ -588,7 +588,9 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
         '[data-state="open"][data-slot="popover-content"]',
       ].join(", "));
       if (open) {
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+        // Cancelable, as a real Escape is: a sheet that steps back inside itself on Escape (the file
+        // viewer going back to its list) prevents the close, and that did nothing on this event.
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
         return true;
       }
       return false;

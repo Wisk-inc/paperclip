@@ -2,11 +2,13 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, NETWORK_ERROR_MESSAGE } from "@/api/client";
 import {
+  ANSWERED_BUT_FAILING_LIMIT,
   isReachabilityError,
   reconnectRetryDelay,
   RECONNECT_CHECK_DELAYS_MS,
   retryWhileUnreachable,
   SERVER_BACK_EVENT,
+  SERVER_ERROR_RETRIES,
   startConnectionRecovery,
   type ConnectionRecoveryDeps,
 } from "./connection-recovery";
@@ -67,7 +69,11 @@ describe("isReachabilityError", () => {
 
   it("retries only while unreachable, backing off to every 10 seconds", () => {
     expect(retryWhileUnreachable(50, offline())).toBe(true);
+    expect(retryWhileUnreachable(50, new TypeError("Failed to fetch"))).toBe(true);
     expect(retryWhileUnreachable(0, new ApiError("Forbidden", 403, null))).toBe(false);
+    // A server that answers with an error is asked a few times (it may be starting), then no more.
+    expect(retryWhileUnreachable(0, new ApiError("database_unreachable", 503, null))).toBe(true);
+    expect(retryWhileUnreachable(SERVER_ERROR_RETRIES, new ApiError("Internal server error", 500, null))).toBe(false);
     expect([0, 1, 2, 3, 4, 9].map(reconnectRetryDelay)).toEqual([1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
   });
 });
@@ -249,5 +255,57 @@ describe("after the Automa app took this run's token", () => {
       unsubscribe();
       queryClient.clear();
     }
+  });
+});
+
+describe("a request the server answers with an error every time", () => {
+  it("is not asked again forever while the health check answers: it backs off, then waits for the page to be shown again", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let fetches = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["issues", "broken"],
+      queryFn: async () => {
+        fetches += 1;
+        throw new ApiError("Internal server error", 500, null);
+      },
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const target = new EventTarget();
+    const checks = vi.fn(async () => true);
+    const stop = startConnectionRecovery(queryClient, {
+      checkServer: checks,
+      setTimer: (callback, ms) => setTimeout(callback, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      target: target as unknown as ConnectionRecoveryDeps["target"],
+      isVisible: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    // It used to be asked again every 2 seconds (301 times in 10 minutes).
+    expect(fetches).toBe(1 + ANSWERED_BUT_FAILING_LIMIT);
+    expect(checks).toHaveBeenCalledTimes(ANSWERED_BUT_FAILING_LIMIT);
+    // The page shown again: asked once more.
+    target.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetches).toBe(2 + ANSWERED_BUT_FAILING_LIMIT);
+    stop();
+    unsubscribe();
+    queryClient.clear();
+    vi.useRealTimers();
+  });
+
+  it("keeps checking a real outage until the server answers, however long it takes", async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    const stop = startConnectionRecovery(ctx.queryClient, ctx.deps);
+    await vi.waitFor(() => expect(ctx.observer.getCurrentResult().status).toBe("error"));
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(ctx.checks.mock.calls.length).toBeGreaterThan(150);
+    ctx.state.serverUp = true;
+    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.waitFor(() => expect(ctx.observer.getCurrentResult().data).toEqual(["issue"]));
+    stop();
+    ctx.cleanup();
+    vi.useRealTimers();
   });
 });

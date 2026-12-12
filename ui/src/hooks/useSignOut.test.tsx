@@ -21,8 +21,8 @@ vi.mock("@/lib/browserNavigation", () => ({ navigateTopLevel: mockNavigateTopLev
 
 let captured: ReturnType<typeof useSignOut> | null = null;
 
-function Harness({ onSignedOut }: { onSignedOut?: () => void }) {
-  captured = useSignOut({ onSignedOut });
+function Harness({ onSignedOut, stayOnPage }: { onSignedOut?: () => void; stayOnPage?: boolean }) {
+  captured = useSignOut({ onSignedOut, stayOnPage });
   return null;
 }
 
@@ -78,17 +78,43 @@ describe("useSignOut", () => {
     flushSync(() => root.unmount());
   });
 
-  function renderHarness(onSignedOut?: () => void) {
+  function renderHarness(onSignedOut?: () => void, stayOnPage?: boolean) {
     const root = createRoot(container);
     flushSync(() => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Harness onSignedOut={onSignedOut} />
+          <Harness onSignedOut={onSignedOut} stayOnPage={stayOnPage} />
         </QueryClientProvider>,
       );
     });
     return root;
   }
+
+  it("signing out to take another account on an invite page does all of it, and stays on the page", async () => {
+    const order: string[] = [];
+    (window as unknown as { AutomaNative: unknown }).AutomaNative = {
+      getInfo: vi.fn(() => "{}"),
+      signOut: vi.fn(() => order.push("google")),
+      openConnectScreen: vi.fn(() => order.push("connect screen")),
+    };
+    window.__automaKey = "page-key";
+    localStorage.setItem("automa.device.11111111-1111-4111-8111-111111111111", "device-1");
+    localStorage.setItem("automa.device.device-1.pushToken", "fcm-token");
+    mockUpdateDevice.mockImplementation(async () => {
+      order.push("phone notifications off");
+      return {};
+    });
+    mockAuthApi.signOut.mockImplementation(async () => {
+      order.push("session");
+    });
+    const remembered = vi.fn(() => order.push("invite kept"));
+    const root = renderHarness(remembered, true);
+    flushSync(() => captured?.mutate());
+    await vi.waitFor(() => expect(captured?.isSuccess).toBe(true));
+    expect(order).toEqual(["google", "phone notifications off", "session", "invite kept"]);
+    expect(localStorage.getItem("automa.auth.signedOutOnPurpose")).toBe("1");
+    flushSync(() => root.unmount());
+  });
 
   it("closes caller chrome and navigates through Cloud without local sign-out", async () => {
     const onSignedOut = vi.fn();

@@ -235,7 +235,7 @@ function absolute(base: string, href: string): string | null {
 }
 
 /** The links and loaded files on a page, absolute and de-duplicated. */
-export function pageLinks(html: string, base: string): { links: { url: string; text: string }[]; assets: string[] } {
+export function pageLinks(html: string, base: string, maxLinks = MAX_LINKS): { links: { url: string; text: string }[]; assets: string[] } {
   const links: { url: string; text: string }[] = [];
   const assets: string[] = [];
   const seen = new Set<string>();
@@ -263,7 +263,7 @@ export function pageLinks(html: string, base: string): { links: { url: string; t
   // Same-site links first: digging deeper usually means the same site.
   const sameSite = links.filter((link) => hostOf(link.url) === host);
   const elsewhere = links.filter((link) => hostOf(link.url) !== host);
-  return { links: [...sameSite, ...elsewhere].slice(0, MAX_LINKS), assets: assets.slice(0, MAX_LINKS) };
+  return { links: [...sameSite, ...elsewhere].slice(0, maxLinks), assets: assets.slice(0, MAX_LINKS) };
 }
 
 /** The eight 16-bit groups of an IPv6 address, a dotted IPv4 tail included. */
@@ -342,6 +342,21 @@ async function fetchPublic(url: string, init: { headers: Record<string, string>;
 }
 
 /**
+ * The text at a public address (a feed), its redirects checked before each is followed and
+ * its body read only as far as `maxBytes`. A plain fetch followed redirects first and checked
+ * after, so a feed could send the request to this machine or its network, and read the whole
+ * body before cutting it.
+ */
+export async function fetchPublicText(url: string, signal: AbortSignal, options: { accept: string; maxBytes: number }): Promise<string> {
+  const { response } = await fetchPublic(url, { headers: { "user-agent": UA, accept: options.accept }, signal });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`answered ${response.status}`);
+  }
+  return new TextDecoder().decode(await readBody(response, options.maxBytes));
+}
+
+/**
  * The body, read only as far as `max` bytes, so a huge or endless answer never
  * fills memory: past it the rest is cut off, or refused when `tooLarge` names why.
  */
@@ -405,7 +420,7 @@ export function linkMatcher(pattern: string): (text: string) => boolean {
 export async function webFetch(
   url: string,
   signal?: AbortSignal,
-  options: { mode?: "text" | "raw"; offset?: number; maxChars?: number; timeoutMs?: number } = {},
+  options: { mode?: "text" | "raw"; offset?: number; maxChars?: number; timeoutMs?: number; maxLinks?: number } = {},
 ): Promise<WebPage> {
   const limit = withDeadline(signal, options.timeoutMs ?? 29_250);
   try {
@@ -416,23 +431,29 @@ export async function webFetch(
   }
 }
 
-async function fetchPage(url: string, signal: AbortSignal, options: { mode?: "text" | "raw"; offset?: number; maxChars?: number }): Promise<WebPage> {
+async function fetchPage(url: string, signal: AbortSignal, options: { mode?: "text" | "raw"; offset?: number; maxChars?: number; maxLinks?: number }): Promise<WebPage> {
   if (!/^https?:\/\//i.test(url)) throw new Error("URL must start with http:// or https://");
   const { response, url: pageUrl } = await fetchPublic(url, {
     headers: { "user-agent": UA, accept: options.mode === "raw" ? "*/*" : "text/html,application/xhtml+xml,application/json,text/plain,*/*;q=0.5" },
     signal,
   });
-  if (!response.ok) throw new Error(`The page answered ${response.status}`);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`The page answered ${response.status}`);
+  }
   const type = (response.headers.get("content-type") ?? "").toLowerCase();
   const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) throw new Error("That file is too large to read (over 2 MB).");
+  if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error("That file is too large to read (over 2 MB).");
+  }
   if (/^(image|video|audio|font)\//.test(type) || type.includes("octet-stream") || type.includes("zip") || type.includes("pdf")) {
     throw new Error(`That is a ${type.split(";")[0]} file, not text; it can be downloaded with WebDownload but not read here.`);
   }
   const body = new TextDecoder().decode(await readBody(response, MAX_PAGE_BYTES));
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
   const isHtml = type.includes("html") || (!type && /<html|<body|<div/i.test(body.slice(0, 2000)));
-  const found = isHtml ? pageLinks(body, pageUrl) : { links: [], assets: [] };
+  const found = isHtml ? pageLinks(body, pageUrl, options.maxLinks) : { links: [], assets: [] };
   if (options.mode === "raw" || !isHtml) {
     const titleText = isHtml ? firstElementInner(body, "title") : undefined;
     return {

@@ -36,6 +36,21 @@ function ReconnectingNotice({ message, onRetry }: { message: string | null; onRe
   );
 }
 
+/** Automa answered, but with an error, each time it was asked (it stopped being asked by itself). */
+function ServerErrorNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="mx-auto max-w-xl py-10">
+      <Card className="block p-6" role="alert">
+        <h1 className="text-xl font-semibold">Automa had a problem</h1>
+        <p className="mt-2 text-sm text-muted-foreground">It answered with an error: {message}</p>
+        <Button className="mt-4" variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </Card>
+    </div>
+  );
+}
+
 /** A query still trying after failing to reach the server, with nothing to show yet. */
 function stillReconnecting(query: { isPending: boolean; failureCount: number; failureReason: unknown }): boolean {
   return query.isPending && query.failureCount > 0 && isReachabilityError(query.failureReason);
@@ -184,16 +199,17 @@ export function CloudAccessGate({ allowMembershipRequest = false }: { allowMembe
   // board already has, it stays on screen (ConnectionRecovery asks again the
   // moment the server answers); with nothing yet, the reconnect card shows.
   const unreachable = (query: { error: unknown }) => query.error != null && isReachabilityError(query.error);
+  const retryBoth = () => {
+    void healthQuery.refetch();
+    if (boardAccessQuery.error) void boardAccessQuery.refetch();
+  };
+  // Automa answered, with an error, every time it was asked: said as it is, not as "isn't answering".
+  const failedAnswer = [healthQuery, boardAccessQuery].find((query) => !query.data && query.error instanceof ApiError && query.error.status >= 500);
+  if (failedAnswer) {
+    return <ServerErrorNotice message={(failedAnswer.error as ApiError).message} onRetry={retryBoth} />;
+  }
   if ((unreachable(healthQuery) && !healthQuery.data) || (unreachable(boardAccessQuery) && !boardAccessQuery.data)) {
-    return (
-      <ReconnectingNotice
-        message={null}
-        onRetry={() => {
-          void healthQuery.refetch();
-          if (boardAccessQuery.error) void boardAccessQuery.refetch();
-        }}
-      />
-    );
+    return <ReconnectingNotice message={null} onRetry={retryBoth} />;
   }
   const healthError = unreachable(healthQuery) ? null : healthQuery.error;
   const boardAccessError = unreachable(boardAccessQuery) ? null : boardAccessQuery.error;

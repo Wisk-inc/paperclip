@@ -4,7 +4,7 @@ import { act, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BreadcrumbProvider, useBreadcrumbs } from "../context/BreadcrumbContext";
-import { BreadcrumbBar } from "./BreadcrumbBar";
+import { canGoBackInApp, BreadcrumbBar } from "./BreadcrumbBar";
 
 const viewport = vi.hoisted(() => ({ isMobile: false }));
 
@@ -299,5 +299,18 @@ describe("BreadcrumbBar", () => {
     expect(rightControl?.className).toContain("size-9");
     expect(rightControl?.className).not.toContain("rounded-none");
     expect(rightControl?.className).not.toContain("h-full");
+  });
+});
+
+describe("canGoBackInApp", () => {
+  it("goes back only when the app itself has an earlier page, whatever a redirect did to the first one", () => {
+    // The page the app opened on, and the same page after a redirect replaced it.
+    expect(canGoBackInApp({ usr: null, key: "default", idx: 0 })).toBe(false);
+    expect(canGoBackInApp({ usr: null, key: "x1y2z3", idx: 0 })).toBe(false);
+    // A page opened in the app after it.
+    expect(canGoBackInApp({ usr: null, key: "a1b2c3", idx: 1 })).toBe(true);
+    // Nothing the router wrote (a page from before the app opened).
+    expect(canGoBackInApp(null)).toBe(false);
+    expect(canGoBackInApp({})).toBe(false);
   });
 });

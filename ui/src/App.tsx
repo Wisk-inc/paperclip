@@ -48,6 +48,7 @@ import { useCloudInstance } from "./hooks/useCloudInstance";
 import { useStreamlinedUiEnabled } from "./hooks/useStreamlinedUiEnabled";
 import { cloudStackCreateUrl } from "./lib/cloudLinks";
 import { navigateTopLevel } from "@/lib/browserNavigation";
+import { loadPage } from "@/lib/stale-build";
 
 // Pages load when they are first opened, so the first screen does not wait
 // for the code of every page (the start-up script was 6.6 MB and blocked the
@@ -58,7 +59,7 @@ const pageLoaders: Array<() => Promise<unknown>> = [];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyPage<T extends ComponentType<any>>(load: () => Promise<T>): T {
   pageLoaders.push(load);
-  const LazyComponent = lazy(async () => ({ default: await load() }));
+  const LazyComponent = lazy(async () => ({ default: await loadPage(load) }));
   function LazyPage(props: ComponentProps<T>) {
     return (
       <Suspense fallback={<PaperclipLoading />}>
@@ -166,39 +167,23 @@ const PluginPage = lazyPage(() => import("./pages/PluginPage").then((module) => 
 const NewAgent = lazyPage(() => import("./pages/NewAgent").then((module) => module.NewAgent));
 const JoinRequestQueue = lazyPage(() => import("./pages/JoinRequestQueue").then((module) => module.JoinRequestQueue));
 
-const CompanyExport = lazy(() =>
-  import("./pages/CompanyExport").then((module) => ({ default: module.CompanyExport })),
-);
+const CompanyExport = lazy(() => loadPage(() => import("./pages/CompanyExport").then((module) => ({ default: module.CompanyExport }))));
 
-const ProductionAgents = lazy(() =>
-  import("./pages/Agents.production").then((module) => ({ default: module.Agents })),
-);
-const ProductionRoutines = lazy(() =>
-  import("./pages/Routines.production").then((module) => ({ default: module.Routines })),
-);
-const ProductionRoutineDetail = lazy(() =>
-  import("./pages/RoutineDetail.production").then((module) => ({ default: module.RoutineDetail })),
-);
-const ProductionCompanySkills = lazy(() =>
-  import("./pages/CompanySkills.production").then((module) => ({ default: module.CompanySkills })),
-);
-const ProductionCompanyActivity = lazy(() =>
-  import("./pages/audit/CompanyActivity.production").then((module) => ({ default: module.CompanyActivity })),
-);
-const ProductionCosts = lazy(() =>
-  import("./pages/Costs.production").then((module) => ({ default: module.Costs })),
-);
-const ProductionOrgChart = lazy(() =>
-  import("./pages/OrgChart.production").then((module) => ({ default: module.OrgChart })),
-);
+const ProductionAgents = lazy(() => loadPage(() => import("./pages/Agents.production").then((module) => ({ default: module.Agents }))));
+const ProductionRoutines = lazy(() => loadPage(() => import("./pages/Routines.production").then((module) => ({ default: module.Routines }))));
+const ProductionRoutineDetail = lazy(() => loadPage(() => import("./pages/RoutineDetail.production").then((module) => ({ default: module.RoutineDetail }))));
+const ProductionCompanySkills = lazy(() => loadPage(() => import("./pages/CompanySkills.production").then((module) => ({ default: module.CompanySkills }))));
+const ProductionCompanyActivity = lazy(() => loadPage(() => import("./pages/audit/CompanyActivity.production").then((module) => ({ default: module.CompanyActivity }))));
+const ProductionCosts = lazy(() => loadPage(() => import("./pages/Costs.production").then((module) => ({ default: module.Costs }))));
+const ProductionOrgChart = lazy(() => loadPage(() => import("./pages/OrgChart.production").then((module) => ({ default: module.OrgChart }))));
 
 // Studio loads its code editor only when you open it.
-const Studio = lazy(() => import("./pages/Studio").then((module) => ({ default: module.Studio })));
+const Studio = lazy(() => loadPage(() => import("./pages/Studio").then((module) => ({ default: module.Studio }))));
 // The route component gives each project its own workspace instance, so moving
 // from one project to another in place never carries state across.
-const StudioWorkspace = lazy(() => import("./pages/StudioWorkspaceRoute").then((module) => ({ default: module.StudioWorkspaceRoute })));
-const Terminals = lazy(() => import("./pages/Terminals").then((module) => ({ default: module.Terminals })));
-const AppInspector = lazy(() => import("./pages/AppInspector").then((module) => ({ default: module.AppInspector })));
+const StudioWorkspace = lazy(() => loadPage(() => import("./pages/StudioWorkspaceRoute").then((module) => ({ default: module.StudioWorkspaceRoute }))));
+const Terminals = lazy(() => loadPage(() => import("./pages/Terminals").then((module) => ({ default: module.Terminals }))));
+const AppInspector = lazy(() => loadPage(() => import("./pages/AppInspector").then((module) => ({ default: module.AppInspector }))));
 
 function ProductionSurface({ children }: { children: ReactNode }) {
   return <Suspense fallback={<PaperclipLoading />}>{children}</Suspense>;

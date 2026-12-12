@@ -68,6 +68,9 @@ interface Tracked {
   applied: string;
 }
 
+/** Tracked nodes and elements before those that left the page are let go (see LiveTranslator.pruneAt). */
+const PRUNE_FLOOR = 2000;
+
 export class LiveTranslator {
   private readonly texts = new Map<Text, Tracked>();
   private readonly attributes = new Map<Element, Map<string, Tracked>>();
@@ -75,6 +78,12 @@ export class LiveTranslator {
   private readonly missing = new Set<string>();
   private observer: MutationObserver | null = null;
   private scheduled = false;
+  // How many tracked nodes and elements there may be before the ones no longer on the page are let
+  // go. They were kept until new translations arrived, so a page open for days held every screen
+  // it had ever shown (thousands of nodes a day). Doubles with what stays, so letting go costs
+  // little over time.
+  static readonly PRUNE_FLOOR = PRUNE_FLOOR;
+  private pruneAt = PRUNE_FLOOR;
 
   constructor(private readonly options: LiveTranslatorOptions) {}
 
@@ -111,10 +120,21 @@ export class LiveTranslator {
 
   /** Goes over the whole page again: new translations arrived. */
   refresh(): void {
-    for (const node of this.texts.keys()) if (!node.isConnected) this.texts.delete(node);
-    for (const element of this.attributes.keys()) if (!element.isConnected) this.attributes.delete(element);
+    this.prune();
     this.translateTree(this.options.root);
     this.reportMissing();
+  }
+
+  /** Lets go of nodes and elements that left the page. */
+  private prune(): void {
+    for (const node of this.texts.keys()) if (!node.isConnected) this.texts.delete(node);
+    for (const element of this.attributes.keys()) if (!element.isConnected) this.attributes.delete(element);
+    this.pruneAt = Math.max(PRUNE_FLOOR, (this.texts.size + this.attributes.size) * 2);
+  }
+
+  /** How many nodes and elements are tracked (for tests). */
+  get trackedCount(): number {
+    return this.texts.size + this.attributes.size;
   }
 
   /** Text nodes and attributes currently showing a translation (for tests and diagnostics). */
@@ -157,6 +177,7 @@ export class LiveTranslator {
           this.translateTree(node as Element);
         }
       }
+      if (this.texts.size + this.attributes.size > this.pruneAt) this.prune();
       this.reportMissing();
     });
   }

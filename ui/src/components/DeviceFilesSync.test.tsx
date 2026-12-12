@@ -120,4 +120,49 @@ describe("DeviceFilesSync", () => {
     expect(deviceFilesApi.fulfillRequest).not.toHaveBeenCalled();
     await act(async () => root.unmount());
   });
+  it("never answers one organization's request from another's folder after switching", async () => {
+    const A = "aaaaaaaa-1111-4111-8111-111111111111";
+    const B = "bbbbbbbb-2222-4222-8222-222222222222";
+    // The phone's one shared folder belongs to organization A.
+    const bridge = {
+      getInfo: () => JSON.stringify({ clientKey: "android-1", deviceName: "Pixel" }),
+      pushToken: () => "",
+      getSharedFolder: () => JSON.stringify({ name: "Private", companyId: A }),
+      pickSharedFolderFor: vi.fn(),
+      rememberPushDevice: vi.fn(),
+      listSharedFolder: (_key: string, callId: string) =>
+        setTimeout(() => window.__automaNative!.resolve(callId, JSON.stringify({ name: "Private", entries: [{ path: "secret.txt", byteSize: 3 }], truncated: false })), 0),
+      sharedFileUrl: vi.fn((_key: string, path: string) => `/api/__automa_native__/shared/t?path=${path}`),
+    };
+    (window as unknown as { AutomaNative: unknown }).AutomaNative = bridge;
+    window.__automaKey = "page-key";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("A's secret")));
+    localStorage.setItem(`automa.device.${A}`, "device-A");
+    localStorage.setItem(`automa.device.${B}`, "device-B");
+    deviceFilesApi.reportSharedIndex.mockResolvedValue({});
+    deviceFilesApi.fulfillRequest.mockResolvedValue({});
+    deviceFilesApi.heartbeat.mockImplementation(async (id: string) =>
+      id === "device-A"
+        ? { device: { id: "device-A", sharedFolderName: "Private", autoFulfill: false }, pendingRequests: [] }
+        // B's record still names the folder B shared before it went to A, with auto-send on.
+        : { device: { id: "device-B", sharedFolderName: "Docs", autoFulfill: true }, pendingRequests: [{ id: "req-1", devicePath: "secret.txt" }] },
+    );
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const client = new QueryClient();
+    const flush = async () => {
+      for (let i = 0; i < 10; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    };
+    await act(async () => root.render(<QueryClientProvider client={client}><DeviceFilesSync companyId={A} /></QueryClientProvider>));
+    await flush();
+    expect(deviceFilesApi.reportSharedIndex).toHaveBeenCalledWith("device-A", expect.objectContaining({ sharedFolderName: "Private" }));
+    await act(async () => root.render(<QueryClientProvider client={client}><DeviceFilesSync companyId={B} /></QueryClientProvider>));
+    await flush();
+    expect(deviceFilesApi.fulfillRequest).not.toHaveBeenCalled();
+    expect(bridge.sharedFileUrl).not.toHaveBeenCalled();
+    // B is told it has no folder here now.
+    expect(deviceFilesApi.reportSharedIndex).toHaveBeenCalledWith("device-B", { sharedFolderName: null, entries: [] });
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  });
 });

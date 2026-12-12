@@ -145,6 +145,15 @@ interface Watch {
 const watched = new Map<string, Watch>();
 const onScreen = new Map<string, string>();
 let watchesLoaded = false;
+// Since when the page has been away. A task left on screen is waited on for as long as a task
+// written to is (WATCH_MS): it used to be waited on for as long as the page stayed away, days
+// even, and the quiet connection read the whole organization's events all that time.
+let awaySince: number | null = null;
+
+/** Whether the task left on screen still counts as waited on. */
+function onScreenCounts(now: number): boolean {
+  return awaySince === null || now - awaySince < WATCH_MS;
+}
 
 function loadWatches() {
   if (watchesLoaded) return;
@@ -186,7 +195,7 @@ export function showingIssue(issueId: string, path: string): () => void {
 /** Where to open a watched task, or null when nobody waits on it. */
 export function watchedIssuePath(issueId: string, now = Date.now()): string | null {
   loadWatches();
-  const open = onScreen.get(issueId);
+  const open = onScreenCounts(now) ? onScreen.get(issueId) : undefined;
   if (open) return open;
   const watch = watched.get(issueId);
   if (!watch) return null;
@@ -198,7 +207,7 @@ export function watchedIssuePath(issueId: string, now = Date.now()): string | nu
 
 export function hasWatchedIssues(now = Date.now()): boolean {
   loadWatches();
-  if (onScreen.size > 0) return true;
+  if (onScreen.size > 0 && onScreenCounts(now)) return true;
   for (const [issueId, watch] of watched) {
     if (watch.until > now) return true;
     watched.delete(issueId);
@@ -276,14 +285,39 @@ export function notifyRunOutcomeWhenAway(payload: Record<string, unknown>, nameO
  * stay idle). When the person waits on a reply, this quiet connection stays
  * to notify them when it lands; it reads run outcomes and refetches nothing.
  */
-export function startAwayReplyWatch(companyId: string, nameOf: (agentId: string) => string | null): () => void {
+export function startAwayReplyWatch(
+  companyId: string,
+  nameOf: (agentId: string) => string | null,
+  options: { now?: () => number; checkEveryMs?: number } = {},
+): () => void {
+  const now = options.now ?? Date.now;
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+  awaySince = awaySince ?? now();
+
+  // Once nothing is waited on any more (the watches ran out), the connection closes and
+  // stays closed until the page is shown again: it used to stay open for good.
+  const closeWhenUnwatched = () => {
+    if (stopped || hasWatchedIssues(now())) return;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    const open = socket;
+    socket = null;
+    if (open) {
+      open.onclose = null;
+      try {
+        open.close(1000, "nothing_watched");
+      } catch {
+        // Already closed.
+      }
+    }
+  };
+  const checker = setInterval(closeWhenUnwatched, options.checkEveryMs ?? 60_000);
 
   const connect = () => {
-    if (stopped || !hasWatchedIssues()) return;
+    if (stopped || !hasWatchedIssues(now())) return;
     socket = tryCreateWebSocket(buildSameOriginWebSocketUrl(`/api/companies/${encodeURIComponent(companyId)}/events/ws`));
     if (!socket) return retry();
     socket.onopen = () => {
@@ -317,6 +351,8 @@ export function startAwayReplyWatch(companyId: string, nameOf: (agentId: string)
   connect();
   return () => {
     stopped = true;
+    awaySince = null;
+    clearInterval(checker);
     if (retryTimer) clearTimeout(retryTimer);
     const open = socket;
     socket = null;
@@ -352,6 +388,7 @@ export function studioReplyNotice(input: {
 
 /** Test seam: forget what was shown and watched. */
 export function resetBackgroundNotifyForTests() {
+  awaySince = null;
   seen.clear();
   watched.clear();
   onScreen.clear();

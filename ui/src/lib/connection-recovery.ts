@@ -24,10 +24,28 @@ export function isReachabilityError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
-/** React Query retry rule: keep asking while the server can't be reached, never on a real answer. */
-export function retryWhileUnreachable(_failureCount: number, error: unknown): boolean {
-  return isReachabilityError(error);
+/** How often a request the server answered with an error (a 5xx) is asked again by itself: a server
+ * still starting answers within about half a minute; one that keeps failing is not asked forever. */
+export const SERVER_ERROR_RETRIES = 6;
+
+/** A failure that never reached the server (offline, refused, a raw fetch's "Failed to fetch"). */
+export function neverReachedServer(error: unknown): boolean {
+  return isNetworkError(error) || (!(error instanceof ApiError) && error instanceof TypeError);
 }
+
+/** React Query retry rule: keep asking while the server can't be reached; a 5xx a few times; never on a real answer. */
+export function retryWhileUnreachable(failureCount: number, error: unknown): boolean {
+  if (neverReachedServer(error)) return true;
+  return isReachabilityError(error) && failureCount < SERVER_ERROR_RETRIES;
+}
+
+/**
+ * How many times in a row the server's health check may answer while what failed fails
+ * again before it is taken for that request's own error: it is then no longer asked
+ * again by itself (it was, every 2 seconds, for as long as the page was open), only
+ * when the page is shown again, the network comes back or the app says its server is back.
+ */
+export const ANSWERED_BUT_FAILING_LIMIT = 3;
 
 /** The wait before retry `attempt` (0-based): 1 s, 2 s, 4 s, 8 s, then every 10 s. */
 export function reconnectRetryDelay(attempt: number): number {
@@ -85,6 +103,8 @@ export function startConnectionRecovery(
   let timer: unknown = null;
   let attempt = 0;
   let checking = false;
+  // Health checks in a row that answered while what failed went on failing (see ANSWERED_BUT_FAILING_LIMIT).
+  let answeredButFailing = 0;
 
   // What still waits on the server: a failed query on screen, or one off screen
   // not yet marked to load again when shown (recover() marks those).
@@ -99,7 +119,8 @@ export function startConnectionRecovery(
 
   const recover = () => {
     cancelTimer();
-    attempt = 0;
+    // The wait keeps growing (it used to start again at 2 seconds each time): a request that fails
+    // again once the server answers is asked less and less often, then not by itself.
     // Only what is on screen is fetched now; the rest is fetched when shown.
     void queryClient.refetchQueries({ predicate: failedToReachServer, type: "active" });
     queryClient
@@ -109,7 +130,7 @@ export function startConnectionRecovery(
   };
 
   const schedule = () => {
-    if (stopped || timer !== null || checking) return;
+    if (stopped || timer !== null || checking || answeredButFailing >= ANSWERED_BUT_FAILING_LIMIT) return;
     const delay = RECONNECT_CHECK_DELAYS_MS[Math.min(attempt, RECONNECT_CHECK_DELAYS_MS.length - 1)]!;
     attempt += 1;
     timer = deps.setTimer(() => {
@@ -122,6 +143,7 @@ export function startConnectionRecovery(
     if (stopped || checking) return;
     if (!hasFailedQueries()) {
       attempt = 0;
+      answeredButFailing = 0;
       return;
     }
     checking = true;
@@ -132,8 +154,14 @@ export function startConnectionRecovery(
       checking = false;
     }
     if (stopped) return;
-    if (answered) recover();
-    else schedule();
+    if (answered) {
+      answeredButFailing += 1;
+      recover();
+    } else {
+      // A real outage: checked until the server answers, however long that takes.
+      answeredButFailing = 0;
+      schedule();
+    }
   };
 
   // Something says the connection may be back: check now, not at the next tick.
@@ -163,7 +191,16 @@ export function startConnectionRecovery(
   };
 
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-    if (stopped || event.type !== "updated" || event.action.type !== "error") return;
+    if (stopped || event.type !== "updated") return;
+    if (event.action.type === "success") {
+      // All of it came back: a later failure starts from the first wait again.
+      if (!hasFailedQueries()) {
+        attempt = 0;
+        answeredButFailing = 0;
+      }
+      return;
+    }
+    if (event.action.type !== "error") return;
     if (failedToReachServer(event.query)) schedule();
   });
 

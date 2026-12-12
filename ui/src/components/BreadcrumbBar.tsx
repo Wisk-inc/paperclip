@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "@/lib/router";
+import { Link, useNavigate } from "@/lib/router";
 import { ChevronLeft, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { haptic } from "@/lib/haptics";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -56,6 +56,17 @@ function GlobalToolbar({
   );
 }
 
+/**
+ * Whether the app itself has a page to go back to. The router numbers its own entries in
+ * `history.state.idx` (0 for the page the app opened on; a replace keeps the number). The
+ * location's key said yes once a first redirect had replaced the page the app opened on, and
+ * Back then did nothing on a fresh start.
+ */
+export function canGoBackInApp(state: unknown = typeof window === "undefined" ? null : window.history.state): boolean {
+  const idx = state && typeof state === "object" ? (state as { idx?: unknown }).idx : undefined;
+  return typeof idx === "number" && idx > 0;
+}
+
 export function BreadcrumbBar({ taskDetailLayout = false }: { taskDetailLayout?: boolean }) {
   const {
     breadcrumbs,
@@ -65,7 +76,6 @@ export function BreadcrumbBar({ taskDetailLayout = false }: { taskDetailLayout?:
   } = useBreadcrumbs();
   const { toggleSidebar, isMobile } = useSidebar();
   const navigate = useNavigate();
-  const location = useLocation();
   const { panelVisible, togglePanelVisible } = usePanel();
   const { selectedCompanyId, selectedCompany } = useCompany();
   const taskPanelOpen = breadcrumbPanelControl?.open ?? panelVisible;
@@ -120,7 +130,7 @@ export function BreadcrumbBar({ taskDetailLayout = false }: { taskDetailLayout?:
           // Only go back within the app. `history.length` also counts pages
           // from before the app opened (a deep link, a notification, the
           // Android app restoring the last page), and Back left the app.
-          if (location.key !== "default") navigate(-1);
+          if (canGoBackInApp()) navigate(-1);
           else navigate([...breadcrumbs].reverse().slice(1).find((crumb) => crumb.href)?.href ?? breadcrumbs[0]?.href ?? "/dashboard");
         }}
         aria-label="Back"

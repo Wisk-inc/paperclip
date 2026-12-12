@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, FileUp, FolderOpen, LayoutGrid, Loader2, Search, Trash2, X } from "lucide-react";
 import { appInspectorApi, type InspectorDecodeOptions, type InspectorProjectView } from "@/api/app-inspector";
+import { ApiError } from "@/api/client";
 import { AppActionsSheet, AppIcon, type PickerApp } from "@/components/app-inspector/AppActionsSheet";
 import { formatBytes } from "@/components/app-inspector/file-kinds";
 import { ProjectExplorer } from "@/components/app-inspector/ProjectExplorer";
@@ -230,10 +231,22 @@ export function AppInspector() {
 
       {status.isError && isServerTooOld(status.error) ? (
         <PhoneServerOutdated feature="The App Inspector" onRetry={() => void status.refetch()} />
-      ) : status.isError ? (
+      ) : status.isError && status.error instanceof ApiError && status.error.status === 403 ? (
         <div className="flex items-center gap-4 rounded-xl border border-dashed border-border p-4">
           <Mascot pose="confused" size="sm" />
           <p className="text-sm text-muted-foreground">The App Inspector runs on the device Automa runs on. Run Automa for yourself to use it.</p>
+        </div>
+      ) : status.isError ? (
+        // Any other failure (the server restarting, the network) says what it was: it used to say
+        // "run Automa for yourself" to everyone.
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-border p-4" role="alert">
+          <Mascot pose="confused" size="sm" />
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            Couldn't reach the App Inspector: {status.error instanceof Error ? status.error.message : String(status.error)}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => void status.refetch()} data-testid="inspector-status-retry">
+            Try again
+          </Button>
         </div>
       ) : (
         <>
