@@ -269,7 +269,9 @@ node_version="$(node -p 'process.versions.node')"
 node_major="$(printf '%s' "$node_version" | cut -d. -f1 | tr -dc '0-9')"
 node_minor="$(printf '%s' "$node_version" | cut -d. -f2 | tr -dc '0-9')"
 if [ "${node_major:-0}" -lt 24 ] || { [ "${node_major:-0}" -eq 24 ] && [ "${node_minor:-0}" -lt 11 ]; }; then
-  echo "Automa needs Node.js 24.11 or newer (found v$node_version). Run: pkg upgrade -y" >&2
+  # Node alone: a full "pkg upgrade" also moved PostgreSQL to a new major
+  # version under the live database, which the new one cannot read.
+  echo "Automa needs Node.js 24.11 or newer (found v$node_version). Run: pkg install -y nodejs-lts   (then this install again)" >&2
   exit 1
 fi
 

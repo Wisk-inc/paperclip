@@ -67,4 +67,18 @@ describe("setting up the Linux layer", () => {
       await rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it("takes the lock when the temporary folder does not exist yet", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "linux-setup-lock-"));
+    try {
+      const missing = path.join(tmp, "not-made-yet");
+      const done = await runScript(missing, "install", "shell");
+      expect(done.output).not.toContain("Could not take the setup lock");
+      expect(done.code).toBe(0);
+      expect(done.output).toContain("The shell needs no install.");
+      await expect(readlink(path.join(missing, "automa-linux-setup.lock"))).rejects.toThrow();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

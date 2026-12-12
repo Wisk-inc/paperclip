@@ -97,6 +97,27 @@ describe("the terminal relay", () => {
     expect(await waitUntil(() => !isAlive(program) && !isAlive(started), 3_000)).toBe(true);
   }, 15_000);
 
+  it("passes every byte of output when it is started without a resize channel", async () => {
+    // Without fd 3 the terminal itself used to land on fd 3, and the relay read
+    // part of the program's output as resize messages and dropped it.
+    const child = spawn("python3", [RELAY, "120", "24", "--", "python3", "-c", "for i in range(20000): print(i)"], { stdio: ["pipe", "pipe", "pipe"] });
+    relays.push(child);
+    let output = "";
+    child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    const code = await new Promise<number | null>((resolve) => child.on("exit", (exitCode) => resolve(exitCode)));
+    await new Promise<void>((resolve) => (child.stdout!.readableEnded ? resolve() : child.stdout!.on("end", () => resolve())));
+    expect(code).toBe(0);
+    const lines = output.replace(/\r/g, "").split("\n").filter(Boolean);
+    expect(lines.length).toBe(20000);
+    expect(lines.every((line, index) => line === String(index))).toBe(true);
+  }, 30_000);
+
+  it("keeps its resize channel to itself: the program does not get fd 3", async () => {
+    const { exited, output } = relay("sh", "-c", "if [ -e /proc/self/fd/3 ]; then echo FD3-OPEN; else echo FD3-CLOSED; fi");
+    expect(await exited).toBe(0);
+    expect(output()).toContain("FD3-CLOSED");
+  }, 10_000);
+
   it("still passes the program's own exit code when it ends by itself", async () => {
     const { exited, output } = relay("sh", "-c", "echo done; exit 7");
     expect(await exited).toBe(7);

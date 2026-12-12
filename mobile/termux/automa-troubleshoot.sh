@@ -72,7 +72,8 @@ if command -v node >/dev/null 2>&1; then
     ok "Node.js v$node_version"
   else
     bad "Automa needs Node.js 24.11 or newer (this Termux has ${node_version:+v}${node_version:-an unknown version})."
-    hint "Run: pkg upgrade -y"
+    # Node alone, not "pkg upgrade": that moves PostgreSQL to a new major version under the database.
+    hint "Run: pkg install -y nodejs-lts"
   fi
 else
   bad "Node.js is not installed."

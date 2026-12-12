@@ -21,6 +21,7 @@ import os
 import pty
 import select
 import signal
+import stat
 import struct
 import sys
 import termios
@@ -99,6 +100,15 @@ def end_program(pid, master):
             pass
 
 
+def is_pipe(fd):
+    """Whether fd is open and a pipe or socket (what Automa's resize channel is)."""
+    try:
+        mode = os.fstat(fd).st_mode
+    except OSError:
+        return False
+    return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)
+
+
 def write_all(fd, data):
     view = memoryview(data)
     while view:
@@ -118,9 +128,20 @@ def main():
         cols, rows = 80, 24
     command = argv[3:]
 
+    # The resize side channel, absent when the parent did not open fd 3. Looked
+    # for before the terminal is opened: without it, the terminal itself took
+    # fd 3, and its output was read as resize messages and thrown away.
+    control_fd = 3 if is_pipe(3) else -1
+
     pid, master = pty.fork()
     if pid == 0:
-        # Child: become the program. A sane TERM so TUIs draw in colour.
+        # Child: become the program. A sane TERM so TUIs draw in colour. The
+        # resize channel is Automa's, not the program's.
+        if control_fd >= 0:
+            try:
+                os.close(control_fd)
+            except OSError:
+                pass
         os.environ.setdefault("TERM", "xterm-256color")
         try:
             os.execvp(command[0], command)
@@ -138,12 +159,6 @@ def main():
     set_winsize(master, cols, rows)
     stdin_fd = sys.stdin.fileno()
     stdout_fd = sys.stdout.fileno()
-    # The resize side channel; absent when the parent did not open fd 3.
-    try:
-        os.fstat(3)
-        control_fd = 3
-    except OSError:
-        control_fd = -1
     control_buf = b""
     stdin_open = True
     # Keystrokes (a paste) the program's terminal has not taken yet. A write to

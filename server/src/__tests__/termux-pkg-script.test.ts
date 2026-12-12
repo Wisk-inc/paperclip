@@ -673,21 +673,26 @@ describe("linux-setup.sh in a narrow terminal", () => {
 });
 
 describe("pty-relay.py", () => {
-  it("rests instead of spinning once Automa's end of the pipes closes", async () => {
-    const relay = spawn("python3", [path.join(SCRIPTS, "terminals", "pty-relay.py"), "80", "24", "--", "sleep", "5"], {
+  it("rests instead of spinning once the resize channel closes, and ends once Automa's end of stdin closes", async () => {
+    const relay = spawn("python3", [path.join(SCRIPTS, "terminals", "pty-relay.py"), "80", "24", "--", "sleep", "30"], {
       stdio: ["pipe", "pipe", "pipe", "pipe"],
     });
+    const exited = new Promise<number | null>((resolve) => relay.on("exit", (code) => resolve(code)));
     try {
       relay.stdout.resume();
       relay.stderr.resume();
-      // What the relay sees when the Automa server stops: stdin and the resize channel end.
-      relay.stdin.end();
+      // A closed resize channel reads as ready forever: the relay stops watching it, and keeps relaying.
       (relay.stdio[3] as NodeJS.WritableStream).end();
       await new Promise((resolve) => setTimeout(resolve, 2000));
       const fields = (await readFile(`/proc/${relay.pid}/stat`, "utf8")).split(") ")[1]!.split(" ");
       // utime + stime in clock ticks (100 a second): starting Python costs a few, a busy loop ~200.
       const ticks = Number(fields[11]) + Number(fields[12]);
       expect(ticks).toBeLessThan(40);
+      // What the relay sees when the Automa server stops: stdin ends. Nobody can see or stop the program
+      // any more, so the relay ends it (a hangup) and exits, instead of resting beside it.
+      relay.stdin.end();
+      const code = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("still running"), 4000))]);
+      expect(code).toBe(129);
     } finally {
       relay.kill("SIGKILL");
     }
@@ -822,7 +827,9 @@ describe("the automa command's backup and restore", () => {
     await writeFile(path.join(root, "node-version"), "24.10.0\n");
     const refused = await install();
     expect(refused.code).toBe(1);
-    expect(refused.out).toContain("Automa needs Node.js 24.11 or newer (found v24.10.0). Run: pkg upgrade -y");
+    expect(refused.out).toContain("Automa needs Node.js 24.11 or newer (found v24.10.0). Run: pkg install -y nodejs-lts");
+    // Never every package: "pkg upgrade" also moves PostgreSQL to a new major version under the database.
+    expect(refused.out).not.toContain("pkg upgrade");
     expect(refused.out).not.toContain("Setting up the database");
     for (const version of ["24.11.0", "25.0.0"]) {
       await writeFile(path.join(root, "node-version"), `${version}\n`);
@@ -1979,12 +1986,13 @@ describe("the automa command's backup and restore", () => {
         expect(result.out).toContain("exit code 137");
       }, 60_000);
 
-      it("says when Node.js is older than the 24.11 the server needs, and how to upgrade it", async () => {
+      it("says when Node.js is older than the 24.11 the server needs, and how to upgrade Node.js alone", async () => {
         await installAutoma();
         await writeFile(path.join(root, "node-version"), "24.10.0\n");
         const old = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
         expect(old.out).toContain("Automa needs Node.js 24.11 or newer (this Termux has v24.10.0).");
-        expect(old.out).toContain("Run: pkg upgrade -y");
+        expect(old.out).toContain("Run: pkg install -y nodejs-lts");
+        expect(old.out).not.toContain("pkg upgrade");
         await writeFile(path.join(root, "node-version"), "24.11.0\n");
         const current = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
         expect(current.out).toContain("✓ Node.js v24.11.0");

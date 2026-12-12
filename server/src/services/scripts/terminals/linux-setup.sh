@@ -151,7 +151,7 @@ ensure_linux() {
     pkg reinstall -y proot-distro || termux_pkg_install --reinstall proot-distro || true
     if ! proot-distro list >/dev/null 2>&1; then
       interpreter="$(head -n 1 "$(command -v proot-distro)" | sed 's/^#! *//')"
-      warn "proot-distro still does not start (it wants $interpreter). Run in Termux: pkg upgrade -y && pkg reinstall proot-distro"
+      warn "proot-distro still does not start (it wants $interpreter). Run in Termux: pkg install -y python proot-distro && pkg reinstall proot-distro"
       exit 1
     fi
   fi
@@ -391,6 +391,9 @@ install_tool() {
 LOCK="${TMPDIR:-/tmp}/automa-linux-setup.lock"
 take_lock() {
   local holder tries=0
+  # A TMPDIR that does not exist yet (a fresh computer, a cleaned folder)
+  # made every try fail, as if the lock were held.
+  mkdir -p "${LOCK%/*}" 2>/dev/null || true
   while ! ln -s "$$" "$LOCK" 2>/dev/null; do
     holder="$(readlink "$LOCK" 2>/dev/null || true)"
     if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
