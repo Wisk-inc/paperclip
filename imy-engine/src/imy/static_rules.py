@@ -462,6 +462,18 @@ def _execution_order(parsed: ParsedSource) -> list[Diagnostic]:
                 refs.append((shortcut.receiver.split(".")[0], "hooks"))
         for name, verb in refs:
             def_line = first_def.get(name)
+            if def_line == line.number and verb == "uses" and name in stmt.targets and (name, line.number) not in reported:
+                # `count = count + 1` as the first line that gives `count` a value: nothing gave it one before.
+                reported.add((name, line.number))
+                found.append(
+                    _diag(
+                        ErrorCode.EXECUTION_ORDER_VIOLATION,
+                        line.number,
+                        f"line {line.number} uses `{name}` in the line that first gives it a value, so nothing has "
+                        f"given it one yet. IMY never reorders code: give `{name}` a value on a line above {line.number}",
+                    )
+                )
+                continue
             if def_line is None or def_line <= line.number or (name, line.number) in reported:
                 continue
             reported.add((name, line.number))

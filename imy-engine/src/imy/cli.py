@@ -214,7 +214,7 @@ def render_valid(result: CompileResult, console: Console, name: str) -> None:
     ]
     if result.relevant_memory:
         details.append(f"{len(result.relevant_memory)} from memory")
-    details.append("cached" if result.from_cache else f"{result.provider}/{result.model}")
+    details.append(f"cached, {result.provider}/{result.model}" if result.from_cache else f"{result.provider}/{result.model}")
     console.print(f"[bold green]✓ VALID[/bold green] {escape(name)} → {escape(result.language.name)}  [dim]({escape(' · '.join(details))})[/dim]")
     for note in result.notes:
         console.print(f"  [dim]{escape(note)}[/dim]")
@@ -292,7 +292,11 @@ def build_with_repair(
         if result.language.name in NOT_RUNNABLE:
             return result, artifact, None
         try:
-            return result, artifact, prepare_program(artifact, session.workspace, check_syntax=not result.from_cache)
+            # The language's own check runs on every program that has not passed it yet, a
+            # cached one included (`imy check` and `imy convert` compile without building).
+            toolchain = prepare_program(artifact, session.workspace, check_syntax=not result.verified)
+            compiler.mark_verified(result)
+            return result, artifact, toolchain
         except BuildFailed as failure:
             if budget <= 0:
                 compiler.forget(result)
@@ -319,9 +323,9 @@ def build_with_repair(
 
 
 def compile_note(result: CompileResult) -> str:
-    """Where the program came from: the cache, or which model and how long it took."""
+    """Where the program came from: the cache (and which model wrote it), or which model and how long it took."""
     if result.from_cache:
-        return "cached"
+        return f"cached, {result.model}" if result.model else "cached"
     model = result.model or "the model"
     return f"{model}, {format_seconds(result.seconds)}" if result.seconds >= 1 else model
 
@@ -449,6 +453,11 @@ def run(
         _require_source(file)
         if watch and (detach or serve):
             raise ConfigError("--watch runs the program here each time the file is saved; it can't be combined with --detach or --serve.")
+        if detach and timeout is not None:
+            raise ConfigError(
+                "--timeout stops a program IMY waits for; a --detach program runs on its own, so the two can't be combined.",
+                hint="Drop --detach to have it stopped after that many seconds, or drop --timeout and stop it yourself (its pid is shown).",
+            )
         session = open_session(file, provider=provider, model=model)
         target = to or session.config.default_target
 
@@ -1072,10 +1081,12 @@ def import_source(session: Session, source: str, console: Console, *, branch: st
             f"There is no file or folder at {source}.",
             hint="To import a repository from the internet, give its address: imy import https://github.com/<owner>/<repo>",
         )
+    from .workspace import refuse_links
+
     ref = parse_repo_url(source)
-    destination = session.workspace.repos / ref.folder
+    destination = refuse_links(session.workspace, session.workspace.repos / ref.folder)
     with working(console, f"Cloning {ref.display}"):
-        clone_repository(ref, destination, branch=branch)
+        clone_repository(ref, destination, branch=branch, home=session.memory.home, command="import")
     if not subdir:
         return destination.resolve()
     inside = (destination / subdir.strip().lstrip("/\\")).resolve()
@@ -1386,8 +1397,9 @@ def memory_clear(
         err.print(f"[green]cleared[/green] {count} symbol(s)")
         if cache:
             from .memory import CompileCache
+            from .workspace import refuse_links
 
-            removed = CompileCache(workspace.cache).clear()
+            removed = CompileCache(refuse_links(workspace, workspace.cache)).clear()
             err.print(f"[green]cleared[/green] {removed} cached compile(s)")
 
 

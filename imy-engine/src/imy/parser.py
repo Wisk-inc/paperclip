@@ -358,6 +358,15 @@ def read_source(path: Path) -> str:
         data = path.read_bytes()
     except OSError as exc:
         raise SourceFileError(f"Can't read {path}: {exc.strerror or exc}") from exc
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # UTF-16 with its byte-order mark (Windows Notepad's "Unicode"): text, not a binary file.
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise SourceFileError(
+                f"{path} starts like UTF-16 text but is not readable as it (byte {exc.start}).",
+                hint="Save the file as UTF-8 in your editor.",
+            ) from exc
     if b"\x00" in data:
         raise SourceFileError(f"{path} looks like a binary file, not IMY source.")
     try:
@@ -610,6 +619,14 @@ def analyze_statement(tokens: list[Token]) -> Statement:
                 receiver = ".".join(p for p in parts[:position] if p) or None
                 shortcuts.append(ShortcutToken(token="." + part, column=offset - 1, receiver=receiver))
             offset += len(part) + 1
+    # `player. autohook` and `player . autohook`: a space after the dot leaves no chain behind,
+    # and the shortcut went uncounted (past the one-per-file and length limits).
+    for index, tok in enumerate(tokens[:-1]):
+        after = tokens[index + 1]
+        if tok.kind == "op" and tok.text == "." and after.kind == "ident" and after.text.lower().startswith("auto") and after.start > tok.end:
+            before = tokens[index - 1] if index > 0 else None
+            receiver = before.text if before is not None and before.kind in ("ident", "chain") and before.end <= tok.start else None
+            shortcuts.append(ShortcutToken(token="." + after.text, column=tok.start, receiver=receiver))
 
     return Statement(
         tokens=tuple(tokens),
@@ -667,8 +684,18 @@ def _function_extent(lines: list[SourceLine], start: int) -> int:
     """Index (0-based) of the last line belonging to the function defined at ``start``."""
     opener = lines[start]
     depth = opener.masked.count("{") - opener.masked.count("}")
+    first = start + 1
+    if depth <= 0 and "{" not in opener.masked:
+        # `def greet(person)` with its `{` on the next line: the body is that brace block (it used to
+        # end at the opener, and the body was read as top-level code).
+        following = next((index for index in range(start + 1, len(lines)) if lines[index].kind is not LineKind.BLANK), None)
+        if following is not None and lines[following].is_code and lines[following].masked.lstrip().startswith("{"):
+            depth = lines[following].masked.count("{") - lines[following].masked.count("}")
+            if depth <= 0:
+                return following
+            first = following + 1
     if depth > 0:
-        for index in range(start + 1, len(lines)):
+        for index in range(first, len(lines)):
             line = lines[index]
             if line.kind is LineKind.HEADER:
                 return index - 1

@@ -178,6 +178,8 @@ def scan_comments(code: str, syntax: CommentSyntax, *, line_offset: int = 0) -> 
                 continue
             if marker == "#" and syntax.php_attributes and code.startswith("#[", i):
                 continue
+            if marker == "#" and syntax.sigil_hash and i > 0 and code[i - 1] == "$":
+                continue
             hits.append(CommentHit(line, i - line_start, code[i:end_of_line(i)][:80]))
             advance_to(end_of_line(i))
             matched_line = True
@@ -394,6 +396,18 @@ def _source_vocabulary(parsed: ParsedSource) -> set[str]:
     return words
 
 
+def _code_words(parsed: ParsedSource) -> set[str]:
+    """The words of the IMY code's own names (identifiers, chains, members), strings left out."""
+    words: set[str] = set()
+    for line in parsed.code_lines():
+        if line.statement is None:
+            continue
+        for tok in line.statement.tokens:
+            if tok.kind in ("ident", "chain", "member"):
+                words.update(w.casefold() for w in re.findall(r"[^\W_]+", tok.text))
+    return words
+
+
 def _source_references(parsed: ParsedSource) -> set[str]:
     refs: set[str] = set()
     for line in parsed.code_lines():
@@ -413,7 +427,10 @@ def _source_references(parsed: ParsedSource) -> set[str]:
 def _check_html(code: str, parsed: ParsedSource, scanner: _HtmlScan) -> list[Diagnostic]:
     found: list[Diagnostic] = []
     vocabulary = _source_vocabulary(parsed)
-    styling_coded = bool(vocabulary & _STYLE_WORDS)
+    # Styling counts as coded when the code itself sets it (title.color = "red", style ...), not
+    # when a style word turns up in a message ("Pick a size") or a sentence: one such word used to
+    # let the page add any styling at all.
+    styling_coded = bool(_code_words(parsed) & _STYLE_WORDS)
     if not styling_coded:
         for line, what in scanner.styles:
             found.append(
@@ -482,19 +499,28 @@ def _check_messages(code: str, parsed: ParsedSource, haystack_extra: str = "") -
         if value in virtual or not _is_message(value):
             continue
         backslash = "\\"
+        escaped = json.dumps(value, ensure_ascii=False)[1:-1]
         candidates = {
             value,
             value.strip(),
             json.dumps(value)[1:-1],
-            json.dumps(value, ensure_ascii=False)[1:-1],
+            escaped,
             value.replace(backslash, backslash * 2).replace("'", backslash + "'"),
             html.escape(value, quote=False),
             html.escape(value, quote=True),
+            # A quote written twice inside a string (Pascal, SQL, Fortran: 'it''s'; Visual Basic: ""),
+            # and % written twice in a C format string (printf("100%%")).
+            value.replace("'", "''"),
+            value.replace('"', '""'),
+            value.replace("%", "%%"),
+            escaped.replace("%", "%%"),
         }
         if any(candidate and candidate in haystack for candidate in candidates):
             continue
+        # A list the program joins with commas itself ("red, green, blue" from three strings): its
+        # parts, in order and close together. Parts found anywhere at all used to be enough.
         items = [item.strip() for item in value.split(",") if item.strip()]
-        if len(items) > 1 and all(item in haystack for item in items):
+        if len(items) > 1 and _in_order_nearby(haystack, items):
             continue
         found.append(
             Diagnostic(
@@ -505,6 +531,26 @@ def _check_messages(code: str, parsed: ParsedSource, haystack_extra: str = "") -
             )
         )
     return found
+
+
+def _in_order_nearby(haystack: str, items: list[str], *, gap: int = 200) -> bool:
+    """Whether every item appears as a value of its own (a string "red" or 'red', a page's text
+    >red<, a line of its own), each after the one before it, no more than ``gap`` characters apart."""
+    patterns = [
+        re.compile(rf"([\"'`]){re.escape(item)}\1|>\s*{re.escape(item)}\s*<|^[ \t]*{re.escape(item)}[ \t]*$", re.MULTILINE)
+        for item in items
+    ]
+    for first in patterns[0].finditer(haystack):
+        position = first.end()
+        for item, pattern in zip(items[1:], patterns[1:]):
+            # Only as far as the next part could start (and end): the search never runs to the end each time.
+            match = pattern.search(haystack, position, position + gap + len(item) + 64)
+            if match is None or match.start() - position > gap:
+                break
+            position = match.end()
+        else:
+            return True
+    return False
 
 
 def check_output(raw_code: str, language: Language, parsed: ParsedSource, *, fragment: bool = False) -> OutputCheck:

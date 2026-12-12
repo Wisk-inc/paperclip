@@ -234,6 +234,19 @@ class ImyConfig(BaseModel):
                 return value.strip(), env.describe(name)
         return None, "not set"
 
+    def api_key_file(self, env: EnvView) -> str | None:
+        """The .env file the key in use came from, or None (your own environment, or IMY's settings)."""
+        if env.get("IMY_API_KEY"):
+            return env.origins.get("IMY_API_KEY")
+        if self.api_key_env:
+            return env.origins.get(self.api_key_env) if env.get(self.api_key_env) else None
+        if self.api_key is not None:
+            return None
+        for name in self.info.key_env:
+            if env.get(name):
+                return env.origins.get(name)
+        return None
+
     def resolve_bridge(self, env: EnvView) -> str | None:
         return self.automa_bridge or env.get("IMY_AUTOMA_BRIDGE") or None
 
@@ -282,17 +295,39 @@ def read_dotenv(path: Path) -> dict[str, str]:
         if not _ENV_NAME.match(key):
             continue
         value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            quote = value[0]
-            value = value[1:-1]
-            if quote == '"':
-                value = value.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
+        quoted = _quoted_value(value)
+        if quoted is not None:
+            value = quoted
         else:
             hash_at = value.find(" #")
             if hash_at != -1:
                 value = value[:hash_at].rstrip()
         result[key] = value
     return result
+
+
+def _quoted_value(value: str) -> str | None:
+    """The text inside a quoted .env value ("x", 'x'), a comment after it left out
+    (KEY="x"  # note), or None when the value is not quoted. The quotes and the comment
+    used to stay part of the value whenever a comment followed."""
+    if value[:1] not in ("'", '"'):
+        return None
+    quote = value[0]
+    index = 1
+    while index < len(value):
+        if quote == '"' and value[index] == "\\" and index + 1 < len(value):
+            index += 2
+            continue
+        if value[index] == quote:
+            rest = value[index + 1 :].strip()
+            if rest and not rest.startswith("#"):
+                return None
+            inner = value[1:index]
+            if quote == '"':
+                inner = re.sub(r"\\(.)", lambda found: {"n": "\n", '"': '"', "\\": "\\"}.get(found.group(1), found.group(0)), inner)
+            return inner
+        index += 1
+    return None
 
 
 # What a project's .env file may never set. Each of these could run a command

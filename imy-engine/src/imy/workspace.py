@@ -14,10 +14,12 @@ Layout::
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,14 +96,75 @@ class Workspace:
         return self.dot / "memory.json"
 
     def ensure(self) -> None:
+        ignore = self.dot / ".gitignore"
+        for place in (self.build, self.cache, self.vfs, self.console, self.repos, self.manifest, self.local_memory, ignore):
+            refuse_links(self, place)
         try:
             for folder in (self.dot, self.build, self.cache, self.vfs):
                 folder.mkdir(parents=True, exist_ok=True)
-            ignore = self.dot / ".gitignore"
-            if not ignore.exists():
-                ignore.write_text("*\n", encoding="utf-8")
+            # Made only when missing ("x" never opens what is already there, a link included).
+            with contextlib.suppress(FileExistsError), open(ignore, "x", encoding="utf-8") as handle:
+                handle.write("*\n")
         except OSError as exc:
             raise RunnerError(f"Can't create the IMY workspace in {self.dot}: {exc.strerror or exc}") from exc
+
+
+def _link_target(path: Path) -> str | None:
+    """Where ``path`` leads when it is a link (a symbolic link, or a junction on Windows), else None."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    if not stat.S_ISLNK(info.st_mode) and not (reparse and getattr(info, "st_file_attributes", 0) & reparse):
+        return None
+    try:
+        return os.readlink(path)
+    except OSError:
+        return "another place"
+
+
+def link_on_the_way(workspace: Workspace, path: Path) -> Path | None:
+    """The first link from the project's .imy folder down to ``path`` (``path`` itself included), else None.
+
+    Only what lies inside .imy/ is looked at. The .imy folder of the person's own home folder
+    is theirs to place where they like; every other .imy folder is a project's.
+    """
+    dot = workspace.dot
+    try:
+        parts = path.relative_to(dot).parts
+    except ValueError:
+        return None
+    steps = [dot.joinpath(*parts[:count]) for count in range(len(parts) + 1)]
+    if _is_home_folder(workspace.root):
+        steps = steps[1:]
+    for step in steps:
+        if _link_target(step) is not None:
+            return step
+    return None
+
+
+def _is_home_folder(folder: Path) -> bool:
+    try:
+        return folder.resolve() == Path.home().resolve()
+    except (OSError, RuntimeError):
+        return False
+
+
+def refuse_links(workspace: Workspace, path: Path) -> Path:
+    """``path`` (in the project's .imy folder) once nothing on the way to it, the file itself included, is a link.
+
+    A downloaded or cloned project can bring an .imy folder of its own. A link in it would send
+    what IMY writes there (a program, its log, a download, a program's own files) to some other
+    place on the machine, over whatever is there. IMY writes through no link: RunnerError names it.
+    """
+    found = link_on_the_way(workspace, path)
+    if found is not None:
+        raise RunnerError(
+            f"{found} is a link (to {_link_target(found)}). IMY writes only inside the project's own .imy folder, never through a link.",
+            hint="Remove that link itself (not what it leads to) and run again; IMY makes the folders it needs.",
+        )
+    return path
 
 
 def virtual_location(virtual: str) -> str:
@@ -155,11 +218,14 @@ def map_virtual_files(parsed: ParsedSource, workspace: Workspace, run_dir: Path)
 
 def download(url: str, destination: Path, *, timeout: float = 60.0, transport: object | None = None) -> None:
     """Fetch one web resource into the vfs (size-capped, atomic)."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
     options: dict[str, object] = {"timeout": timeout, "follow_redirects": True}
     if transport is not None:
         options["transport"] = transport
-    fd, tmp = tempfile.mkstemp(prefix=".download.", dir=destination.parent)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".download.", dir=destination.parent)
+    except OSError as exc:
+        raise RunnerError(f"Couldn't save {url} in {destination.parent}: {exc.strerror or exc}") from exc
     try:
         with os.fdopen(fd, "wb") as handle, httpx2.Client(**options) as client:
             with client.stream("GET", url) as response:
@@ -174,8 +240,12 @@ def download(url: str, destination: Path, *, timeout: float = 60.0, transport: o
         os.replace(tmp, destination)
     except httpx2.TimeoutException as exc:
         raise RunnerError(f"Downloading {url} timed out after {timeout:g} seconds.") from exc
-    except httpx2.TransportError as exc:
+    except httpx2.TooManyRedirects as exc:
+        raise RunnerError(f"Couldn't download {url}: it sends IMY from one address to another without end.") from exc
+    except (httpx2.HTTPError, httpx2.InvalidURL, httpx2.StreamError) as exc:
         raise RunnerError(f"Couldn't download {url}: {exc}") from exc
+    except OSError as exc:
+        raise RunnerError(f"Couldn't save {url} in {destination.parent}: {exc.strerror or exc}") from exc
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -191,6 +261,9 @@ def prepare_virtual_files(
 ) -> list[str]:
     """Create parent folders, mirror web resources and write the manifest. Returns what was downloaded."""
     downloaded: list[str] = []
+    # The program reads and writes these itself: none of them may lead out of the project.
+    for real in (*vmap.absolute.values(), *vmap.web_files.values(), workspace.manifest):
+        refuse_links(workspace, real)
     try:
         for real in vmap.absolute.values():
             real.parent.mkdir(parents=True, exist_ok=True)
@@ -223,7 +296,21 @@ def prepare_virtual_files(
             merged = dict(existing.get(section, {}))
             merged.update(values)
             existing[section] = dict(sorted(merged.items()))
-        workspace.manifest.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+        write_atomic(workspace.manifest, json.dumps(existing, indent=2) + "\n")
     except OSError as exc:
         raise RunnerError(f"Can't write {workspace.manifest}: {exc.strerror or exc}") from exc
     return downloaded
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` all at once: a new file takes the old one's place (a link there is replaced, not followed)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".write.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise

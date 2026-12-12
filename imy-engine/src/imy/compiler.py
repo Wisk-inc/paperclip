@@ -27,7 +27,16 @@ from .errors import (
 )
 from .languages import Language, normalize_language_name, resolve_language
 from .llm_client import ChatMessage, LLMClient, LLMRequest
-from .memory import CacheEntry, CompileCache, Memory, MemorySymbol, MemoryUpdateReport, cache_key, now_iso
+from .memory import (
+    CacheEntry,
+    CompileCache,
+    Memory,
+    MemorySymbol,
+    MemoryUpdateReport,
+    cache_key,
+    cache_signing_key,
+    now_iso,
+)
 from .parser import ParsedSource, parse_text, read_source
 from .postprocess import check_output
 from .prompts import (
@@ -45,7 +54,7 @@ from .prompts import (
     system_prompt,
 )
 from .static_rules import check as run_static_rules
-from .workspace import VirtualFileMap, Workspace, map_virtual_files
+from .workspace import VirtualFileMap, Workspace, link_on_the_way, map_virtual_files
 
 ClientFactory = Callable[[], LLMClient]
 
@@ -86,6 +95,8 @@ class CompileResult:
     options: CompileOptions | None = None
     # How many times the build tool's report was sent back before this version.
     build_repairs: int = 0
+    # The program already passed its language's own build or syntax check (a cached one that ran).
+    verified: bool = False
 
 
 @dataclass
@@ -112,11 +123,21 @@ class Compiler:
         self.memory = memory
         self._client_factory = client_factory
         self._client: LLMClient | None = None
+        self._cache: CompileCache | None = None
 
     def client(self) -> LLMClient:
         if self._client is None:
             self._client = self._client_factory()
         return self._client
+
+    def cache(self) -> CompileCache:
+        """This project's compile cache, signed with this IMY home's key (off when there is none,
+        or when the cache folder is a link: what came with the project is never followed)."""
+        if self._cache is None:
+            folder = self.workspace.cache
+            usable = link_on_the_way(self.workspace, folder) is None
+            self._cache = CompileCache(folder, cache_signing_key(self.memory.home) if usable else None)
+        return self._cache
 
     def compile_file(self, path: Path, options: CompileOptions) -> CompileResult:
         source = read_source(path)
@@ -156,6 +177,9 @@ class Compiler:
                 "repo": options.repo_context.fingerprint_text() if options.repo_context else "",
                 "virtual": vmap.virtual_paths,
                 "web": [[note.url, note.local_path] for note in vmap.web],
+                # The model a person picks writes the program: another model's is never served.
+                "provider": self.config.provider,
+                "model": self.config.resolved_model(),
                 **({"preview": True} if options.preview else {}),
                 **({"machine": machine_name()} if language.name == "asm" else {}),
             },
@@ -168,14 +192,15 @@ class Compiler:
             context=context,
             prompt_version=PROMPT_VERSION,
         )
-        cache = CompileCache(self.workspace.cache)
+        cache = self.cache()
         cached = cache.get(key) if options.use_cache else None
-        if cached is not None:
+        checked = check_output(cached.compiled_code, language, parsed, fragment=options.fragment) if cached else None
+        if cached is not None and checked is not None and not checked.diagnostics:
             symbols = _symbols_from_cache(cached.extracted_symbols)
             result = CompileResult(
                 parsed=parsed,
                 language=language,
-                code=cached.compiled_code,
+                code=checked.code,
                 symbols=symbols,
                 from_cache=True,
                 cache_key=key,
@@ -183,6 +208,7 @@ class Compiler:
                 model=cached.model,
                 vfs=vmap,
                 relevant_memory=relevant.symbols,
+                verified=cached.verified and checked.code == cached.compiled_code,
             )
         else:
             started = time.monotonic()
@@ -238,7 +264,7 @@ class Compiler:
             result.parsed, result.language, result.relevant_memory, result.vfs, options, refused=(result, tool, report)
         )
         waited = time.monotonic() - started
-        CompileCache(self.workspace.cache).put(
+        self.cache().put(
             CacheEntry(
                 key=result.cache_key,
                 target_language=result.language.name,
@@ -271,7 +297,19 @@ class Compiler:
 
     def forget(self, result: CompileResult) -> None:
         """Drop a program from the cache (it does not build), so the next run asks the model afresh."""
-        CompileCache(self.workspace.cache).discard(result.cache_key)
+        self.cache().discard(result.cache_key)
+
+    def mark_verified(self, result: CompileResult) -> None:
+        """The program passed its language's own build or syntax check: its cache entry says so,
+        and the next run of it skips the check. Until then (a program only compiled by ``imy check``
+        or ``imy convert``, or a run that was cut short) the check runs first."""
+        if result.verified:
+            return
+        result.verified = True
+        cache = self.cache()
+        entry = cache.get(result.cache_key)
+        if entry is not None and entry.compiled_code == result.code and not entry.verified:
+            cache.put(entry.model_copy(update={"verified": True}))
 
     @staticmethod
     def _origin(parsed: ParsedSource) -> str:

@@ -214,7 +214,7 @@ class TestCacheKey:
         assert cache_key(**base) != cache_key(**{**base, **change})  # type: ignore[arg-type]
 
     def test_corrupt_cache_entry_is_ignored(self, tmp_path: Path) -> None:
-        cache = CompileCache(tmp_path)
+        cache = CompileCache(tmp_path, b"k" * 32)
         (tmp_path / ("0" * 64 + ".json")).write_text("{oops", encoding="utf-8")
         assert cache.get("0" * 64) is None
         assert not (tmp_path / ("0" * 64 + ".json")).exists()

@@ -13,12 +13,18 @@ import contextlib
 import json
 import os
 import tempfile
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
 
 from .errors import (
     ConfigError,
@@ -134,23 +140,53 @@ def load_record(home: Path) -> dict[str, dict[str, dict[str, Any]]]:
     return clean
 
 
+# One finding is written at a time: `imy models --check` asks two models at once, and each
+# answer used to read the record, add itself and write it back, so two answering together left
+# one of them out (a model then showed no finding at all).
+_RECORD_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _record_locked(home: Path) -> Iterator[None]:
+    """This process's threads, and other IMY processes (a terminal and App Studio), one at a time."""
+    with _RECORD_LOCK:
+        handle = None
+        try:
+            home.mkdir(parents=True, exist_ok=True)
+            fd = os.open(home / (RECORD_NAME + ".lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            handle = os.fdopen(fd, "r+b")
+        except OSError:
+            handle = None
+        try:
+            if handle is not None and fcntl is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            if handle is not None:
+                if fcntl is not None:
+                    with contextlib.suppress(OSError):
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                handle.close()
+
+
 def note_result(home: Path, provider: str, model: str, state: str, *, seconds: float = 0.0, now: datetime | None = None) -> None:
     """Remember what one call found. Never raises: a record that can't be written is not worth a failed compile."""
     stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
     try:
-        record = load_record(home)
-        record.setdefault(provider, {})[model] = {"state": state, "checked_at": stamp, "seconds": round(max(0.0, seconds), 1)}
-        home.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".model-checks.", suffix=".json", dir=home)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(record, handle, indent=2, sort_keys=True)
-                handle.write("\n")
-            os.replace(tmp, record_path(home))
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            raise
+        with _record_locked(home):
+            record = load_record(home)
+            record.setdefault(provider, {})[model] = {"state": state, "checked_at": stamp, "seconds": round(max(0.0, seconds), 1)}
+            fd, tmp = tempfile.mkstemp(prefix=".model-checks.", suffix=".json", dir=home)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(record, handle, indent=2, sort_keys=True)
+                    handle.write("\n")
+                os.replace(tmp, record_path(home))
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
     except (OSError, ValueError):
         return
 

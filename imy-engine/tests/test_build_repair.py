@@ -17,7 +17,6 @@ from imy.cli import app, open_session
 from imy.compiler import CompileOptions
 from imy.console import ImyConsole
 from imy.errors import BuildFailed, LLMRateLimitError
-from imy.memory import CompileCache
 from imy.prompts import PROMPT_VERSION, build_failure_prompt, target_note
 from imy.runner import build_artifact, build_report, prepare_program, report_headline, run_artifact, start_program, toolchain_for
 
@@ -242,9 +241,9 @@ class TestRepair:
 
     def test_forgetting_a_program_makes_the_next_compile_ask_again(self, tmp_path: Path) -> None:
         llm, compiler, result = compiled(tmp_path, C_BROKEN, target="c", replies=(reply(C_GOOD, target="c"),))
-        assert CompileCache(compiler.workspace.cache).get(result.cache_key) is not None
+        assert compiler.cache().get(result.cache_key) is not None
         compiler.forget(result)
-        assert CompileCache(compiler.workspace.cache).get(result.cache_key) is None
+        assert compiler.cache().get(result.cache_key) is None
         compiler.forget(result)
         again = compiler.compile_file(tmp_path / "hello.imy", CompileOptions(target="c"))
         assert not again.from_cache and again.code == C_GOOD and llm.calls == 2

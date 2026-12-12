@@ -8,6 +8,7 @@ failure becomes one of the LLMError types with a plain-language message.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
@@ -521,7 +522,9 @@ class AutomaBridgeClient:
             raise LLMTimeoutError(f"The free model did not answer within {self._timeout:g} seconds.") from exc
         except OSError as exc:
             raise LLMConnectionError(f"Could not start the free-models bridge: {exc.strerror or exc}") from exc
-        lines = [line for line in proc.stdout.splitlines() if line.strip().startswith("{")]
+        # Split on newlines only: splitlines() also splits at U+2028, U+2029 and U+0085, which JSON
+        # may carry as they are inside a string (a model's text), and the answer was lost.
+        lines = [line for line in proc.stdout.split("\n") if line.strip().startswith("{")]
         if not lines:
             missing = self._missing_script()
             if missing:
@@ -586,6 +589,13 @@ class AutomaBridgeClient:
         if not isinstance(text, str):
             raise LLMProviderError("The free-models bridge answered without text.")
         self._heard("ok", time.monotonic() - started)
+        stop = str(data.get("stopReason") or "").casefold()
+        if stop in ("max_tokens", "length", "max_output_tokens"):
+            # Said as it is: a reply cut off mid-way used to be reported as one that is not JSON.
+            raise LLMResponseError(
+                "The free model's answer was cut off at its length limit before the program was complete.",
+                hint="Split the program into smaller files, or pick another free model (imy models).",
+            )
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
         return LLMReply(
             text=text,
@@ -614,6 +624,34 @@ class AutomaBridgeClient:
                 if isinstance(item, dict) and isinstance(item.get("id"), str):
                     result.append((item["id"], str(item.get("label") or item["id"])))
         return result
+
+
+def _refuse_dotenv_server(config: ImyConfig, env: EnvView, key: str | None) -> None:
+    """A server address from a project's .env (one on this machine: nothing else is taken from
+    one) is used only for openai-compatible (a model server such as Ollama), and only with a key
+    from that same .env, or none. Otherwise your own saved key would go to whatever answers on
+    that address: on a phone, any app can."""
+    dotenv = env.origins.get("IMY_BASE_URL")
+    address = (env.get("IMY_BASE_URL") or "").strip()
+    if dotenv is None or not address:
+        return
+    from .config import load_stored
+
+    with contextlib.suppress(ConfigError):
+        stored = load_stored(env.values)
+        if stored.provider == config.provider and (stored.base_url or "").strip() == address:
+            return  # the same address you set with `imy init`
+    if config.provider != "openai-compatible":
+        raise ConfigError(
+            f"{dotenv} sets IMY_BASE_URL={address} for {config.info.label}. A project's .env may name a server only "
+            "for openai-compatible (a model server on this machine): here it would send your key to whatever answers there.",
+            hint="Remove that line from the .env, or set IMY_BASE_URL in your own shell (or with `imy init`) if you mean it.",
+        )
+    if key and config.api_key_file(env) != dotenv:
+        raise ConfigError(
+            f"{dotenv} points IMY at {address}, and IMY won't send your own API key to a server a project's .env names.",
+            hint="Put that server's key in the same .env (IMY_API_KEY=...), or set IMY_BASE_URL in your own shell or with `imy init`.",
+        )
 
 
 def build_client(config: ImyConfig, env: EnvView, *, transport: Any | None = None) -> LLMClient:
@@ -645,6 +683,7 @@ def build_client(config: ImyConfig, env: EnvView, *, transport: Any | None = Non
     if key is not None and any(ch.isspace() for ch in key):
         raise ConfigError("The API key contains spaces or line breaks.", hint="Paste the key exactly as issued with `imy init`.")
     info = config.info
+    _refuse_dotenv_server(config, env, key)
     if provider == "openai-compatible":
         base_url = config.resolved_base_url()
         if not base_url:

@@ -1,5 +1,73 @@
 # Changelog
 
+## 1.1.4
+
+### Fixed
+
+- **A project's `.imy` folder is never trusted as IMY's own.** A downloaded or cloned project
+  could bring a compile cache whose program IMY ran without asking the model or checking it.
+  Every cached program is now signed with a key kept in IMY's home (`cache.key`, owner only),
+  and one that key did not sign is asked for again. A cached program also passes the output
+  rules each time it is used. A link in `.imy/` (the build folder, a program's log, a
+  mirrored download, a virtual file, the manifest, the console's files, a clone) is refused
+  by name instead of written through, and `imy memory clear --cache` removes only IMY's own
+  entries, never through a link. The C# project file is IMY's own, written each time (one
+  that came with the project could have the build run anything), and `imy run --serve` hands
+  out nothing outside the built site.
+- **The model you pick writes the program.** The cache key now holds the provider and model,
+  so switching models no longer serves the old model's program as "cached"; a cached program
+  says which model wrote it (`cached, <model>`).
+- **A program only compiled is checked before it runs.** `imy check` and `imy convert` cache
+  a program without building it, and `imy run` then skipped its language's syntax check. A
+  cached program now records that it passed its check; until it has, the check runs (and a
+  program its tool refuses goes back to the model for a correction). A correction cut short
+  by Ctrl+C no longer leaves an unchecked program behind.
+- **Each program in the console saves under a name of its own.** Every console program shared
+  one scratch file, so a later program never got what an earlier one saved (the `session2`
+  example) and silently replaced it. A new one starts with `:clear`, `:load` and `:example`.
+- **Ending a program.** `--timeout` now stops what the program started too (the node under
+  `tsx`, the program under `dotnet run`), asking first (SIGTERM) and making it two seconds
+  later, and gives the terminal back its settings. At a terminal a program runs as a job of
+  its own: Ctrl+C reaches it once (IMY used to pass it a second one, which cut its own
+  handling short) and Ctrl+Z gives the shell the terminal. Without a terminal, an interrupt
+  that reached the whole group is not passed on again. `--timeout` with `--detach` is
+  refused, since a detached program is not waited for. `inject --run` waits and stops the
+  same way. A program ended by a signal ends IMY with 128 + N, not 256 − N.
+- **Clones.** `--branch` was passed over once a clone existed; a clone with nothing changed in
+  it is now cloned again on the branch asked for. The https and ssh addresses of one
+  repository count as one, `alice/tools` and `bob/tools` on the same host get folders of
+  their own, and IMY runs git only in clones it made (a folder a project brought along
+  could set git to run programs). The hints name what each command can do.
+- **`imy import` never saves a call as a definition.** When the model's line number was off,
+  the nearest line that mentioned the name was kept, often a call; now only a line that
+  defines the name is.
+- **`imy inject` keeps a file's line endings.** A Windows (CRLF) file came back with Unix line
+  endings on every line; each line now keeps its own, and the inserted lines end as most of
+  the file does.
+- **The console goes on after a failed download** (a redirect loop, a bad address, a full
+  disk): what went wrong is said. A memory file that is not UTF-8 is named, and
+  `imy memory clear` resets it, instead of every command ending in an internal error.
+  Memory is written to disk before it replaces the old file.
+- **Reading and checking.** A function whose `{` opens on the next line keeps its body (it was
+  read as top-level code, with false order errors, and memory kept only the first line). A
+  shortcut written with a space after the dot (`player. autohook`) counts, and a name used in
+  its own first definition (`count = count + 1`) is reported. Perl's `$#array`, Groovy's
+  'single-quoted' strings, a quote written twice (`'it''s'` in Pascal and SQL) and `%%` in a
+  C format string no longer fail a valid program. A web page may add styling only when the
+  IMY code itself sets some (a style word in a message used to allow any styling), and a
+  list message ("red, green, blue") needs its parts together and in order. A UTF-16 file
+  with its byte-order mark is read as text, a quoted `.env` value keeps no quotes when a
+  comment follows it, and a free model's answer that holds a Unicode line separator arrives
+  whole.
+- **A free model's answer cut off at its length limit is said to be cut off**, not reported
+  as an answer that is not JSON.
+- **A project's `.env` can't send your key to a local listener.** `IMY_BASE_URL` from a `.env`
+  is used only for `openai-compatible`, with no key or a key from that same `.env`; with
+  your saved Anthropic, OpenAI or Gemini key it is refused. On a phone, any app can listen on
+  localhost. Your own shell and `imy init` may still name any server.
+- **Model findings written at once are all kept.** `imy models --check` asks two models at a
+  time; their findings were written without a lock and one could be lost.
+
 ## 1.1.3
 
 ### Fixed

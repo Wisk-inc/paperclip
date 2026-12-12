@@ -22,6 +22,8 @@ class CommentSyntax:
     regex_literals: bool = False
     hash_word_start: bool = False
     php_attributes: bool = False
+    # Perl: `$#array` is the array's last index, not a comment.
+    sigil_hash: bool = False
     line_start_only: tuple[str, ...] = ()
     line_start_blocks: tuple[tuple[str, str], ...] = ()
 
@@ -142,7 +144,7 @@ _LANGS: tuple[Language, ...] = (
         "perl",
         ".pl",
         ("pl",),
-        CommentSyntax(line=("#",), strings=('"', "'"), line_start_blocks=(("=pod", "=cut"), ("=head", "=cut"))),
+        CommentSyntax(line=("#",), strings=('"', "'"), sigil_hash=True, line_start_blocks=(("=pod", "=cut"), ("=head", "=cut"))),
         "Perl",
     ),
     Language(
@@ -180,7 +182,14 @@ _LANGS: tuple[Language, ...] = (
         "fsharp", ".fsx", ("f#", "fs"), CommentSyntax(line=("//",), block=(("(*", "*)"),), strings=('"',)), "F#"
     ),
     Language("clojure", ".clj", ("clj",), CommentSyntax(line=(";",), strings=('"',)), "Clojure"),
-    Language("groovy", ".groovy", (), C_TEXT_BLOCKS, "Groovy"),
+    # Groovy's 'single-quoted' text is a string, not a character: // inside it is text.
+    Language(
+        "groovy",
+        ".groovy",
+        (),
+        CommentSyntax(line=("//",), block=(("/*", "*/"),), strings=('"', "'"), triple_strings=True),
+        "Groovy",
+    ),
     Language("fortran", ".f90", ("f90",), CommentSyntax(line=("!",), strings=('"', "'")), "Fortran"),
     Language(
         "pascal",

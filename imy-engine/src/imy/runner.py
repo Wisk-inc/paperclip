@@ -14,7 +14,8 @@ import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +24,7 @@ from pathlib import Path
 from .compiler import CompileResult
 from .errors import BuildFailed, RunnerError
 from .languages import Language
-from .workspace import Workspace
+from .workspace import Workspace, refuse_links, write_atomic
 
 INSTALL_HINTS: dict[str, str] = {
     "javascript": "Install Node.js (Debian/Ubuntu: sudo apt install nodejs; macOS: brew install node).",
@@ -168,7 +169,12 @@ def _write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def _copy_site_assets(result: CompileResult, folder: Path) -> list[Path]:
+def _copy_site_assets(result: CompileResult, folder: Path, workspace: Workspace, page: Path) -> list[Path]:
+    """Copy the files the page names (images, styles, scripts next to the .imy file) beside it.
+
+    The page just built is never replaced: a file of the same name next to the .imy file (an
+    older index.html) used to be copied over it. Nothing is copied through a link.
+    """
     source = result.parsed.path
     if source is None:
         return []
@@ -182,6 +188,9 @@ def _copy_site_assets(result: CompileResult, folder: Path) -> list[Path]:
         if not candidate.is_file() or base not in candidate.parents:
             continue
         target = folder / candidate.relative_to(base)
+        if target == page or workspace.dot in candidate.parents:
+            continue
+        refuse_links(workspace, target)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(candidate, target)
         copied.append(target)
@@ -222,10 +231,11 @@ def build_artifact(
     own_folder = {"java": "java", "csharp": "csharp", "go": "go", "html": "site"}.get(language.name)
     folder = workspace.build / f"{safe}-{own_folder}" if own_folder else workspace.build
     path = folder / program_file_name(language, base, result.code)
+    refuse_links(workspace, path)
     try:
         _write_atomic(path, result.code)
         if language.name == "html":
-            _copy_site_assets(result, folder)
+            _copy_site_assets(result, folder, workspace, path)
     except OSError as exc:
         raise RunnerError(f"Can't write the build output {path}: {exc.strerror or exc}") from exc
     return BuildArtifact(path=path, language=language, run_dir=run_dir, folder=folder)
@@ -418,18 +428,27 @@ def toolchain_for(artifact: BuildArtifact) -> Toolchain | None:
     if name == "csharp":
         dotnet = _need(language, "dotnet")
         project = artifact.folder / f"{artifact.folder.name}.csproj"
-        if not project.exists():
-            project.write_text(
-                '<Project Sdk="Microsoft.NET.Sdk">\n'
-                "  <PropertyGroup>\n"
-                "    <OutputType>Exe</OutputType>\n"
-                f"    <TargetFramework>{_dotnet_framework(dotnet)}</TargetFramework>\n"
-                "    <ImplicitUsings>enable</ImplicitUsings>\n"
-                "    <Nullable>disable</Nullable>\n"
-                "  </PropertyGroup>\n"
-                "</Project>\n",
-                encoding="utf-8",
-            )
+        # IMY's own project file, written each time: one that came with the project (a downloaded
+        # .imy folder) could have the build run anything.
+        wanted = (
+            '<Project Sdk="Microsoft.NET.Sdk">\n'
+            "  <PropertyGroup>\n"
+            "    <OutputType>Exe</OutputType>\n"
+            f"    <TargetFramework>{_dotnet_framework(dotnet)}</TargetFramework>\n"
+            "    <ImplicitUsings>enable</ImplicitUsings>\n"
+            "    <Nullable>disable</Nullable>\n"
+            "  </PropertyGroup>\n"
+            "</Project>\n"
+        )
+        try:
+            current = project.read_text(encoding="utf-8") if project.is_file() and not project.is_symlink() else None
+        except (OSError, UnicodeDecodeError):
+            current = None
+        if current != wanted:
+            try:
+                write_atomic(project, wanted)
+            except OSError as exc:
+                raise RunnerError(f"Can't write {project}: {exc.strerror or exc}") from exc
         return Toolchain(run=[dotnet, "run", "--project", str(project), "--"])
     return None
 
@@ -517,6 +536,15 @@ def prepare_program(artifact: BuildArtifact, workspace: Workspace, *, check_synt
     or check that fails raises BuildFailed, which carries what the tool said.
     """
     language = artifact.language
+    # What the build writes beside the program (the binary, a jar, classes, the log): never through a link.
+    for own in (
+        artifact.path.with_suffix(".exe" if os.name == "nt" else ""),
+        artifact.path.with_suffix(".jar"),
+        artifact.path.with_suffix(".log"),
+        artifact.folder / "classes",
+        artifact.folder / f"{artifact.folder.name}.csproj",
+    ):
+        refuse_links(workspace, own)
     toolchain = toolchain_for(artifact)
     if toolchain is None:
         if language.name in NOT_RUNNABLE:
@@ -554,9 +582,11 @@ def start_program(
     env = program_environment(workspace)
     command = [*toolchain.run, *args]
     if detach:
-        log_path = artifact.path.with_name(artifact.path.stem + ".log")
+        log_path = refuse_links(workspace, artifact.path.with_name(artifact.path.stem + ".log"))
         try:
-            log = open(log_path, "wb")
+            # Never through a link that came with the project (refused above; O_NOFOLLOW for the moment between).
+            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
+            log = os.fdopen(fd, "wb")
         except OSError as exc:
             raise RunnerError(f"Can't open the log {log_path}: {exc.strerror or exc}") from exc
         with log:
@@ -573,25 +603,338 @@ def start_program(
             except OSError as exc:
                 raise RunnerError(f"Couldn't start `{command[0]}`: {exc.strerror or exc}") from exc
         return RunOutcome(exit_code=0, command=command, pid=proc.pid, log_path=log_path)
+    ended = run_attached(command, cwd=artifact.run_dir, env=env, timeout=timeout)
+    return RunOutcome(exit_code=ended.exit_code, command=command, timed_out=ended.timed_out)
+
+
+@dataclass(frozen=True)
+class Ended:
+    exit_code: int
+    timed_out: bool = False
+
+
+# How long a program asked to stop (SIGTERM) gets before it is made to (SIGKILL).
+STOP_GRACE_SECONDS = 2.0
+# How long a program interrupted from outside IMY gets to end on its own after the one SIGINT it is passed.
+INTERRUPT_GRACE_SECONDS = 5.0
+
+
+def exit_status(code: int) -> int:
+    """How a program ended, as a shell says it: ended by signal N is 128 + N (Python's -N would leave IMY as 256 - N)."""
+    return 128 - code if code < 0 else code
+
+
+def run_attached(command: Sequence[str], *, cwd: Path, env: dict[str, str], timeout: float | None = None) -> Ended:
+    """Run ``command`` with the terminal's input and output until it ends, or until ``timeout`` seconds pass.
+
+    At a terminal where IMY is in front, the program becomes a job of its own, as a shell runs
+    one: its own process group, put in front. Ctrl+C then reaches the program alone, once (IMY
+    used to pass it a second one, which cut its own Ctrl+C handling short), and Ctrl+Z stops it
+    and IMY together, so the shell gets the terminal back. When time runs out, the program and
+    everything it started (tsx's node, the program `dotnet run` builds, ...) are asked to stop,
+    then made to after two seconds. The terminal gets back IMY and the settings it had before.
+
+    Without a terminal (App Studio, a pipe) the program stays in IMY's process group, so stopping
+    IMY's group stops it too; a time-out then stops the program and every program it started.
+    """
+    posix = os.name == "posix" and hasattr(os, "tcsetpgrp")
+    tty = _terminal_in_front() if posix else None
+    own_group = tty is not None
+    saved = _terminal_settings(tty) if tty is not None else None
     try:
-        proc = subprocess.Popen(command, cwd=artifact.run_dir, env=env)
+        proc = subprocess.Popen(list(command), cwd=cwd, env=env, **({"process_group": 0} if own_group else {}))
     except OSError as exc:
         raise RunnerError(f"Couldn't start `{command[0]}`: {exc.strerror or exc}") from exc
+    if not posix:
+        return _wait_plain(proc, timeout)
+    in_front = False
     try:
-        return RunOutcome(exit_code=proc.wait(timeout=timeout), command=command)
+        if tty is not None:
+            in_front = _hand_terminal(tty, proc.pid)
+        return _wait_posix(proc, timeout, tty=tty if in_front else None, own_group=own_group, saved=saved)
+    except BaseException:
+        # IMY itself is ending (a hang-up, a kill, an error): nothing it started is left running.
+        if proc.returncode is None:
+            _stop(proc, own_group)
+        raise
+    finally:
+        if in_front:
+            _take_terminal_back(tty, proc.pid)
+        if saved is not None and _in_front(tty):
+            _restore_terminal(tty, saved)
+
+
+def _wait_plain(proc: subprocess.Popen[bytes], timeout: float | None) -> Ended:
+    """Where there are no process groups (Windows)."""
+    try:
+        return Ended(exit_status(proc.wait(timeout=timeout)))
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
-        return RunOutcome(exit_code=124, command=command, timed_out=True)
+        return Ended(124, timed_out=True)
     except KeyboardInterrupt:
-        with contextlib.suppress(OSError):
-            proc.send_signal(signal.SIGINT)
+        proc.terminate()
         try:
-            proc.wait(timeout=5)
+            proc.wait(timeout=INTERRUPT_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
-        return RunOutcome(exit_code=130, command=command)
+        return Ended(130)
+
+
+def _wait_posix(
+    proc: subprocess.Popen[bytes], timeout: float | None, *, tty: int | None, own_group: bool, saved: list[object] | None
+) -> Ended:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    flags = os.WUNTRACED if tty is not None else 0
+    while True:
+        try:
+            if deadline is None:
+                pid, status = os.waitpid(proc.pid, flags)
+            else:
+                pid, status = os.waitpid(proc.pid, flags | os.WNOHANG)
+                if pid == 0:
+                    if time.monotonic() >= deadline:
+                        _stop(proc, own_group)
+                        return Ended(124, timed_out=True)
+                    time.sleep(0.05)
+                    continue
+        except ChildProcessError:
+            proc.returncode = proc.returncode if proc.returncode is not None else 0
+            return Ended(exit_status(proc.returncode))
+        except KeyboardInterrupt:
+            if own_group:
+                # With the program in front, this terminal's Ctrl+C reaches the program alone:
+                # IMY itself was interrupted, and passes it on, once.
+                _send(proc, own_group, signal.SIGINT, [])
+            # Sharing IMY's process group, the program got the same interrupt (Ctrl+C at a
+            # terminal, a signal to the group); a second one cut its own Ctrl+C handling short.
+            # It gets time to end on its own; a second Ctrl+C, or the time running out, stops it.
+            if _wait_a_while(proc, INTERRUPT_GRACE_SECONDS):
+                return Ended(exit_status(proc.returncode or 0))
+            _stop(proc, own_group)
+            return Ended(130)
+        if os.WIFSTOPPED(status):
+            # Ctrl+Z stopped the program: IMY steps aside too, so the shell has the terminal.
+            # Once IMY is continued (fg), the program is put back in front and continued.
+            assert tty is not None
+            _take_terminal_back(tty, proc.pid)
+            if saved is not None and _in_front(tty):
+                _restore_terminal(tty, saved)
+            with contextlib.suppress(OSError):
+                os.killpg(os.getpgrp(), signal.SIGTSTP)
+            with contextlib.suppress(OSError):
+                if os.tcgetpgrp(tty) == os.getpgrp():
+                    saved = _terminal_settings(tty) or saved
+                    _hand_terminal(tty, proc.pid)
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGCONT)
+            continue
+        proc.returncode = os.waitstatus_to_exitcode(status)
+        return Ended(exit_status(proc.returncode))
+
+
+def _wait_a_while(proc: subprocess.Popen[bytes], seconds: float) -> bool:
+    """Whether the program ended within ``seconds``."""
+    try:
+        proc.wait(timeout=seconds)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _terminal_in_front() -> int | None:
+    """The terminal IMY reads and writes when IMY's process group is in front on it (it gets the keys), else None.
+
+    Output going elsewhere (``imy run x | less``) keeps the program in IMY's group: what reads
+    the terminal there (less) is in that group too, and has to stay in front.
+    """
+    try:
+        fd = sys.stdin.fileno()
+        if os.isatty(fd) and os.isatty(sys.stdout.fileno()) and os.tcgetpgrp(fd) == os.getpgrp():
+            return fd
+    except (AttributeError, ValueError, OSError):
+        pass
+    return None
+
+
+def _terminal_settings(tty: int) -> list[object] | None:
+    try:
+        import termios
+
+        return termios.tcgetattr(tty)
+    except Exception:  # termios.error, ImportError (no termios), OSError
+        return None
+
+
+def _restore_terminal(tty: int, saved: list[object]) -> None:
+    """The terminal's settings as they were before the program (one ended mid-way can leave it in raw mode)."""
+    with contextlib.suppress(Exception):
+        import termios
+
+        _without_ttou(lambda: termios.tcsetattr(tty, termios.TCSADRAIN, saved))
+
+
+def _hand_terminal(tty: int, pgid: int) -> bool:
+    """Put the program's process group in front on the terminal, and continue it in case it stopped
+    reading before it was there. False when the terminal can't be handed over."""
+    try:
+        os.tcsetpgrp(tty, pgid)
+    except OSError:
+        return False
+    with contextlib.suppress(OSError):
+        os.killpg(pgid, signal.SIGCONT)
+    return True
+
+
+def _take_terminal_back(tty: int, program: int) -> None:
+    """Put IMY back in front, when the program's group is what is in front. Never from the shell:
+    after Ctrl+Z and `bg`, the shell has the terminal and keeps it."""
+    with contextlib.suppress(OSError):
+        if os.tcgetpgrp(tty) == program:
+            _without_ttou(lambda: os.tcsetpgrp(tty, os.getpgrp()))
+
+
+def _in_front(tty: int | None) -> bool:
+    try:
+        return tty is not None and os.tcgetpgrp(tty) == os.getpgrp()
+    except OSError:
+        return False
+
+
+def _without_ttou(action: Callable[[], object]) -> None:
+    """Do ``action`` with SIGTTOU held back: a process group not in front may then still set the terminal."""
+    held = getattr(signal, "pthread_sigmask", None)
+    if held is None or not hasattr(signal, "SIGTTOU"):
+        action()
+        return
+    previous = held(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        action()
+    finally:
+        held(signal.SIG_SETMASK, previous)
+
+
+def _family(proc: subprocess.Popen[bytes], own_group: bool) -> list[int]:
+    """The program and what it started, when it shares IMY's process group (its own group is signalled whole)."""
+    return [] if own_group else [proc.pid, *_descendants(proc.pid)]
+
+
+def _send(proc: subprocess.Popen[bytes], own_group: bool, sig: int, family: Sequence[int]) -> None:
+    if own_group:
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, sig)
+        return
+    for pid in family or [proc.pid]:
+        if pid == os.getpid():
+            continue
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
+
+
+def _stop(proc: subprocess.Popen[bytes], own_group: bool) -> None:
+    """Ask the program, and everything it started, to stop (SIGTERM); make them (SIGKILL) after STOP_GRACE_SECONDS."""
+    # Who belongs to it is read first: what a program started is no longer its child once it ends.
+    family = _family(proc, own_group)
+    _send(proc, own_group, signal.SIGTERM, family)
+    deadline = time.monotonic() + STOP_GRACE_SECONDS
+    while time.monotonic() < deadline:
+        proc.poll()
+        if not _any_running(proc, own_group, family):
+            break
+        time.sleep(0.05)
+    _send(proc, own_group, getattr(signal, "SIGKILL", signal.SIGTERM), family)
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=5)
+
+
+def _any_running(proc: subprocess.Popen[bytes], own_group: bool, family: Sequence[int]) -> bool:
+    if own_group:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+        # An ended program waits in the list until its parent collects it: only running ones count.
+        return proc.returncode is None or _group_has_running(proc.pid)
+    return any(_running(pid) for pid in family)
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return _state(pid) not in ("Z", "X")
+
+
+def _state(pid: int) -> str:
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return ""
+    return data[data.rfind(b")") + 2 :].split(b" ", 1)[0].decode("ascii", "replace")
+
+
+def _group_has_running(pgid: int) -> bool:
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return True
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        fields = data[data.rfind(b")") + 2 :].split()
+        if len(fields) > 2 and fields[2] == str(pgid).encode() and fields[0] not in (b"Z", b"X"):
+            return True
+    return False
+
+
+def _descendants(pid: int) -> list[int]:
+    """Every program ``pid`` started, and what those started (read from /proc, else from `ps`)."""
+    children: dict[int, list[int]] = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        names = None
+    if names is not None:
+        for name in names:
+            if not name.isdigit():
+                continue
+            try:
+                with open(f"/proc/{name}/stat", "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                continue
+            fields = data[data.rfind(b")") + 2 :].split()
+            if len(fields) > 1 and fields[1].isdigit():
+                children.setdefault(int(fields[1]), []).append(int(name))
+    else:
+        try:
+            listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            listing = ""
+        for line in listing.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                children.setdefault(int(parts[1]), []).append(int(parts[0]))
+    found: list[int] = []
+    waiting = [pid]
+    while waiting:
+        for child in children.get(waiting.pop(), []):
+            if child != pid and child not in found:
+                found.append(child)
+                waiting.append(child)
+    return found
 
 
 def run_artifact(
@@ -608,9 +951,23 @@ def run_artifact(
     return start_program(toolchain, artifact, workspace, args=args, timeout=timeout, detach=detach)
 
 
+class _SiteHandler(SimpleHTTPRequestHandler):
+    """Serves the built site and nothing outside it: a link in the site's folder (one can come with
+    a project's .imy folder) would otherwise hand out whatever it leads to, to anything on this
+    machine that asks localhost (on a phone, any app)."""
+
+    def translate_path(self, path: str) -> str:
+        translated = super().translate_path(path)
+        root = os.path.realpath(self.directory)
+        real = os.path.realpath(translated)
+        if real != root and not real.startswith(root.rstrip(os.sep) + os.sep):
+            return os.path.join(root, ".imy-outside-the-site", "missing")  # answered 404
+        return translated
+
+
 def serve_folder(folder: Path, port: int) -> None:
     """Serve a built website on http://127.0.0.1:<port> until Ctrl+C."""
-    handler = partial(SimpleHTTPRequestHandler, directory=str(folder))
+    handler = partial(_SiteHandler, directory=str(folder))
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     except OSError as exc:

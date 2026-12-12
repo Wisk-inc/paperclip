@@ -4,8 +4,10 @@ The screen is kept the way an editor keeps a file: the name of the program file 
 (main.rb when the code becomes Ruby), a number and a bar before each line, and under a
 line the code it became. Nothing is said that was not asked for.
 
-The buffer lives in memory and in ``.imy/console/console.imy`` (IMY's own scratch file).
-Files you :load are only read; :save writes only where you say.
+The buffer lives in memory and in a scratch file of IMY's own in ``.imy/console/``, one per
+program: each program written in the console (a new one starts with :clear, :load and
+:example) saves to memory as a file of its own would, so a later program gets what an
+earlier one saved. Files you :load are only read; :save writes only where you say.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -30,13 +33,13 @@ from rich.text import Text
 
 from . import __version__
 from .compiler import CompileOptions, CompileResult
-from .errors import CompilationFailed, ConfigError, Diagnostic, ErrorCode, ImyError, LLMRateLimitError
+from .errors import CompilationFailed, ConfigError, Diagnostic, ErrorCode, ImyError, LLMRateLimitError, RunnerError
 from .languages import resolve_language
 from .live import LiveJob, LiveOutcome, LivePreview, changed_lines
 from .parser import parse_header, parse_text
 from .progress import redraws, working
 from .runner import program_file_name, start_program
-from .workspace import prepare_virtual_files
+from .workspace import link_on_the_way, prepare_virtual_files, refuse_links, write_atomic
 
 try:  # Not on Windows: there a result waits for the next line instead of being drawn while idle.
     import termios
@@ -172,7 +175,9 @@ class ImyConsole:
         self.lines: list[str] = []
         self.last: CompileResult | None = None
         self.workspace = self.session.workspace
+        self._programs = 0
         self.scratch = self.workspace.console / "console.imy"
+        self._new_program()
         self._history: Path | None = None
         self._readline: object | None = None
         # GNU readline (not the editline stand-in): Tab and the next line's indentation need it.
@@ -204,13 +209,33 @@ class ImyConsole:
         self._shown_problems: set[tuple[str, int, str]] = set()
         self._busy_noted = False
 
+    def _new_program(self) -> None:
+        """A new program in the console (at the start, and on :clear, :load and :example).
+
+        It saves to memory under a scratch file of its own, as a file of its own would. Every
+        program used to share one (console.imy): a later program never got what an earlier one
+        had saved (the session2 example), and silently replaced it when it defined the same name.
+        """
+        previous = self.scratch
+        self._programs += 1
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        self.scratch = self.workspace.console / f"program-{stamp}-{os.getpid()}-{self._programs}.imy"
+        # The one before is done with (what it saved keeps its name in memory).
+        if previous.parent == self.workspace.console and previous.is_file() and not previous.is_symlink():
+            with contextlib.suppress(OSError):
+                previous.unlink()
+
     def _setup_history(self) -> None:
         try:
             import readline
         except ImportError:
             return
         self._readline = readline
-        self._history = self.workspace.console / "history"
+        history = self.workspace.console / "history"
+        # Typed lines are never kept through a link that came with the project's .imy folder.
+        if link_on_the_way(self.workspace, history) is not None:
+            return
+        self._history = history
         with contextlib.suppress(OSError):
             self.workspace.console.mkdir(parents=True, exist_ok=True)
             if self._history.exists():
@@ -604,6 +629,13 @@ class ImyConsole:
                     # Ctrl+C stops the compile or command in progress, not the console.
                     self.console.print("[yellow]Stopped.[/yellow]")
                     return True
+                except ImyError as exc:
+                    # What one command ran into is said, and the console goes on.
+                    from .cli import render_error
+
+                    render_error(exc, self.console)
+                except OSError as exc:
+                    self.console.print(f"[red]{escape(exc.strerror or str(exc))}[/red]")
                 # A command may have changed the buffer: the next line begins as its last line does.
                 self._indent = None
                 continue
@@ -777,8 +809,11 @@ class ImyConsole:
         return "\n".join(self.lines) + "\n"
 
     def _write_scratch(self) -> Path:
-        self.workspace.console.mkdir(parents=True, exist_ok=True)
-        self.scratch.write_text(self.source(), encoding="utf-8")
+        refuse_links(self.workspace, self.scratch)
+        try:
+            write_atomic(self.scratch, self.source())
+        except OSError as exc:
+            raise RunnerError(f"Can't write {self.scratch}: {exc.strerror or exc}") from exc
         return self.scratch
 
     def _compile(self, target: str, *, save_memory: bool) -> CompileResult | None:
@@ -788,8 +823,8 @@ class ImyConsole:
         from .cli import render_failure, render_error
 
         self._live.forget()
-        path = self._write_scratch()
         try:
+            path = self._write_scratch()
             # The seconds show while the model is waited for and leave no line behind.
             with working(self.console, f"Compiling to {target}"):
                 result = self.session.compiler.compile_file(
@@ -986,6 +1021,7 @@ class ImyConsole:
         replaced = len(self.lines)
         self.lines = example.lines
         self.last = None
+        self._new_program()
         note = f" (it replaced the {replaced} line{'' if replaced == 1 else 's'} you had)" if replaced else ""
         self.console.print(f"[dim]loaded {escape(example.name)}: {len(self.lines)} lines{note}[/dim]")
         self._print_listing()
@@ -995,6 +1031,7 @@ class ImyConsole:
     def _clear(self, args: list[str], raw: str) -> bool:
         self.lines = []
         self.last = None
+        self._new_program()
         self.console.print("[dim]cleared[/dim]")
         self._buffer_changed(fresh=True)
         return True
@@ -1012,6 +1049,7 @@ class ImyConsole:
             return True
         self.lines = text.replace("\r\n", "\n").rstrip("\n").split("\n")
         self.last = None
+        self._new_program()
         # A file that fits the screen is shown, as an editor opens it; a longer one is counted (:show lists it).
         if len(self.lines) <= max(self.console.height - 3, 1):
             self._print_listing()

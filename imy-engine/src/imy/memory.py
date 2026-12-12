@@ -21,8 +21,12 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import hmac
 import json
 import os
+import re
+import secrets
+import stat
 import tempfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -201,6 +205,12 @@ class MemoryStore:
                 f"{self.path} is not valid JSON (line {exc.lineno}, column {exc.colno}).",
                 hint=f"Fix the file, or reset it with `imy memory clear --scope {self.scope} --yes`.",
             ) from exc
+        except UnicodeDecodeError as exc:
+            # Every command used to end in an internal error over it, `imy memory clear` included.
+            raise MemoryStoreError(
+                f"{self.path} is not UTF-8 text (byte {exc.start}).",
+                hint=f"Reset it with `imy memory clear --scope {self.scope} --yes`.",
+            ) from exc
         except OSError as exc:
             raise MemoryStoreError(f"Can't read {self.path}: {exc.strerror or exc}") from exc
         try:
@@ -221,6 +231,9 @@ class MemoryStore:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as handle:
                     handle.write(payload)
+                    # On the disk before it takes the old file's place: a power cut can't leave it empty.
+                    handle.flush()
+                    os.fsync(handle.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, self.path)
             except BaseException:
@@ -358,6 +371,11 @@ class Memory:
     def __init__(self, global_store: MemoryStore, local_store: MemoryStore | None = None) -> None:
         self.global_store = global_store
         self.local_store = local_store
+
+    @property
+    def home(self) -> Path:
+        """IMY's home folder (the one that holds the global store)."""
+        return self.global_store.path.parent
 
     @classmethod
     def open(cls, home: Path, workspace_dir: Path | None = None) -> Memory:
@@ -773,6 +791,72 @@ class CacheEntry(BaseModel):
     model: str = ""
     created_at: str = ""
     imy_version: str = ""
+    # The program passed its language's own build or syntax check here (``imy run``). A program
+    # only compiled (``imy check``, ``imy convert``, a run cut short) is checked when it is run.
+    verified: bool = False
+    # This IMY home's signature over everything above (see cache_signing_key).
+    signature: str = ""
+
+
+CACHE_KEY_FILE = "cache.key"
+# No compiled program comes near this; a bigger file in the cache folder is not IMY's.
+_MAX_CACHE_ENTRY_BYTES = 32 * 1024 * 1024
+_CACHE_ENTRY_NAME = re.compile(r"^[0-9a-f]{64}\.json$")
+
+
+def cache_signing_key(home: Path) -> bytes | None:
+    """The secret that signs this IMY home's compile cache: ``<home>/cache.key``, made on first use, owner only.
+
+    A program is taken from the cache only when this key signed it. An entry that came with a
+    downloaded or cloned project (its .imy/cache folder), or that someone else's IMY wrote, is
+    never run unseen: the program is asked for again. None when the home can't keep a key; the
+    cache is then off.
+    """
+    path = home / CACHE_KEY_FILE
+    for _ in range(3):
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            info = None
+        except OSError:
+            return None
+        if info is not None:
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            try:
+                key = bytes.fromhex(path.read_text(encoding="ascii").strip())
+            except (OSError, ValueError):
+                return None
+            return key if len(key) >= 32 else None
+        try:
+            home.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".cache-key.", dir=home)
+        except OSError:
+            return None
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                handle.write(secrets.token_hex(32) + "\n")
+            try:
+                # Whole or not at all; when another IMY made one a moment ago, theirs is kept and read.
+                os.link(tmp, path)
+            except FileExistsError:
+                pass
+            except OSError:
+                if not os.path.lexists(path):
+                    os.replace(tmp, path)
+        except OSError:
+            return None
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+    return None
+
+
+def _signature(signing_key: bytes, entry: CacheEntry) -> str:
+    body = json.dumps(
+        entry.model_dump(mode="json", exclude={"signature"}), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hmac.new(signing_key, b"imy-compile-cache:v1\n" + body.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def cache_key(
@@ -796,17 +880,28 @@ def cache_key(
 
 
 class CompileCache:
-    """Compiled artifacts on disk, one JSON file per cache key."""
+    """Compiled programs on disk, one JSON file per cache key, each signed with this IMY home's key.
 
-    def __init__(self, directory: Path) -> None:
+    Without a key (``signing_key`` None) nothing is read or written: the cache is off.
+    """
+
+    def __init__(self, directory: Path, signing_key: bytes | None = None) -> None:
         self.directory = directory
+        self.signing_key = signing_key
 
     def _path(self, key: str) -> Path:
         return self.directory / f"{key}.json"
 
     def get(self, key: str) -> CacheEntry | None:
+        if self.signing_key is None:
+            return None
         path = self._path(key)
-        if not path.is_file():
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return None
+        # A link, a folder or a device is never an entry IMY wrote.
+        if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_CACHE_ENTRY_BYTES:
             return None
         try:
             entry = CacheEntry.model_validate_json(path.read_text(encoding="utf-8"))
@@ -814,16 +909,28 @@ class CompileCache:
             with contextlib.suppress(OSError):
                 path.unlink()
             return None
-        return entry if entry.key == key else None
+        if entry.key != key or not hmac.compare_digest(entry.signature, _signature(self.signing_key, entry)):
+            # Not signed here: it came with the project, or another IMY wrote it. The program is
+            # asked for again and takes its place.
+            return None
+        return entry
 
-    def put(self, entry: CacheEntry) -> Path:
+    def put(self, entry: CacheEntry) -> Path | None:
+        if self.signing_key is None:
+            return None
         path = self._path(entry.key)
+        signed = entry.model_copy(update={"signature": _signature(self.signing_key, entry)})
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(prefix=".cache.", suffix=".json", dir=self.directory)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(entry.model_dump_json(indent=2))
-            os.replace(tmp, path)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(signed.model_dump_json(indent=2))
+                os.replace(tmp, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+                raise
         except OSError as exc:
             raise MemoryStoreError(f"Can't write the compile cache in {self.directory}: {exc.strerror or exc}") from exc
         return path
@@ -834,10 +941,13 @@ class CompileCache:
             self._path(key).unlink()
 
     def clear(self) -> int:
-        if not self.directory.is_dir():
+        """Remove every entry: the files named as IMY names them, never through a link."""
+        if os.path.islink(self.directory) or not self.directory.is_dir():
             return 0
         count = 0
-        for item in self.directory.glob("*.json"):
+        for item in self.directory.iterdir():
+            if not _CACHE_ENTRY_NAME.match(item.name) or item.is_symlink() or not item.is_file():
+                continue
             with contextlib.suppress(OSError):
                 item.unlink()
                 count += 1

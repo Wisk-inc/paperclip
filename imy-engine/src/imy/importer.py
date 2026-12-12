@@ -523,17 +523,61 @@ def _has_word(line: str, name: str) -> bool:
     return re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", line) is not None
 
 
+# Words that start no definition: before a name, they make the line a use of it (a call, a test, a return).
+_USE_WORDS = frozenset(
+    "if elif else while for foreach until unless when case switch match return yield await throw raise new delete "
+    "typeof instanceof in of not and or print println printf puts echo say assert call go defer do then goto".split()
+)
+# Words that do start one: before `obj.name` they make it a definition (`function M.add`, `def self.add`).
+_DEFINE_WORDS = frozenset(
+    "def function fn func fun sub proc procedure method macro class struct enum interface trait type module object "
+    "record union impl defn defun defmacro defmodule local".split()
+)
+# What follows a name where it is defined: arguments, a value, a type, a body, type parameters, a base class.
+_DEFINED_BY = re.compile(r"^(?:\(|=(?!=)|:|\{|<|\[|->|:=|<-|extends\b|implements\b|where\b|do\b|is\b|with\b|$)")
+
+
+def _defines(line: str, name: str) -> bool:
+    """Whether ``line`` defines ``name`` (`function add(`, `const add =`, `int add(`, `def add`, `add() {`), not only uses it."""
+    match = re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", line)
+    if match is None:
+        return False
+    head = line[: match.start()].strip()
+    after = line[match.end() :].strip()
+    if re.fullmatch(r"(?:module\.)?exports\.", head):
+        return re.match(r"=(?!=)", after) is not None
+    if not head:
+        # It starts the line: a value given to it (`total = 0`, `add <- function`), or a shell function (`add() {`).
+        return re.match(r"(?:=(?!=)|<-|:=|::)", after) is not None or re.fullmatch(r"\(\s*\)\s*\{?", after) is not None
+    # A Go method's receiver: `func (s *Server) Start() {`.
+    head = re.sub(r"^func\s*\([^()]*\)", "func", head)
+    if any(mark in head for mark in "=()\"'`;"):
+        return False
+    words = head.split()
+    if any(word.lower().strip("@") in _USE_WORDS for word in words):
+        return False
+    if head.endswith((".", "::", "->")) and not any(word.lower() in _DEFINE_WORDS for word in words):
+        return False  # obj.add(...): a call on something else
+    if words[-1].lower() in _DEFINE_WORDS:
+        return True  # `type Point struct {`, `class Cart < Base`, `module Shop`: whatever follows
+    return _DEFINED_BY.match(after) is not None
+
+
 def _definition_line(lines: Sequence[str], name: str, reported: int) -> int | None:
-    """The line that defines ``name``: the reported one when the name is on it, else the nearest that has it."""
+    """The line that defines ``name``: the reported one when it does, else the nearest one that does.
+
+    A line that only uses the name (a call, a return) is never taken for its definition: the
+    model's line number can be off, and the nearest mention used to be saved as the definition.
+    """
     total = len(lines)
     if total == 0:
         return None
     anchor = min(max(reported, 1), total)
-    if _has_word(lines[anchor - 1], name):
+    if _defines(lines[anchor - 1], name):
         return anchor
     for distance in range(1, total):
         for candidate in (anchor - distance, anchor + distance):
-            if 1 <= candidate <= total and _has_word(lines[candidate - 1], name):
+            if 1 <= candidate <= total and _defines(lines[candidate - 1], name):
                 return candidate
     return None
 
@@ -563,7 +607,8 @@ def check_reported(file: SourceFile, reported: Iterable[_ReportedSymbol]) -> tup
             continue
         start = _definition_line(lines, name, item.line)
         if start is None:
-            skipped.append((name, "the file has no such name"))
+            mentioned = any(_has_word(line, name) for line in lines)
+            skipped.append((name, "the file uses it but defines it nowhere" if mentioned else "the file has no such name"))
             continue
         end = item.end_line
         if end is None or end < start or end > len(lines) or end - start > 800:

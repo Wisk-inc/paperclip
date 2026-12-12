@@ -30,7 +30,7 @@ phone (in Automa, or in Termux). Anyone can install it. Pick whichever line fits
 ```console
 pip install imagenery
 pip install "git+https://github.com/Wisk-inc/paperclip@claude/automa-android-apk-uiimmy#subdirectory=imy-engine"
-pip install imagenery-1.1.3-py3-none-any.whl
+pip install imagenery-1.1.4-py3-none-any.whl
 ```
 
 - The first is the usual way once the package is on PyPI. If pip answers that it finds no
@@ -247,9 +247,20 @@ because IMY injects the saved definition.
 ### Deterministic cache
 
 Each compile is cached under `.imy/cache/`. The cache key is the hash of the normalized source,
-the target language, the memory the file uses (plus virtual paths and repository context) and
-the compiler prompt version. Running an unchanged script again reuses the cached program with
-no AI call. `--no-cache` forces a fresh compile.
+the target language, the provider and model, the memory the file uses (plus virtual paths and
+repository context) and the compiler prompt version. Running an unchanged script again with the
+same model reuses the cached program with no AI call; another model writes its own. `--no-cache`
+forces a fresh compile.
+
+Each cached program is signed with a key kept in IMY's home (`~/.imy/cache.key`, readable by you
+alone). A program in `.imy/cache/` that this key did not sign (one that came with a downloaded or
+cloned project, or that someone else's IMY wrote) is never run: the program is asked for again.
+A cached program is checked by the output rules each time it is used, and a program that was only
+compiled (`imy check`, `imy convert`) gets its language's own syntax check the first time it runs.
+
+IMY writes inside a project's `.imy/` folder and nowhere else: a link in it (a folder or file of
+`.imy/` that leads somewhere else, which a downloaded project can bring) is refused by name, never
+written through. Only the `.imy` folder of your own home folder may itself be a link.
 
 ## Output rules
 
@@ -326,7 +337,15 @@ the folder that holds your `.imy` file, get `IMY_PROJECT_ROOT` and `IMY_VFS_ROOT
 see `IMY_API_KEY`. A compiled program runs with your own permissions, like any script you
 start. To read the code before it runs, use `imy run --show-code`, or `imy convert` and run
 the file yourself. Use `--timeout 30` to stop a long-running program, and `--detach` to run it
-in the background with a log in `.imy/build/`.
+in the background with a log in `.imy/build/` (the two don't combine: a detached program is not
+waited for).
+
+At a terminal a program runs as a job of its own, as a shell runs one: Ctrl+C reaches the
+program alone, once, and its own handling of it finishes; Ctrl+Z stops it and IMY together and
+gives the shell the terminal. When `--timeout` runs out, the program and everything it started
+(the node that `tsx` starts, the program `dotnet run` builds) are asked to stop, then made to
+two seconds later, and the terminal gets back the settings it had before the program. A program
+ended by a signal ends IMY with 128 plus that signal's number, as a shell reports it.
 
 ## Importing an existing project
 
@@ -379,6 +398,12 @@ How a file is read:
 would see, and reads nothing. The source can be a folder, one file, or the address of a git
 repository (`imy import https://github.com/owner/repo --subdir src`), which is cloned into
 `.imy/repos/` first.
+
+A clone in `.imy/repos/` is reused only when IMY made it there for the same repository (its
+https and ssh addresses count as one) and the same `--branch`. A clone of another branch, with
+nothing changed in it, is cloned again on the branch asked for; one with changes is left as it
+is, and IMY says so. A folder there that IMY did not clone (one a downloaded project brought
+along) is never used: IMY runs no git command in it.
 
 | Option | What it does |
 |---|---|
@@ -458,8 +483,10 @@ behind: each provider uses its own.
 A `.env` file comes with a project, so it may hold keys and the provider, model and target, and
 nothing that decides where a key is sent or what runs on your computer: `IMY_AUTOMA_BRIDGE`,
 `IMY_PYTHON`, `IMY_HOME` and `IMY_API_KEY_ENV` are refused there, and `IMY_BASE_URL` only when
-it points at this computer (`localhost`, `127.0.0.1`). Set those in your shell or with
-`imy init`.
+it points at this computer (`localhost`, `127.0.0.1`), for the `openai-compatible` provider (a
+model server such as Ollama), with no key or a key from that same `.env`. Your own saved key is
+never sent to a server a project's `.env` names (on a phone, any app can listen on localhost).
+Set those in your shell or with `imy init`.
 
 | Variable | Setting |
 |---|---|
@@ -631,6 +658,7 @@ closing, and spaces after the first one indent the line.
 | 4 | build or run problem (missing toolchain, failed compile) |
 | 5 | repository injection problem |
 | 124 | `--timeout` stopped the program |
+| 128+N | the program was ended by signal N (130 for Ctrl+C, 143 for SIGTERM) |
 
 ## Development
 
