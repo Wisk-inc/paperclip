@@ -7977,6 +7977,7 @@ registerCurrentRoute({ method: "get", path: "/api/studio/workspaces/{id}/console
 registerCurrentRoute({ method: "delete", path: "/api/studio/workspaces/{id}/console", tags: ["studio"], summary: "Clear the console" });
 registerCurrentRoute({ method: "post", path: "/api/studio/workspaces/{id}/console/input", tags: ["studio"], summary: "Send a line to the running app's standard input", body: studioConsoleInputSchema });
 registerCurrentRoute({ method: "post", path: "/api/studio/workspaces/{id}/exec", tags: ["studio"], summary: "Run a shell command in the app folder", body: execStudioCommandSchema });
+registerCurrentRoute({ method: "post", path: "/api/studio/workspaces/{id}/exec/stop", tags: ["studio"], summary: "Stop the console's and the AI's commands still running, and what they left running in the background" });
 registerCurrentRoute({ method: "post", path: "/api/studio/workspaces/{id}/install-toolchain", tags: ["studio"], summary: "Install the language toolchain this app needs" });
 registerCurrentRoute({ method: "post", path: "/api/studio/workspaces/{id}/public-link", tags: ["studio"], summary: "Open a temporary public link to the running app" });
 registerCurrentRoute({ method: "delete", path: "/api/studio/workspaces/{id}/public-link", tags: ["studio"], summary: "Close the public link" });
