@@ -1,4 +1,5 @@
-import { zipSync } from "fflate";
+import { createRequire } from "node:module";
+import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
   buildDocument,
@@ -6,6 +7,7 @@ import {
   buildSpreadsheet,
   documentFileName,
   documentKind,
+  honestArchive,
   htmlToMarkdown,
   inlineRuns,
   parseMarkdownBlocks,
@@ -134,6 +136,31 @@ describe("office documents", () => {
     await expect(readDocument(new Uint8Array([0x50, 0x4b, 3, 4, 9, 9]), "torn.docx")).rejects.toThrow(/could not be opened/);
   });
 
+  it("never inflates a part past the size the archive declares for it, whatever the part really holds", async () => {
+    // A real workbook plus a part whose headers say 10 bytes while it inflates to 3 MB.
+    const real = 3_000_000;
+    const book = unzipSync(await buildSpreadsheet({ sheets: [{ name: "Totals", columns: ["Item", "Amount"], rows: [["Rent", 1200]] }] }));
+    book["xl/media/junk.bin"] = new Uint8Array(real).fill(0x41);
+    const lying = zipSync(book, { level: 9 });
+    const view = new DataView(lying.buffer, lying.byteOffset, lying.byteLength);
+    for (let at = 0; at + 4 <= lying.length; at += 1) {
+      const signature = view.getUint32(at, true);
+      if (signature === 0x04034b50 && view.getUint32(at + 22, true) === real) view.setUint32(at + 22, 10, true);
+      if (signature === 0x02014b50 && view.getUint32(at + 24, true) === real) view.setUint32(at + 24, 10, true);
+    }
+    // JSZip, which ExcelJS and mammoth unpack with, inflates the part to its
+    // real size and only then finds it doesn't match (a bomb's gigabytes are
+    // in memory by then)…
+    const JSZip = createRequire(createRequire(import.meta.url).resolve("exceljs"))("jszip");
+    const junkFrom = async (archive: Uint8Array) => (await (await JSZip.loadAsync(archive)).file("xl/media/junk.bin").async("uint8array")).length;
+    await expect(junkFrom(lying)).rejects.toThrow(/uncompressed data size mismatch/);
+    // …so the readers get the archive rebuilt from what it declares.
+    expect(await junkFrom(honestArchive(lying, "book.xlsx"))).toBe(10);
+    const read = await readDocument(lying, "book.xlsx");
+    expect(read.text).toContain("Rent");
+    expect(() => honestArchive(new Uint8Array([0x50, 0x4b, 3, 4, 9, 9]), "torn.xlsx")).toThrow(/could not be opened/);
+  });
+
   it("reads CSV and text, pages long content, and names files safely", async () => {
     const csv = await readDocument(Buffer.from("a,b\n1,2\n"), "data.csv");
     expect(csv.kind).toBe("csv");
@@ -146,8 +173,19 @@ describe("office documents", () => {
     expect(documentKind("blob", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("docx");
     expect(documentKind("photo.png", "image/png")).toBeNull();
     expect(documentFileName("Q1 report.xls", "xlsx", "spreadsheet")).toBe("Q1 report.xlsx");
-    expect(documentFileName("../../bad:name?", "docx", "document")).toBe(".. .. bad name.docx");
+    expect(documentFileName("../../bad:name?", "docx", "document")).toBe("bad name.docx");
     expect(documentFileName("", "pptx", "presentation")).toBe("presentation.pptx");
+    // A name that cleans to nothing falls back to the title, cleaned the same way.
+    expect(documentFileName("///", "docx", "../../../outside")).toBe("outside.docx");
+    expect(documentFileName("...", "pptx", ". .")).toBe("document.pptx");
+    expect(documentFileName(".env", "xlsx", "sheet")).toBe("env.xlsx");
+  });
+
+  it("returns at most 60,000 characters at once, however many are asked for", async () => {
+    const read = await readDocument(Buffer.from("x".repeat(100_000)), "big.txt", { maxChars: 10_000_000 });
+    expect(read.text).toHaveLength(60_000);
+    expect(read.totalChars).toBe(100_000);
+    expect(read.shown).toBe(60_000);
   });
 
   it("reads a PDF page by page", async () => {

@@ -278,7 +278,7 @@ const READ_DOCUMENT_TOOL: PuterTool = {
         path: { type: "string", description: "A file in the working folder, e.g. documents/report.docx" },
         url: { type: "string", description: "An http(s) URL of the file" },
         offset: { type: "integer", description: "Character offset to continue a long file from" },
-        max_chars: { type: "integer", description: "How much to read at once (default 20000)" },
+        max_chars: { type: "integer", description: "How much to read at once (default 20000, at most 60000)" },
       },
     },
   },

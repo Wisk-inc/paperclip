@@ -6,7 +6,7 @@
  */
 import ExcelJS from "exceljs";
 import { findElements } from "./markup.js";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 
 /** The parts of pptxgenjs used here; its CommonJS typings do not survive a dynamic ESM import. */
 interface PptxSlide {
@@ -537,6 +537,9 @@ async function readPdf(bytes: Uint8Array): Promise<ReadDocumentResult> {
   }
 }
 
+/** The most of a document ReadDocument returns at once; `offset` reads on. */
+export const MAX_READ_CHARS = 60_000;
+
 /** An office file's zip may unpack to at most this much, in at most this many files. */
 const MAX_UNZIPPED_BYTES = 100_000_000;
 const MAX_ZIP_FILES = 10_000;
@@ -556,6 +559,22 @@ function assertSafeArchive(bytes: Uint8Array, name: string): void {
 }
 
 /**
+ * The archive rebuilt from what its directory declares. ExcelJS and mammoth
+ * unpack with JSZip, which inflates each part to whatever size it really
+ * has: a part declaring 10 bytes inflated to 8 MB (or gigabytes) past the
+ * check above, which adds up the declared sizes. fflate stops at the
+ * declared size (at most 100 MB in all, checked), so the parts are unpacked
+ * once that way and packed again, uncompressed, for the readers.
+ */
+export function honestArchive(bytes: Uint8Array, name: string): Uint8Array {
+  try {
+    return zipSync(unzipSync(bytes), { level: 0 });
+  } catch {
+    throw new Error(`${name} could not be opened: the file is damaged, or it is not the kind of file its name says.`);
+  }
+}
+
+/**
  * The readable content of a document the person shared: spreadsheets as
  * Markdown tables per sheet, documents as Markdown, decks slide by slide,
  * PDFs page by page. `maxChars` and `offset` page through long files.
@@ -569,8 +588,8 @@ export async function readDocument(
   if (!kind) throw new Error(`${name} is not a document type that can be read (spreadsheets, Word documents, presentations, PDFs, CSV and text files are).`);
   let result: ReadDocumentResult;
   if (kind === "xlsx" || kind === "docx" || kind === "pptx") assertSafeArchive(bytes, name);
-  if (kind === "xlsx") result = await readSpreadsheet(bytes, options.maxRows ?? 300);
-  else if (kind === "docx") result = await readWordDocument(bytes);
+  if (kind === "xlsx") result = await readSpreadsheet(honestArchive(bytes, name), options.maxRows ?? 300);
+  else if (kind === "docx") result = await readWordDocument(honestArchive(bytes, name));
   else if (kind === "pptx") result = await readPresentation(bytes);
   else if (kind === "pdf") result = await readPdf(bytes);
   else {
@@ -578,13 +597,29 @@ export async function readDocument(
     result = { kind, text, summary: `${text.split("\n").length} lines` };
   }
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
-  const maxChars = Math.max(1_000, Math.floor(options.maxChars ?? 20_000));
+  // At most this much at once: the whole of a long file in one answer filled the model's context (and memory).
+  const maxChars = Math.min(MAX_READ_CHARS, Math.max(1_000, Math.floor(options.maxChars ?? 20_000)));
   const slice = result.text.slice(offset, offset + maxChars);
   return { ...result, text: slice, totalChars: result.text.length, shown: offset + slice.length };
 }
 
-/** A safe file name for a generated document: the asked name with the right extension. */
+/**
+ * A safe file name for a generated document: the asked name with the right
+ * extension, else the fallback (the title), else "document", each cleaned
+ * the same way. A name that cleaned to nothing used to fall back to the
+ * title as it was, so a title of "../../../outside" was written outside the
+ * agent's working folder.
+ */
 export function documentFileName(asked: string, extension: "xlsx" | "pptx" | "docx", fallback: string): string {
-  const base = (asked || fallback).trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/\.(xlsx|pptx|docx|xls|ppt|doc)$/i, "");
-  return `${(base || fallback).slice(0, 80)}.${extension}`;
+  const clean = (value: string) =>
+    value
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\.(xlsx|pptx|docx|xls|ppt|doc)$/i, "")
+      // No hidden file, and no name of dots alone.
+      .replace(/^[.\s]+/, "")
+      .slice(0, 80)
+      .replace(/[.\s]+$/, "");
+  return `${clean(asked) || clean(fallback) || "document"}.${extension}`;
 }

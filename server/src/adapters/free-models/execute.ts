@@ -290,9 +290,11 @@ async function reply(
       // A copy in the working folder only when the agent may use files; the reply carries it either way.
       if (direct && toggles.filesAndCommands) {
         try {
+          // Inside the documents folder, whatever the name says.
+          const fileName = path.basename(name);
           await fs.mkdir(path.join(direct.cwd, "documents"), { recursive: true });
-          await fs.writeFile(path.join(direct.cwd, "documents", name), bytes);
-          saved.savedPath = `documents/${name}`;
+          await fs.writeFile(path.join(direct.cwd, "documents", fileName), bytes);
+          saved.savedPath = `documents/${fileName}`;
         } catch (error) {
           await onLog("stdout", `[paperclip] Could not keep ${name} in the working folder: ${error instanceof Error ? error.message : String(error)}\n`);
         }
