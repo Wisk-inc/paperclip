@@ -48,6 +48,7 @@ import { logger } from "./middleware/logger.js";
 import { moanKnowledge } from "./services/moan/index.js";
 import { runStartupStep, setStartupRecoveryPhase } from "./startup-recovery-state.js";
 import { NORMAL_RESTART_EXIT_CODE, restartOnce, safeModeReasonFromEnv, startedByAutomaLauncher } from "./safe-mode.js";
+import { retryWhileDatabaseStarts } from "./database-wait.js";
 import { createStopper } from "./stop-signals.js";
 import {
   assertListenPortKeepsAppKeySafe,
@@ -280,7 +281,14 @@ async function startServerWithDatabaseTeardown(
     opts?: EnsureMigrationsOptions,
   ): Promise<MigrationSummary> {
     const autoApply = opts?.autoApply === true;
-    let state = await inspectMigrations(connectionString);
+    // The first contact with the database: it may still be starting (see database-wait.ts).
+    let state = await retryWhileDatabaseStarts(() => inspectMigrations(connectionString), {
+      onWait: (attempt, error) =>
+        logger.warn(
+          { attempt, code: (error as { code?: unknown }).code ?? null },
+          `${label} is still starting; waiting for it (attempt ${attempt})`,
+        ),
+    });
     if (state.status === "needsMigrations" && state.reason === "pending-migrations") {
       const repair = await reconcilePendingMigrationHistory(connectionString);
       if (repair.repairedMigrations.length > 0) {
