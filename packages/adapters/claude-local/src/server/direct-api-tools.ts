@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AdapterExecutionContext } from "@paperclipai/adapter-utils";
@@ -225,6 +226,37 @@ function resolvePath(runtime: DirectToolRuntime, raw: string): string {
   return path.resolve(runtime.cwd, expanded);
 }
 
+/**
+ * Automa's own keys on this device: the folder with the app key (which makes a
+ * request the board) and the database password, the folder with the key that
+ * unlocks saved secrets, and any process's environment. Agents here are not
+ * confined (see the top of this file), so a command can still reach them; the
+ * file tools leave them alone, so a search of the home folder, or "read every
+ * file", never copies them into a reply.
+ */
+function automaPrivateDirs(runtime: DirectToolRuntime): string[] {
+  const home = runtime.env.HOME ?? process.env.HOME ?? os.homedir();
+  const dirs = [process.env.AUTOMA_HOME?.trim() || path.join(home, ".automa")];
+  const masterKey = process.env.PAPERCLIP_SECRETS_MASTER_KEY_FILE?.trim();
+  if (masterKey) dirs.push(path.dirname(path.resolve(masterKey)));
+  return dirs.map((dir) => path.resolve(dir));
+}
+
+const PROC_ENVIRON = /^\/proc\/.+\/environ$/;
+
+/** True for a path among Automa's own keys, also when reached through a link. */
+export async function isAutomaPrivatePath(runtime: DirectToolRuntime, file: string): Promise<boolean> {
+  const real = await fs.realpath(file).catch(() => file);
+  const inside = (candidate: string, dir: string) => candidate === dir || candidate.startsWith(dir + path.sep);
+  for (const dir of automaPrivateDirs(runtime)) {
+    const realDir = await fs.realpath(dir).catch(() => dir);
+    if (inside(file, dir) || inside(real, dir) || inside(real, realDir)) return true;
+  }
+  return PROC_ENVIRON.test(file) || PROC_ENVIRON.test(real);
+}
+
+const PRIVATE_PATH_REFUSAL = "That is one of Automa's own keys on this device (its app key, database password or secrets key), so the file tools leave it alone.";
+
 function str(input: Record<string, unknown>, key: string): string | null {
   return typeof input[key] === "string" ? (input[key] as string) : null;
 }
@@ -242,6 +274,7 @@ async function readTool(runtime: DirectToolRuntime, input: Record<string, unknow
   const raw = str(input, "file_path");
   if (!raw) return fail("file_path is required.");
   const file = resolvePath(runtime, raw);
+  if (await isAutomaPrivatePath(runtime, file)) return fail(PRIVATE_PATH_REFUSAL);
   let bytes: Buffer;
   try {
     const stat = await fs.stat(file);
@@ -268,6 +301,7 @@ async function writeTool(runtime: DirectToolRuntime, input: Record<string, unkno
   const content = str(input, "content");
   if (!raw || content === null) return fail("file_path and content are required.");
   const file = resolvePath(runtime, raw);
+  if (await isAutomaPrivatePath(runtime, file)) return fail(PRIVATE_PATH_REFUSAL);
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content, "utf8");
@@ -291,6 +325,7 @@ async function editTool(runtime: DirectToolRuntime, input: Record<string, unknow
   if (!oldString) return fail("old_string is empty. Use Write to create a file.");
   if (oldString === newString) return fail("old_string and new_string are the same.");
   const file = resolvePath(runtime, raw);
+  if (await isAutomaPrivatePath(runtime, file)) return fail(PRIVATE_PATH_REFUSAL);
   let text: string;
   try {
     text = await fs.readFile(file, "utf8");
@@ -446,6 +481,7 @@ async function grepTool(runtime: DirectToolRuntime, input: Record<string, unknow
   outer: for await (const file of files) {
     const relative = relativeSlashPath(runtime.cwd, file);
     if (globRegex && !globRegex.test(relative) && !globRegex.test(path.basename(file))) continue;
+    if (await isAutomaPrivatePath(runtime, file)) continue;
     let bytes: Buffer;
     try {
       const stat = await fs.stat(file);
@@ -476,6 +512,7 @@ async function globTool(runtime: DirectToolRuntime, input: Record<string, unknow
   for await (const file of walk(root, runtime.signal)) {
     const relative = relativeSlashPath(root, file);
     if (!regex.test(relative)) continue;
+    if (await isAutomaPrivatePath(runtime, file)) continue;
     const mtime = await fs.stat(file).then((stat) => stat.mtimeMs, () => 0);
     found.push({ file: relative, mtime });
     if (found.length >= MAX_GLOB_RESULTS * 4) break;

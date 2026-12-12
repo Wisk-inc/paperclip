@@ -21,7 +21,7 @@ hints; routes are the law.
 | Another app on the phone | Same device, same loopback | None |
 | A Studio collaborator | Their own browser, through the gateway or a tunnel | Guest: read, type, chat, propose |
 | An app built in Studio | A sandboxed preview frame, and a process on a port | None |
-| An agent | A process with an agent API key | Agent: its company only |
+| An agent | A process with an agent API key | Agent: its company only (on a phone, one that runs commands reaches what the server can: see §2) |
 | A server the operator connects to | Anywhere | Trusted with what the app sends it |
 | The network between app and server | Wi-Fi, the internet | Hostile unless HTTPS or local |
 
@@ -38,6 +38,22 @@ board. Everything else on the phone is anonymous: public routes and agent keys
 still work, the board does not (`server/src/middleware/local-trusted-secret.ts`,
 `doc/DEPLOYMENT-MODES.md`). The live-events and Studio sockets apply the same
 rule.
+
+**What if an agent on the phone reads the app key?** Everything Termux runs
+(the server, the database, and every command an agent runs) runs as one
+Android user, and Android puts no wall between one app's processes. So a
+command an agent runs can read what the server can: `~/.automa/app-secret`
+(which makes a request the board), `~/.automa/db-password`, the key that
+unlocks saved secrets, and the server's environment under `/proc`. On a
+phone, an agent that can run commands (Bash for Claude, Files & commands
+for the free models) has the operator's reach, not only its company's: give
+such agents work you would do yourself. What Automa does: the server's keys
+are never put in an agent's environment, and the agents' file tools (Read,
+Write, Edit, Grep, Glob) leave Automa's key folders and any `/proc/…/environ`
+alone, so a search of the home folder or "read every file" never copies a
+key into a reply (`packages/adapters/claude-local/src/server/direct-api-tools.ts`).
+A deliberate command still can; that is not a wall. On a computer, a real
+wall is running agents as another user or on a sandbox target.
 
 **What if another app talks to the database on `127.0.0.1:5432`?** The
 database asks for a password even from loopback (`initdb --auth=scram-sha-256`,

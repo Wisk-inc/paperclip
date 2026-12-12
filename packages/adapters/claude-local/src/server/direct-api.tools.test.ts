@@ -195,6 +195,43 @@ describe("direct API tools", () => {
     }
   });
 
+  // Agents on a phone are not confined, but a search of the home folder, or "read every file",
+  // used to copy the app key and the database password into the reply.
+  it("leaves Automa's own keys alone in the file tools", async () => {
+    const { cwd, rt } = await runtime();
+    const saved = { ...process.env };
+    const automaHome = path.join(cwd, ".automa");
+    const secretsDir = path.join(cwd, "instance", "secrets");
+    await fs.mkdir(automaHome, { recursive: true });
+    await fs.mkdir(secretsDir, { recursive: true });
+    await fs.writeFile(path.join(automaHome, "app-secret"), "app-key-secret\n");
+    await fs.writeFile(path.join(automaHome, "db-password"), "db-password-secret\n");
+    await fs.writeFile(path.join(secretsDir, "master.key"), "master-key-secret\n");
+    await fs.writeFile(path.join(cwd, "notes.txt"), "an ordinary secret-free note\n");
+    await fs.symlink(path.join(automaHome, "app-secret"), path.join(cwd, "shortcut"));
+    process.env.AUTOMA_HOME = automaHome;
+    process.env.PAPERCLIP_SECRETS_MASTER_KEY_FILE = path.join(secretsDir, "master.key");
+    try {
+      for (const file_path of [".automa/app-secret", "shortcut", "instance/secrets/master.key", "/proc/self/environ"]) {
+        const read = await runDirectTool(rt, "Read", { file_path });
+        expect(read.isError).toBe(true);
+        expect(read.content).toContain("one of Automa's own keys");
+      }
+      expect((await runDirectTool(rt, "Write", { file_path: ".automa/app-secret", content: "x" })).isError).toBe(true);
+      expect((await runDirectTool(rt, "Edit", { file_path: ".automa/db-password", old_string: "db", new_string: "x" })).isError).toBe(true);
+      expect(await fs.readFile(path.join(automaHome, "app-secret"), "utf8")).toBe("app-key-secret\n");
+      const grep = await runDirectTool(rt, "Grep", { pattern: "secret" });
+      expect(grep.content).toBe("notes.txt:1: an ordinary secret-free note");
+      const glob = await runDirectTool(rt, "Glob", { pattern: "**/*" });
+      expect(glob.content).not.toMatch(/app-secret|db-password|master\.key|shortcut/);
+      expect(glob.content).toContain("notes.txt");
+      // Everything else still reads as before.
+      expect((await runDirectTool(rt, "Read", { file_path: "notes.txt" })).isError).toBe(false);
+    } finally {
+      process.env = saved;
+    }
+  });
+
   it("stops a command that runs too long and reports bad input", async () => {
     const { rt } = await runtime();
     const slow = await runDirectTool(rt, "Bash", { command: "sleep 5", timeout: 1 });
