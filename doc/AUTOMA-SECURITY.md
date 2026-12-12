@@ -94,6 +94,14 @@ off a connector's sign-in coming back from the provider's site), so it is not
 sent with a frame's fetches or forms, and a mutation with `Origin: null` is
 refused, whatever its Referer says.
 
+A preview lives under `/api/studio-preview/<token>/`, but apps ask for
+root-relative addresses (`/src/App.jsx`, `/@react-refresh`, `/api/todos`).
+A request whose Referer is a page or module of a live preview, for an address
+outside the previews, is redirected (307) back into that preview, so the app
+gets it, not Automa (`server/src/services/studio/preview-redirect.ts`). Only a
+Referer naming a live preview's token does this; the token stays the key. The
+gateway answers such a request with the redirect itself and never forwards it.
+
 **What if the server you connected to is malicious?** It gets what the page
 can ask the bridge for: the device name and install id, a Google sign-in token
 when it says it runs in authenticated mode, the push token, files you share.

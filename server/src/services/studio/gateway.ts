@@ -2,6 +2,7 @@ import { createServer, request, type IncomingHttpHeaders, type Server } from "no
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { logger } from "../../middleware/logger.js";
+import { previewAddressFor, sendIntoPreview } from "./preview-redirect.js";
 
 /**
  * The door collaborators come through. It listens on its own port and passes
@@ -63,6 +64,13 @@ export class StudioGateway {
       const url = new URL(req.url ?? "/", "http://gateway");
       if (url.pathname === "/") {
         res.writeHead(302, { location: `/studio-guest/${url.search}` }).end();
+        return;
+      }
+      // A previewed app asking for a root-relative address: answered here
+      // with the way back into its preview, never forwarded to Automa.
+      const intoPreview = previewAddressFor(req.url ?? "/", req.headers);
+      if (intoPreview) {
+        sendIntoPreview(req, res, intoPreview);
         return;
       }
       if (!isGatewayPathAllowed(url.pathname)) {

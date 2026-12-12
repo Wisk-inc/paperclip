@@ -28,6 +28,7 @@ import { httpLogger, errorHandler } from "./middleware/index.js";
 import { actorMiddleware } from "./middleware/auth.js";
 import { boardMutationGuard } from "./middleware/board-mutation-guard.js";
 import { shutdownStudio, studioAssistantBodyParser, studioPublicRoutes, studioRoutes } from "./routes/studio.js";
+import { studioPreviewRedirect } from "./services/studio/preview-redirect.js";
 import { terminalsRoutes } from "./routes/terminals.js";
 import { appInspectorRoutes } from "./routes/app-inspector.js";
 import { freeModelRoutes } from "./routes/free-models.js";
@@ -542,6 +543,9 @@ export async function createApp(
   applyTrustProxy(app, parseTrustProxyEnv(process.env.TRUST_PROXY));
   // No X-Powered-By, and nosniff on every /api answer (middleware/security-headers.ts).
   applyBaseSecurityHeaders(app);
+  // An App Studio preview's root-relative requests ("/src/App.jsx") go back
+  // into the preview they came from, before anything else reads them.
+  app.use(studioPreviewRedirect);
 
   app.use(
     COMPANY_IMPORT_API_PATH,
