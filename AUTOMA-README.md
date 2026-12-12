@@ -3,7 +3,7 @@
 **A company run by AI agents, in an Android app.**
 Made in Jamaica by Nathan Lyttle (Corx Labs).
 
-Version **1.9.22** · Android 8.0 or newer · package `com.corxlabs.automa`
+Version **1.9.23** · Android 8.0 or newer · package `com.corxlabs.automa`
 
 You create an organization with a goal, hire AI agents into an org chart, give
 them work in plain words, and watch them plan it, do it, and check in when they
@@ -19,7 +19,7 @@ apps with a team of AI models), **Terminals** (real coding tools on the phone),
 ## Contents
 
 1. [What Automa is](#1-what-automa-is)
-2. [What's new in 1.9.22](#2-whats-new-in-1922)
+2. [What's new in 1.9.23](#2-whats-new-in-1923)
 3. [Install](#3-install)
 4. [First run](#4-first-run)
 5. [Core ideas](#5-core-ideas)
@@ -81,7 +81,210 @@ supplies the data.
 
 ---
 
-## 2. What's new in 1.9.22
+## 2. What's new in 1.9.23
+
+Twenty AI reviewers each read one part of Automa (the Android app, the connect
+screen, the phone scripts, Terminals, IMY, App Studio, chats, budgets, the
+server and its security) and reported 162 faults. Each one was checked,
+reproduced where it could be, and fixed with a test that fails on the old
+code. 161 are fixed in this release; the one left is named at the end of this
+section.
+
+**Install it:** 1.9.23 is signed with the same key as 1.9.19 to 1.9.22, so it
+installs over them as an update. (Over 1.9.18 or older, uninstall the app
+first; your board lives in Termux and stays.) Both halves changed, so then
+open the app, tap **Send to Termux** on the setup screen and paste the command
+in Termux. The new app works with an older Automa in Termux and the other way
+round, but the key protection below needs both. Then update IMY to 1.1.4: open
+an IMY app in App Studio and tap **Update** in its console, or tap the IMY
+tile on the Terminals page.
+
+**Your key and your sign-in**
+- **The app's key no longer travels with every request.** The app sent
+  Automa's key as a cookie with every board request, and the cookie stayed
+  after Automa stopped: whatever program took Automa's port next (any app on
+  the phone can listen there) received it. Each start of Automa now picks a
+  new run id, and the app sends a token made for that run instead of the key.
+  A token caught after a restart opens nothing. When Automa restarts, the
+  board picks up the new token by itself, without reloading.
+- **A program pretending to be Automa is refused.** Once Automa at an address
+  has proved it holds the app's key, an answer from that address that no key
+  is needed is refused: "Something at 127.0.0.1:3100 answers without Automa's
+  lock". To use a different Automa there on purpose (a computer linked over
+  ADB), tap × next to it under **Recent**, then connect again.
+- **Another app can't swap in a key of its own.** A key that arrives from
+  another app (the way Termux hands the key over) never replaces the key the
+  app keeps without a tap from you, and only a key the server proves is kept.
+- **The app asks before a server gets your Google sign-in.** Every Automa with
+  Google sign-in accepts the same Google tokens, and the app gave one to any
+  server page that asked: a server you visited could use it to sign in as you
+  on your own Automa for about an hour. The app now asks first, naming the
+  server ("Sign in to … with Google?"), once per server. Automa on your phone
+  is not asked about.
+- **Device files:** an organization's file request is answered only from a
+  folder the phone shares with that organization. It could be answered from
+  the folder of the organization shown before it.
+
+**Chats and the model you pick**
+- **A new chat can be written in.** A chat that had not started yet (a new
+  hire, or after Delete chat) was taken for another member's chat, and its
+  message box stayed locked.
+- **The model you pick is the model that answers.** App Studio's assistant let
+  Anthropic hand a question to another Claude model, which then kept
+  answering; Que (the free-models API) handed a named model's question to
+  another free model unless told not to; App Studio replaced a paid model with
+  a free one when a key lookup failed, and saved that. None of this happens
+  now. Que switches models only when a request asks for `fallback: true`.
+- The model picker unlocks a model only for a key that model can use: your own
+  default key, or a key shared with your team. A Claude subscription sign-in
+  no longer counts as an API key.
+- **Retry** sends the question's photos and files again, not only its words.
+  **Draw again** puts the picture's prompt in the message box for you to read
+  and send; it no longer sends the picture's description as your message.
+- When an agent can't start, the chat says what failed, with the runtime's own
+  error, instead of always blaming the API key.
+- The chat header keeps the agent you just edited. `/context` counts older
+  messages too, and its month is the month Costs uses.
+
+**App Studio**
+- **Accepting a change keeps your unsaved edits.** They are offered as a
+  choice instead of being replaced and shown as "Saved". A change that a
+  collaborator started from an older version of a file says so, and Accept
+  asks before undoing newer edits.
+- A finished reply stays finished, with its whole text.
+- A save no longer brings back a file that was deleted or moved: the page asks
+  **Close it** or **Save it here again**.
+- Undo takes back your own edits only, never the AI's or a teammate's.
+- A failed save says why, once, and the page asks before closing with edits it
+  could not save.
+- **Commands end with their shell.** A command that left a program running
+  (`npm run dev &`) stayed "running" for hours. What a command leaves running
+  is now listed, **Stop command** ends it, and Stop ends an app's whole group
+  of programs.
+- **Previews:** the Vite + React starter shows in the preview (it was blank);
+  a page in a folder loads its neighbours from that folder; the public link
+  works with dev servers that check the address they are asked for, such as
+  Vite's (it answered every visitor "Blocked request").
+- Going back to a checkpoint keeps the project's links.
+- **Collaborators:** at most 100 MB of shared files each per project and
+  500 MB in all, 10 open changes each and 30 chat messages a minute; a page
+  that stops reading is let go; change requests reach only the owner and
+  their author; a guest whose invite ended is told so; a wrong share code no
+  longer locks everyone out.
+- Deleting an organization ends its App Studio projects (apps, public links,
+  commands, the AI) and removes their files.
+- On a shared server with sign-in, only the computer's operator or an
+  instance admin can use App Studio, as with Terminals and App Inspector: it
+  runs code on that computer.
+- One tool install at a time; Ctrl+Enter never sends twice; the new-app sheet
+  makes one app.
+
+**Terminals**
+- **Long pastes arrive whole.** They were cut after about 12 KB.
+- **Terminal programs end when Automa stops**, crashes or restarts. They kept
+  running where nobody could see or stop them.
+- A keystroke that reached a terminal just as it closed could stop the whole
+  server. It can't now.
+- Claude Code and Codex in Debian get your saved key. On a phone they opened
+  signed out.
+- Two setups or installs at once could delete Debian. The second one now waits
+  for the first.
+- A link that opens a tool (an agent's "Open in Claude Code") shows the tool
+  with **Open** or **Install** and **Not now**. Nothing starts or installs
+  until you tap.
+- IMY's free-model bridge sends a long reply whole.
+
+**The phone scripts**
+- When Termux's Node.js is too old, the advice is now
+  `pkg install -y nodejs-lts`. The old advice, `pkg upgrade -y`, upgraded
+  PostgreSQL too, and a new PostgreSQL major version can't read the live
+  database.
+- `automa fix` no longer deletes an update while it runs, or the only copy of
+  the server.
+- After a crash or a phone restart, Automa waits up to two minutes for
+  PostgreSQL to finish starting. It used to stop three times in a row and
+  fall into a safe start with nothing wrong.
+- When something outside Automa stops the server, Automa starts again.
+  `automa stop` and Ctrl+C still stop it for good.
+- `automa restore` checks that the whole backup went in. When it did not,
+  restore puts the database from before back and says so.
+- Ctrl+C releases Termux's wake lock, and a finished install removes the
+  150 MB it unpacked in Termux's temporary folder.
+
+**The app**
+- No crash when a share or a check finished after the screen had closed
+  (Android 8 to 11: a share, then Back).
+- A share is imported once and whole, even after Android ended the app.
+  Discard drops only the shares the page listed.
+- **Try now** while Automa starts no longer reloads the page and loses what
+  you typed.
+- **Safe start** and **Troubleshoot** are no longer undone by the connect
+  screen starting Automa itself. An Automa that keeps stopping is started at
+  most four times in one wait, and then the screen says so.
+- When another app holds Automa's port, the connect screen says "Something
+  other than Automa answers on this phone", and `automa start` says the same.
+- A remembered "Termux refuses other apps" is forgotten as soon as Termux
+  answers, and the first step stays open when Termux did not start Automa.
+- No page can send you to the connect screen with words of its own.
+- A folder picked after Android ended the app is kept.
+
+**The server**
+- Pages, documents and search patterns that could freeze the server for
+  minutes are read in one pass, or stopped after 10 seconds.
+- One clean stop, whatever signals arrive while it runs; a stuck task holds it
+  for 5 seconds at most.
+- Safe start keeps agents, deliveries and the chat lanes off for real.
+- The free models' web tools always have a time limit, and a site can't point
+  them at your phone or your network.
+
+**Budgets and costs**
+- Removing an agent that had a budget no longer breaks Home, Inbox and Costs.
+- App Studio counts each model call toward the hard stop as it is made, not
+  when the turn ends.
+- App Inspector's Claude calls stop at the hard stop and show in Costs.
+- Only the board can change a built-in agent's budget. A dismissed budget
+  warning stays dismissed. The budget form keeps what you typed until it is
+  saved, and says when saving fails.
+- Renaming an agent whose manager was terminated works again.
+
+**On a shared server**
+- A profile photo can only be a photo you uploaded yourself. Another
+  organization's file could be named, and was then shared.
+- Logs no longer hold Studio guest, invite or push tokens. Only the person who
+  added a device decides where its notifications go. Without the app key,
+  other apps on the phone get only the short health answer. Agents no longer
+  get the server's Google service accounts or the free-model token. An
+  agent's endpoint with a key in its path stays hidden.
+- On a phone, the agents' file tools leave Automa's key folders alone. An
+  agent that runs commands on a phone can still reach what Termux can;
+  `doc/AUTOMA-SECURITY.md` says what that means.
+
+**IMY 1.1.4**
+- A project's `.imy` folder is never trusted: compiled programs are signed
+  with a key in your IMY home, and links inside `.imy` are refused.
+- A program compiled by one model is never served for another, and a cached
+  program is checked again before it runs.
+- `--timeout` ends what the program started and gives the terminal back. At a
+  terminal, Ctrl+C reaches a program once and Ctrl+Z works.
+- Each console program keeps its own memory, clones follow `--branch` and the
+  owner, Windows line endings stay, and more languages pass the output checks.
+
+**The board**
+- When Automa answers with an error, the board says "Automa had a problem"
+  with its message and asks again a few times, instead of every 2 seconds for
+  as long as the page is open.
+- A page left open across an update reloads once to the new version instead
+  of failing to open App Studio, Terminals or App Inspector.
+- App Inspector: what you type while a save is on its way stays an edit, and
+  a file opened again is read again.
+- Moan reads up to 5,000 links of a listing page. It saw only the first 40.
+
+**Left for a later release**
+- App Studio does not pass on a free-model token that the operator set for
+  their own server. It touches how the free-model key is handled, which is
+  being decided separately.
+
+### From 1.9.22
 
 IMY in App Studio reads properly, and three smaller faults in the app are
 fixed. This release came out of running IMY end to end (install, every example
@@ -2141,6 +2344,14 @@ The full threat model is in `doc/AUTOMA-SECURITY.md`.
 | "PostgreSQL has pending migrations (...). Refusing to start against a stale schema" after an update (1.9.18 or older) | The new version changes the database, and the start asked on the terminal, where Enter means No. Nothing was changed. | In Termux: `automa run` (it applies the change and starts). 1.9.19 and newer never ask. |
 | Termux "RunCommandService requires allow-external-apps" | Termux hasn't let the app run commands yet. | Use the app's one-tap fix, or run the installer again. |
 | Termux says **Automa is already running** but the app keeps waiting (1.9.19 or older) | An earlier Automa is still there and no longer answers; every command trusted it. | In Termux: `pkill -9 -f paperclipai`, `pkill -9 -f "automa run"`, `rm -f ~/.automa/automa.pid`, then `automa run`. 1.9.20 and newer replace it by themselves. |
+| **Something at 127.0.0.1:3100 answers without Automa's lock** | Another program answered on Automa's port while Automa was stopped, and claimed to need no key. Automa on the phone always has one, so the app did not open it or give it the key (1.9.23 and newer). | Start Automa in Termux (`automa run`); if another app holds the port, close it first. To use a different Automa at that address on purpose (a computer linked over ADB), tap × next to it under **Recent**, then connect again. |
+| **Something other than Automa answers on this phone** (the app), or `automa start` says the same about port 3100 | Another app is using Automa's port, so Automa can't start. | Close that app, or restart the phone, then run `automa run`. |
+| **Sign in to … with Google?** | A server page asked the app for your Google sign-in (1.9.23 and newer). With it, that server could sign in as you on other Automa servers for about an hour. | Tap **Sign in** only for a server you trust. **Not now** leaves you signed out there. |
+| **Automa had a problem** with "It answered with an error: …" | Automa answered, but with an error, each time it was asked. | Tap **Try again**. If it keeps happening, run `automa troubleshoot` in Termux (or **Troubleshoot** on the connect screen). |
+| **Only the operator of this computer can use App Studio on it.** | On a shared server with sign-in, App Studio runs code on that computer, so it is for the operator or an instance admin (1.9.23 and newer). | Ask an instance admin, or run Automa on your own phone or computer. |
+| **Choose a photo you uploaded yourself.** | A profile photo can only be a photo you uploaded (1.9.23 and newer). | Upload the photo from your phone or computer. |
+| A long paste reaches a terminal cut short or mixed up (1.9.22 or older) | The terminal took about 4 KB at a time and the rest was dropped. | Update to 1.9.23 (app, then Send to Termux). |
+| Claude Code or Codex in Debian opens signed out although a key is saved (1.9.22 or older) | Debian starts with a clean environment, so the key never reached the tool. | Update to 1.9.23 (app, then Send to Termux). |
 | App Studio's console fills with spinner frames, or stays empty for minutes, when an IMY app runs (1.9.21 or older) | IMY drew its waiting animation into the console, or printed nothing until the model answered. | Update to 1.9.22, then tap **Update** in the IMY app's console (or the IMY tile on Terminals) to get IMY 1.1.3. |
 | Terminals: **container 'debian' already exists**, then "Debian did not install" (1.9.20 or older) | Termux's current `proot-distro` keeps Debian in a new folder and dropped the option Automa asked it, so an installed Debian was taken for a missing one. | Update to 1.9.21 (app, then Send to Termux). Nothing in Debian is lost. |
 | The app says **Starting Automa** but nothing runs in Termux (1.9.20 or older) | The app ticked "Termux starts Automa" on its own request and could not see that Android had ended it. | Update to 1.9.21: it asks Termux what runs and starts Automa again. To watch a start: `automa run` in Termux. |
@@ -2229,6 +2440,7 @@ Termux, Firebase), `doc/moan.md`, `doc/AUTOMA-SECURITY.md`.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 1.9.23 | 2026-12-12 | A review in twenty parts found 162 faults; 161 are fixed, each with a test. The app's key no longer travels with every request (a token per server run), the app refuses a program pretending to be Automa on the phone's port and asks before giving a server your Google sign-in, and on a shared server App Studio is for the computer's operator. New chats can be written in, the model you pick is the one that answers, and Retry keeps the question's files. App Studio keeps unsaved edits when a change is accepted, keeps finished replies, and no longer brings back deleted files; commands end with their shell; Vite previews and public links work. Long pastes reach terminals whole and terminal programs end with Automa. Automa waits for a database that is still starting. Removing an agent with a budget no longer breaks Home, Inbox and Costs. IMY 1.1.4 never trusts a project's `.imy` folder. |
 | 1.9.22 | 2026-12-10 | IMY 1.1.3: nothing is animated into App Studio's console (a pipe is never taken for a terminal, whatever `FORCE_COLOR` says), a long wait prints one plain line after 5 s and every 30 s, a program's lines show as they are printed, and a missing free-models bridge is named. App Studio hands programs no variable that claims a terminal, and offers the newer IMY from its console. The app always answers a Termux request that waited behind its first question, no longer closes itself over a page Android already replaced, and the waiting screen names no time for an Automa started by hand. |
 | 1.9.21 | 2026-11-29 | Tools in Debian install again with Termux's current `proot-distro` ("container 'debian' already exists"), and a cut-off Debian install is taken away and redone. The app asks Termux what really runs: nothing running is started again at once and "Termux starts Automa" is ticked only when true. Notifications, running commands in Termux and Termux's battery setting are asked at first open. The app closes itself when its screen freezes. Idle: about 27 fewer database queries a second and about 90 MB less memory, with a cap on the server's memory. A saved Anthropic key runs Claude from the chat's model picker without an OpenRouter key. IMY is a language in App Studio. Railway finds OpenSSH on a phone. |
 | 1.9.20 | 2026-11-29 | A start no longer ends at "Automa is already running" while nothing answers: `automa run` and the installer's last step follow a running Automa until it is ready and replace one that never answers or keeps stopping; the app's Start replaces one silent for five minutes; `automa stop` and `restart` end every Automa in Termux, also a frozen one; port checks have a time limit; the first start is kept up by the launcher. |

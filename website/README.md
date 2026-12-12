@@ -1,6 +1,6 @@
 # Automa — your AI company, in your pocket
 
-**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.22
+**Made in Jamaica by Nathan Lyttle (Corx Labs)** · Android 8.0 or newer · Version 1.9.23
 
 Automa is an Android app that runs a whole company of AI agents for you. You hire
 agents, give them roles, chat with them like teammates, hand them tasks, let them
@@ -530,7 +530,7 @@ update, and a restore never loses the database. Set Termux's battery use to
 **You need:** Android 8.0 or newer, about 100 MB of storage, and internet for the
 AI features.
 
-1. Get the APK from the release zip, or from `releases/android/Automa-1.9.22.apk`
+1. Get the APK from the release zip, or from `releases/android/Automa-1.9.23.apk`
    in this repository.
 2. Copy it to the phone and open it. If Android asks, allow **Install unknown
    apps** for the app you opened it with.
@@ -547,6 +547,19 @@ download. There is no Automa cloud account to create, ever.
 ---
 
 ## What's new
+
+**1.9.23** (12 December 2026) — Twenty AI reviewers each read one part of
+Automa and reported 162 faults; 161 are fixed, each with a test. The app's
+key no longer travels with every request (each run of the server gets a
+token of its own), the app refuses a program pretending to be Automa on the
+phone's port and asks before giving a server your Google sign-in, and on a
+shared server only the computer's operator can use App Studio. A new chat
+can be written in again, the model you pick is the model that answers, and
+Retry keeps your question's files. App Studio keeps unsaved edits when you
+accept a change and no longer brings back a deleted file. Long pastes reach
+a terminal whole, terminal programs end when Automa stops, and after a phone
+restart Automa waits for its database instead of falling into a safe start.
+IMY 1.1.4 never trusts a project's `.imy` folder.
 
 **1.9.22** (10 December 2026) — IMY in App Studio reads properly. A run used
 to fill the console with the frames of IMY's waiting animation, or show
