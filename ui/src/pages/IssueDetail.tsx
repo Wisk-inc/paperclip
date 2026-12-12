@@ -3,7 +3,7 @@ import { useFormatLocale } from "@/i18n/format-locale";
 import { useLiveUpdatesConnected } from "../context/LiveUpdatesProvider";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentModelButton } from "@/components/agent-chat/AgentModelButton";
-import { AgentSettingsAvatarButton } from "@/components/agent-chat/AgentChatHeader";
+import { AgentSettingsAvatarButton, chatHeaderAgentKey } from "@/components/agent-chat/AgentChatHeader";
 import { ChatOptionsMenu } from "@/components/agent-chat/ChatOptionsMenu";
 import { ChatWelcome } from "@/components/agent-chat/ChatWelcome";
 import { THINKING_LEVELS, currentThinkingLevel, resolveThinkingLevel, thinkingLevelPatch, thinkingLevelsFor } from "../components/agent-chat/ThinkingDepthControl";
@@ -2402,9 +2402,10 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
               <ModelPickerSheet agent={conversationAgent} open={slashSheet === "model"} initialQuery={modelSheetQuery} onOpenChange={(next) => { if (!next) setSlashSheet(null); }} />
               <ChatContextSheet
                 agent={conversationAgent}
-                issue={null}
+                issueId={issueId && !isDraftChatId(issueId) ? issueId : null}
                 workMode={issueWorkMode}
-                messageCount={commentsForThread.length}
+                // Older messages not loaded yet: the sheet counts them on the server.
+                messageCount={hasOlderComments && issueId && !isDraftChatId(issueId) ? null : commentsForThread.length}
                 open={slashSheet === "context"}
                 onOpenChange={(next) => { if (!next) setSlashSheet(null); }}
               />
@@ -5524,7 +5525,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
         label: conversationAgent.name,
         leading: <AgentSettingsAvatarButton agent={conversationAgent} />,
         // The avatar opens the agent's settings, so it is redrawn when they change.
-        leadingKey: `agent:${conversationAgent.id}:${conversationAgent.status}:${conversationAgent.name}:${String(conversationAgent.adapterConfig?.model ?? "")}:${String(conversationAgent.adapterConfig?.engine ?? "")}:${currentThinkingLevel(conversationAgent)}`,
+        leadingKey: `agent:${chatHeaderAgentKey(conversationAgent)}:${currentThinkingLevel(conversationAgent)}`,
         // Any adapter setting (the tool switches, the paired image model, the
         // thinking level) must redraw the model button, or its sheet keeps
         // showing the agent as it was when the bar was last drawn.
@@ -5537,7 +5538,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             )}
           </span>
         ),
-        trailingKey: `configure:${isOthersChat ? "readonly" : "owner"}:${issue?.id ?? ""}:${conversationAgent.id}:${conversationAgent.name}:${conversationAgent.role}:${conversationAgent.title ?? ""}:${conversationAgent.reportsTo ?? ""}:${conversationAgent.adapterType}:${JSON.stringify(conversationAgent.adapterConfig ?? null)}:${JSON.stringify((conversationAgent.runtimeConfig as Record<string, unknown> | undefined)?.aiConnection ?? null)}`,
+        trailingKey: `configure:${isOthersChat ? "readonly" : "owner"}:${issue?.id ?? ""}:${chatHeaderAgentKey(conversationAgent)}`,
       }]);
       return;
     }

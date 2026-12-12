@@ -186,6 +186,13 @@ export function TaskChatMarker({
         >
           {item.detail}
         </p>
+        {/* Where to fix it (the API keys page for a key problem). Only the
+            folding marker drew this link, so a key failure never showed it. */}
+        {item.helpHref ? (
+          <Button asChild variant="outline" size="xs" data-testid="task-chat-run-failed-help">
+            <Link to={item.helpHref}>{item.helpLabel ?? "Fix this"}</Link>
+          </Button>
+        ) : null}
         {tryAgain}
       </div>
     );

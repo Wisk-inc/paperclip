@@ -714,6 +714,27 @@ describe("TaskChatThread runtime transcript selection", () => {
     expect(container.textContent).not.toContain("Workspace restore failed");
   });
 
+  // Every start failure was blamed on the API key, even a runtime that was not installed
+  // or was slow to start, and people re-entered keys that were fine.
+  it.each([
+    { code: "acpx_auth_required", error: null, says: "couldn't sign in to its model", key: true },
+    { code: "acpx_backend_missing", error: "claude-agent-acp was not found on PATH", says: "runtime isn't installed where Automa runs", key: false },
+    { code: "acpx_backend_unavailable", error: "spawn EACCES", says: "runtime couldn't be started", key: false },
+    { code: "acpx_handshake_timeout", error: null, says: "took too long to start", key: false },
+    { code: "acpx_session_init_failed", error: "model claude-x does not exist", says: "couldn't start a session with its model", key: false },
+    { code: "acpx_session_init_failed", error: "Invalid API key", says: "Check the API key", key: true },
+  ])("says what stopped a $code start, and points to the keys only for a key problem ($error)", ({ code, error, says, key }) => {
+    render(<TaskChatThread comments={[]} onAdd={async () => {}} linkedRuns={[{
+      runId: "start-run", runtimeMode: "legacy", status: "failed", errorCode: code, error,
+      agentId: "agent-1", agentName: "Runner", adapterType: "claude_local",
+      createdAt: "2026-10-28T18:00:00.000Z", startedAt: "2026-10-28T18:00:00.000Z", finishedAt: "2026-10-28T18:00:02.000Z",
+    }]} />);
+    expect(container.textContent).toContain(says);
+    if (error) expect(container.textContent).toContain(error);
+    expect(container.textContent?.includes("Almost always the API key")).toBe(false);
+    expect(Boolean(container.querySelector('a[href*="/settings/api-keys"]'))).toBe(key);
+  });
+
   it("says why a run failed when the run recorded a reason", () => {
     const reason = "This free model has used up today's free requests. It's back in 5 hours. To keep going now, pick another model in the switcher.";
     render(<TaskChatThread comments={[]} onAdd={async () => {}} linkedRuns={[{

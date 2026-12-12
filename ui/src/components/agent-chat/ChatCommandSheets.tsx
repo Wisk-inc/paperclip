@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Agent, Issue, IssueWorkMode } from "@paperclipai/shared";
+import type { Agent, IssueWorkMode } from "@paperclipai/shared";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { costsApi } from "@/api/costs";
+import { utcMonthStart } from "@/hooks/useDateRange";
 import { issuesApi } from "@/api/issues";
 import { workModeMetaFor } from "@/lib/work-mode-meta";
 import { modelDisplayName, type ModelProvider } from "@/lib/model-brand";
@@ -67,9 +68,13 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(cents >= 1000 ? 0 : 2)}`;
 }
 
-/** Start of the current month, for this month's spend and tokens. */
+/**
+ * Start of the current month, for this month's spend and tokens: the UTC month,
+ * as on Costs and in budgets. Started at local midnight, the sheet and Costs
+ * disagreed for hours at each month's turn.
+ */
 function monthStartIso(now = new Date()): string {
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  return utcMonthStart(now).toISOString();
 }
 
 /**
@@ -81,15 +86,17 @@ export function ChatContextSheet({
   open,
   onOpenChange,
   agent,
-  issue,
+  issueId,
   workMode,
   messageCount,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agent: Agent;
-  issue: Issue | null;
+  /** The chat, for counting its messages when not all of them are loaded. */
+  issueId: string | null;
   workMode: IssueWorkMode;
+  /** Every message in the chat, or null when only some are loaded (the sheet then asks the server). */
   messageCount: number | null;
 }) {
   const model = typeof agent.adapterConfig?.model === "string" ? agent.adapterConfig.model : "";
@@ -101,9 +108,9 @@ export function ChatContextSheet({
     staleTime: 60_000,
   });
   const comments = useQuery({
-    queryKey: ["chat-context", "comments", issue?.id ?? "none"],
-    queryFn: () => issuesApi.listComments(issue!.id),
-    enabled: open && Boolean(issue?.id) && messageCount === null,
+    queryKey: ["chat-context", "comments", issueId ?? "none"],
+    queryFn: () => issuesApi.listComments(issueId!),
+    enabled: open && Boolean(issueId) && messageCount === null,
     staleTime: 30_000,
   });
   const rows = useMemo(

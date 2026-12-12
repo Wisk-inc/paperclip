@@ -1441,6 +1441,32 @@ describe("IssueDetail", () => {
     expect(props.composerDisabledReason ?? null).toBeNull();
   });
 
+  // The header is redrawn only when its keys change, and its avatar and menu open the agent's
+  // settings with the agent they were drawn with. "What it does" was not in the keys: after
+  // editing it, the header kept the old agent and a second edit sent the old text back.
+  it("redraws the chat header when what the agent does changes", async () => {
+    mockAuthApi.getSession.mockResolvedValue({ session: { id: "paperclip:session:user-1", userId: "user-1" }, user: { id: "user-1", email: "a@example.com", name: "A" } });
+    mockInstanceSettingsApi.getExperimental.mockResolvedValue({ enableAgentChat: true });
+    const headerKeys = () => {
+      const crumbs = mockSetBreadcrumbs.mock.calls.at(-1)?.[0] as Array<{ leadingKey?: string; trailingKey?: string }> | undefined;
+      return [crumbs?.[0]?.leadingKey, crumbs?.[0]?.trailingKey];
+    };
+    const draw = async (agent: ReturnType<typeof createAgent>) => {
+      await act(async () => {
+        root.render(<QueryClientProvider client={queryClient}><TaskDetailSurface conversation={{ agent, issue: null, ensureIssue: vi.fn() }} /></QueryClientProvider>);
+      });
+      await flushReact();
+    };
+    const agent = createAgent();
+    await draw({ ...agent, capabilities: "Writes the weekly report" });
+    const [leading, trailing] = headerKeys();
+    expect(leading).toBeTruthy();
+    await draw({ ...agent, capabilities: "Writes the weekly report and answers support" });
+    const [nextLeading, nextTrailing] = headerKeys();
+    expect(nextLeading).not.toBe(leading);
+    expect(nextTrailing).not.toBe(trailing);
+  });
+
   it("still shows another member's started chat read-only", async () => {
     mockAuthApi.getSession.mockResolvedValue({ session: { id: "paperclip:session:user-1", userId: "user-1" }, user: { id: "user-1", email: "a@example.com", name: "A" } });
     const agent = createAgent();

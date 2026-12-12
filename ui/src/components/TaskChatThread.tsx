@@ -123,9 +123,9 @@ import { TaskChatPresentationProvider } from "@/components/task-chat/presentatio
 import { formatLocale } from "@/i18n/format-locale";
 
 /**
- * Run failures that mean the agent never got a model session: the harness
- * started but could not sign in. On a phone that is nearly always a missing
- * or invalid API key, so the marker says so and links to the keys page.
+ * Run failures that mean the agent never got a model session: it could not
+ * sign in, its runtime is missing or would not start, or the runtime took too
+ * long to answer.
  */
 function isModelSessionFailure(code: string): boolean {
   return (
@@ -135,6 +135,49 @@ function isModelSessionFailure(code: string): boolean {
     code === "acpx_backend_unavailable" ||
     code === "acpx_handshake_timeout"
   );
+}
+
+/** Words in a run's error that mean a sign-in or key problem. */
+const KEY_PROBLEM = /\b(api[ _-]?key|auth\w*|credential\w*|log ?in|sign ?in|unauthori[sz]ed|401|403|credit|billing|quota)\b/i;
+
+/**
+ * What the chat says about a run that never got a model session, and whether it
+ * points to the API keys page. Only a sign-in failure (or an error that names
+ * one) is about the key: a runtime that is not installed, would not start or was
+ * slow to start was blamed on the key too, and people re-entered keys that were fine.
+ */
+export function modelSessionFailureDetail(
+  code: string,
+  agentName: string,
+  retryDetail: string,
+  error?: string | null,
+): { detail: string; keyHelp: boolean } {
+  const said = error?.trim().replace(/\s+/g, " ").slice(0, 300) ?? "";
+  const reason = said ? ` ${said}${/[.!?]$/.test(said) ? "" : "."}` : "";
+  switch (code) {
+    case "acpx_auth_required":
+      return {
+        detail: `${agentName} couldn't sign in to its model (${code}). The API key is missing, wrong, or out of credit. Add or check it under Settings → API keys, then send again.`,
+        keyHelp: true,
+      };
+    case "acpx_backend_missing":
+      return {
+        detail: `${agentName}'s runtime isn't installed where Automa runs (${code}).${reason} Install it, or tap the model at the top to pick another, then send again.`,
+        keyHelp: false,
+      };
+    case "acpx_backend_unavailable":
+      return { detail: `${agentName}'s runtime couldn't be started (${code}).${reason} ${retryDetail}`, keyHelp: false };
+    case "acpx_handshake_timeout":
+      return {
+        detail: `${agentName}'s runtime took too long to start (${code}). ${retryDetail} A first start can be slow, on a phone most of all.`,
+        keyHelp: false,
+      };
+    default:
+      return {
+        detail: `${agentName} couldn't start a session with its model (${code}).${reason} ${retryDetail}${KEY_PROBLEM.test(said) ? " Check the API key under Settings → API keys." : ""}`,
+        keyHelp: KEY_PROBLEM.test(said),
+      };
+  }
 }
 
 function toMs(value: Date | string | null | undefined): number {
@@ -1755,7 +1798,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
             : code.startsWith("workspace_git_scan_")
             ? `Workspace setup failed before the agent started. ${retryDetail}`
             : isModelSessionFailure(code)
-            ? `${failedAgentName} couldn't start a session with its model (${code}). Almost always the API key is missing, wrong, or out of credit. Add or check it under Settings → API keys, then send again.`
+            ? modelSessionFailureDetail(code, failedAgentName, retryDetail, meta?.error).detail
             : code === "acpx_turn_failed"
             ? `${failedAgentName}'s model call failed (${code}). ${retryDetail} If it keeps happening, check the API key and the provider under Settings → API keys.`
             : directApiFailureDetail(code, failedAgentName, retryDetail) ?? withPendingRetry(meta?.error, pendingRetryAt(source.id)) ?? `The run failed (${code}). ${retryDetail}`;
@@ -1777,7 +1820,8 @@ export function TaskChatThread(props: TaskChatThreadProps) {
               planHref: savedPlan ? "#document-plan" : undefined,
             } : {}),
             // A key problem links straight to where keys are fixed.
-            ...(isModelSessionFailure(code) || code === "acpx_turn_failed" || DIRECT_API_KEY_FAILURES.has(code)
+            ...((isModelSessionFailure(code) && modelSessionFailureDetail(code, failedAgentName, retryDetail, meta?.error).keyHelp) ||
+            code === "acpx_turn_failed" || DIRECT_API_KEY_FAILURES.has(code)
               ? { helpHref: "/company/settings/api-keys", helpLabel: "Open API keys" }
               : {}),
             tone: source.status === "cancelled" ? "neutral" : "error",

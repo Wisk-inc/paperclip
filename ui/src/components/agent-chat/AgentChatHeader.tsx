@@ -43,6 +43,31 @@ export function AgentStatusAvatar({ agent, size = 24 }: { agent: Agent; size?: 2
 }
 
 /**
+ * What the chat header shows of an agent, as one key. The header is redrawn
+ * only when its key changes, and its avatar and menu open the agent's settings
+ * with the agent they were drawn with. A field left out (what the agent does)
+ * kept the old agent there: after editing "What it does", a second edit sent
+ * the old text back.
+ */
+export function chatHeaderAgentKey(agent: Agent): string {
+  return JSON.stringify([
+    agent.id,
+    String(agent.updatedAt ?? ""),
+    agent.status,
+    agent.name,
+    agent.role,
+    agent.title ?? null,
+    agent.reportsTo ?? null,
+    agent.capabilities ?? null,
+    agent.icon ?? null,
+    agent.avatarUrl ?? null,
+    agent.adapterType,
+    agent.adapterConfig ?? null,
+    (agent.runtimeConfig as Record<string, unknown> | undefined)?.aiConnection ?? null,
+  ]);
+}
+
+/**
  * The agent's avatar in the chat header, as a button: a tap opens the
  * agent's settings (model, thinking, how it runs, name, prompt).
  */
