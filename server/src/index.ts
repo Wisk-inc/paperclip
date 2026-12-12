@@ -49,7 +49,7 @@ import { moanKnowledge } from "./services/moan/index.js";
 import { runStartupStep, setStartupRecoveryPhase } from "./startup-recovery-state.js";
 import { NORMAL_RESTART_EXIT_CODE, restartOnce, safeModeReasonFromEnv, startedByAutomaLauncher } from "./safe-mode.js";
 import { retryWhileDatabaseStarts } from "./database-wait.js";
-import { createStopper } from "./stop-signals.js";
+import { createStopper, signalExitCodeFor } from "./stop-signals.js";
 import {
   assertListenPortKeepsAppKeySafe,
   StartupRefusalError,
@@ -2254,6 +2254,7 @@ async function startServerWithDatabaseTeardown(
   const stopper = createStopper({
     run: shutdown,
     forceExit: () => process.exit(130),
+    signalExitCode: signalExitCodeFor(startedByAutomaLauncher()),
     onRepeat: (signal, interrupts) =>
       logger.warn({ signal, interrupts }, interrupts >= 3 ? "Stopping now, without finishing the clean stop" : "Already stopping; this one waits for the clean stop under way (Ctrl-C three times stops at once)"),
   });

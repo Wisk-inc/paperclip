@@ -118,6 +118,29 @@ function pickDevice(options) {
   return null;
 }
 
+/** adb's answer when the phone's own port is taken (an Automa running on the phone itself holds it). */
+const PORT_TAKEN = /address already in use|cannot bind/i;
+
+/**
+ * What to say after asking adb for the link again, given how it went and how
+ * the last try went ("linked", "taken" or "failed"). The answer used to be
+ * ignored: "restored it" every five seconds while nothing was linked. A state
+ * that has not changed says nothing new.
+ */
+export function relinkMessage(result, previous, port) {
+  if (result.ok) {
+    if (previous === "linked") return { state: "linked", message: "The link dropped; restored it." };
+    if (previous === "away") return { state: "linked", message: "The phone is back; linked again." };
+    return { state: "linked", message: `Linked: the phone's 127.0.0.1:${port} is this computer's Automa again.` };
+  }
+  const state = PORT_TAKEN.test(result.output) ? "taken" : "failed";
+  if (state === previous) return { state, message: null };
+  if (state === "taken") {
+    return { state, message: `The phone's own port ${port} is taken (Automa running on the phone itself?), so the link can't be made. Stop it there (automa stop in Termux); the link is tried again every few seconds.` };
+  }
+  return { state, message: `Could not restore the link (adb said: ${result.output || "nothing"}). Trying again every few seconds.` };
+}
+
 function hasReverse(serial, port) {
   const list = run(["-s", serial, "reverse", "--list"], { quiet: true }).output;
   return list.split("\n").some((line) => line.includes(`tcp:${port} tcp:${port}`));
@@ -209,15 +232,20 @@ async function main() {
   if (options.apk) installApk(serial, options.apk);
   else if (!installed(serial, APP_ID)) say("Automa is not installed on the phone. Add --apk path/to/Automa.apk to install it.");
 
-  if (!run(["-s", serial, "reverse", `tcp:${options.port}`, `tcp:${options.port}`], { quiet: true }).ok) {
-    throw new Error("adb reverse failed. Unplug and replug the phone, or reconnect Wireless debugging, then try again.");
+  const reversed = run(["-s", serial, "reverse", `tcp:${options.port}`, `tcp:${options.port}`], { quiet: true });
+  if (!reversed.ok) {
+    if (PORT_TAKEN.test(reversed.output)) {
+      throw new Error(`The phone's own port ${options.port} is taken (Automa running on the phone itself?), so this computer's Automa can't answer there. Stop it on the phone (automa stop in Termux), then try again.`);
+    }
+    throw new Error(`adb reverse failed${reversed.output ? ` (${reversed.output})` : ""}. Unplug and replug the phone, or reconnect Wireless debugging, then try again.`);
   }
   say(`Linked: the phone's 127.0.0.1:${options.port} is this computer's Automa`);
   if (options.launch && installed(serial, APP_ID)) start(serial, options.port);
   if (options.once) return;
 
   say("Keeping the link up (Ctrl+C to stop). Agents here can also run commands on the phone with: adb -s " + serial + " shell <command>");
-  let linked = true;
+  // "linked", "away" (the phone is gone), "taken" or "failed" (adb refused the link).
+  let state = "linked";
   for (;;) {
     await sleep(5150);
     let current = parseDevices(run(["devices"], { quiet: true }).output).includes(serial);
@@ -226,15 +254,14 @@ async function main() {
       current = parseDevices(run(["devices"], { quiet: true }).output).includes(serial);
     }
     if (!current) {
-      if (linked) say("The phone went away (unplugged, asleep, or Wi-Fi changed). Waiting for it…");
-      linked = false;
+      if (state !== "away") say("The phone went away (unplugged, asleep, or Wi-Fi changed). Waiting for it…");
+      state = "away";
       continue;
     }
-    if (!hasReverse(serial, options.port)) {
-      run(["-s", serial, "reverse", `tcp:${options.port}`, `tcp:${options.port}`], { quiet: true });
-      say(linked ? "The link dropped; restored it." : "The phone is back; linked again.");
-    }
-    linked = true;
+    if (state === "linked" && hasReverse(serial, options.port)) continue;
+    const next = relinkMessage(run(["-s", serial, "reverse", `tcp:${options.port}`, `tcp:${options.port}`], { quiet: true }), state, options.port);
+    if (next.message) say(next.message);
+    state = next.state;
   }
 }
 

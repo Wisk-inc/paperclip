@@ -115,7 +115,10 @@ fi
 shell dumpsys deviceidle whitelist "+$TERMUX_PACKAGE" >/dev/null
 shell cmd appops set "$TERMUX_PACKAGE" RUN_ANY_IN_BACKGROUND allow >/dev/null
 battery=""
-if shell dumpsys deviceidle whitelist | grep -q "$TERMUX_PACKAGE"; then
+# Read whole, then searched: with pipefail, grep -q ending at the first match
+# made a long list read as one without it (the writer's SIGPIPE).
+whitelist="$(shell dumpsys deviceidle whitelist || true)"
+if grep -qF -- "$TERMUX_PACKAGE" <<<"$whitelist"; then
   battery="termux-battery-unrestricted"
   ok "Battery optimisation is off for Termux, so Android doesn't pause it"
 else

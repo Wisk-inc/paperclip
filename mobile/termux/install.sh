@@ -232,10 +232,26 @@ release_wake_lock() {
   if node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(5000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" >/dev/null 2>&1; then return 0; fi
   command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock || true
 }
+took_wake_lock=0
 if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock || true
-  trap release_wake_lock EXIT
+  took_wake_lock=1
 fi
+# While this runs, `automa fix` leaves the server files and this folder alone:
+# the copy being prepared (server.next), the one from before the switch
+# (server.prev) and an update's unpacked folder all look like what an update
+# cut short, and the fix used to delete them under a running update. The file
+# holds this script's process id and start time (a process id alone can belong
+# to another program later).
+install_marker="$automa_home/install.pid"
+install_started="$(stat_line="$(cat "/proc/$$/stat" 2>/dev/null || true)"; printf '%s' "${stat_line##*) }" | cut -d' ' -f20)"
+printf '%s %s\n' "$$" "$install_started" > "$install_marker"
+on_install_exit() {
+  rm -f "$install_marker"
+  if [ "$took_wake_lock" = 1 ]; then release_wake_lock; fi
+  return 0
+}
+trap on_install_exit EXIT
 
 say "Checking Node.js and PostgreSQL"
 # Only what is missing: installing postgresql while it is there upgrades it, and
@@ -449,6 +465,8 @@ else
     attempt=$((attempt + 1))
   done
   rm -f "$npm_said"
+  # npm has what it needs from them; each run makes them again.
+  rm -rf "$tarballs"
   if [ "$installed_ok" = 1 ] && [ "$(node -p process.platform)" = "android" ]; then
     say "Adding the portable image library (sharp for Android)"
     node "$here/add-sharp-wasm.mjs" "$next_dir" || installed_ok=0
@@ -483,6 +501,13 @@ else
   if [ -d "$server_dir" ]; then mv "$server_dir" "$server_dir.prev"; fi
   mv "$next_dir" "$server_dir"
   rm -rf "$server_dir.prev"
+fi
+# The server is in place: the packages unpacked for it (150 MB and more) are
+# not needed again. They went only when the next update unpacked over them.
+# Only from the temporary folder Automa unpacks into, never from a folder of
+# someone's own; after a failed install they stay, so running this again works.
+if [ -d "$here/packages" ] && [ "$here" = "$(cd "${TMPDIR:-$PREFIX/tmp}/automa-server" 2>/dev/null && pwd)" ]; then
+  rm -rf "$here/packages" "$here/tarballs"
 fi
 
 say "Adding the automa command"
@@ -770,6 +795,25 @@ dump_db() {
     return 1
   fi
 }
+# Loads a backup into the new, empty automa database: true only when all of it
+# went in. psql goes on past an error and still ends with 0, so its errors are
+# read afterwards. Only a setting an older PostgreSQL does not know (a newer
+# pg_dump writes SET transaction_timeout) is let through: any other error means
+# part of the backup is missing, and in one of Automa's own hourly backups (a
+# single transaction) that none of it went in, while restore said "Restored".
+# load_error holds PostgreSQL's first complaint.
+load_error=""
+load_dump() {
+  local said status=0
+  load_error=""
+  said="\$(mktemp "\${TMPDIR:-$PREFIX/tmp}/automa-restore.XXXXXX")" || { load_error="could not make a temporary file"; return 1; }
+  gunzip -c "\$1" | psql -h 127.0.0.1 -d automa --quiet --no-psqlrc --set=ON_ERROR_STOP=0 >/dev/null 2>"\$said" || status=\$?
+  load_error="\$(grep -E 'ERROR|FATAL|could not connect' "\$said" | grep -v 'unrecognized configuration parameter' | head -n 1 || true)"
+  rm -f "\$said"
+  [ -z "\$load_error" ] || return 1
+  if [ "\$status" -ne 0 ]; then load_error="psql ended with exit code \$status"; return 1; fi
+  return 0
+}
 # A backup restore can use: whole, and a dump that ran to its end (pg_dump's
 # closing line, or the COMMIT that ends Automa's own hourly backups).
 backup_ok() {
@@ -1006,7 +1050,17 @@ case "\${1:-}" in
     psql -h 127.0.0.1 -d postgres -tAc "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'automa' and pid <> pg_backend_pid()" >/dev/null || true
     dropdb -h 127.0.0.1 --if-exists automa
     createdb -h 127.0.0.1 automa
-    gunzip -c "\$file" | psql -h 127.0.0.1 -d automa --quiet --no-psqlrc --set=ON_ERROR_STOP=0 >/dev/null
+    if ! load_dump "\$file"; then
+      echo "The restore did not go in whole, so it was not kept. PostgreSQL said: \$load_error" >&2
+      if [ -z "\$before" ]; then
+        echo "There was no database before it; the one there now is incomplete. Try an older backup: automa restore lists them." >&2
+      elif dropdb -h 127.0.0.1 --if-exists automa && createdb -h 127.0.0.1 automa && load_dump "\$before"; then
+        echo "Nothing changed: the database from before the restore is back in place (its copy: \$before)." >&2
+      else
+        echo "Putting the database from before back did not go in whole either (PostgreSQL said: \$load_error). Its copy is \$before; to try again: automa restore \$before" >&2
+      fi
+      exit 1
+    fi
     echo "Restored \$file."
     [ -z "\$before" ] || echo "The copy from before this restore is \$before"
     echo "Start Automa again with: automa run"
@@ -1103,6 +1157,10 @@ if [ "\${1:-}" = "run" ]; then
       wait "\$child" 2>/dev/null || true
     fi
     log_event "stopped (automa stop, Ctrl+C, or Automa finished)"
+    # Termux has one wake lock, taken as this started: kept after Ctrl+C, it
+    # held the phone awake with nothing running. It stays only while another
+    # Automa answers (this one stopped because that one holds the port).
+    if command -v termux-wake-unlock >/dev/null 2>&1 && ! automa_answers; then termux-wake-unlock || true; fi
     rm -f "$automa_home/automa.child"
     if [ "\$(cat "$automa_home/automa.pid" 2>/dev/null)" = "\$\$" ]; then rm -f "$automa_home/automa.pid"; fi
     # Its own marker even when automa stop already took automa.pid away.
@@ -1231,4 +1289,6 @@ fi
 # keeps it up when Android or an error stops it, and when an Automa is already
 # there it follows that one until it is ready (or replaces it when it never
 # answers) instead of saying "already running" and ending while nothing ran.
+# exec skips the exit trap: the install is over, so its marker goes now.
+rm -f "$install_marker"
 exec automa run

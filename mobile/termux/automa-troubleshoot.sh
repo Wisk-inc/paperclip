@@ -52,9 +52,34 @@ section() { printf '\n%s%s%s\n' "$bold" "$*" "$plain"; }
 
 # Megabytes a folder takes, for what a clean-up frees.
 size_mb() { du -sm "$1" 2>/dev/null | awk '{ print $1 + 0 }'; }
-# Whether a file or folder was last changed more than $2 minutes ago (no
-# install still writing it).
-older_than() { [ -n "$(find "$1" -maxdepth 0 -mmin "+$2" 2>/dev/null)" ]; }
+# Whether nothing in a folder changed in the last $2 minutes (no install still
+# writing it). By the time each file was written here (its change time): the
+# update copies the server with `cp -a`, which keeps the old files' dates, so a
+# copy made a minute ago looked as old as the first install.
+left_alone() {
+  [ -e "$1" ] || return 1
+  [ -z "$(find "$1" -cmin "-$2" -print -quit 2>/dev/null)" ]
+}
+# Minutes after which an update's leftovers count as abandoned (tests shorten it).
+leftover_minutes="${AUTOMA_LEFTOVER_MINUTES:-120}"
+
+# The process id of an install or update of Automa running now, or nothing.
+# install.sh keeps its process id and start time in install.pid while it runs;
+# a file whose process is gone (Android ended it) or is now another program
+# does not count.
+running_install() {
+  local pid started line
+  [ -f "$automa_home/install.pid" ] || return 0
+  read -r pid started < "$automa_home/install.pid" 2>/dev/null || true
+  case "${pid:-}" in ''|*[!0-9]*) return 0 ;; esac
+  { line="$(cat "/proc/$pid/stat")"; } 2>/dev/null || return 0
+  line="${line##*) }"
+  # Ended, and only waiting to be collected.
+  case "${line%% *}" in Z|X) return 0 ;; esac
+  if [ -n "${started:-}" ] && [ "$(printf '%s' "$line" | cut -d' ' -f20)" != "$started" ]; then return 0; fi
+  printf '%s\n' "$pid"
+}
+install_pid="$(running_install)"
 
 echo "Automa troubleshooter: checking Termux, storage, the server files, the database and Automa itself."
 
@@ -96,8 +121,13 @@ free_up_space() {
   local dir freed before now
   for dir in "$server_dir.next" "$server_dir.prev" "${TMPDIR:-$PREFIX/tmp}/automa-server"; do
     [ -d "$dir" ] || continue
-    # A running install uses these: only ones untouched for two hours go.
-    older_than "$dir" 120 || continue
+    # A running install or update uses all three.
+    [ -z "$install_pid" ] || continue
+    # With no complete server in place, the copy from before an update (or a
+    # finished new one) is the server: the repair below puts it back.
+    if [ ! -f "$server_dir/$entry" ] && [ "$dir" != "${TMPDIR:-$PREFIX/tmp}/automa-server" ] && [ -f "$dir/$entry" ]; then continue; fi
+    # Only what nothing wrote to for two hours goes.
+    left_alone "$dir" "$leftover_minutes" || continue
     freed="$(size_mb "$dir")"
     if rm -rf "$dir"; then fixed "Removed $dir, left by an update (${freed:-0} MB)."; fi
   done
@@ -157,10 +187,13 @@ if [ -n "$avail_kb" ]; then
 fi
 
 section "Automa's server files"
-if [ -f "$server_dir/$entry" ]; then
+if [ -n "$install_pid" ]; then
+  # Its server copies look like an update cut short; it finishes them itself.
+  note "An install or update of Automa is running (process $install_pid): its server files are left as they are. When it has finished, run automa fix again if something is still wrong."
+elif [ -f "$server_dir/$entry" ]; then
   ok "Automa $(cat "$server_dir/.automa-version" 2>/dev/null || echo '(version unknown)') is installed"
   # An update that stopped right after the switch leaves the old copy behind.
-  if [ -d "$server_dir.prev" ] && older_than "$server_dir.prev" 120; then
+  if [ -d "$server_dir.prev" ] && left_alone "$server_dir.prev" "$leftover_minutes"; then
     freed="$(size_mb "$server_dir.prev")"
     rm -rf "$server_dir.prev" && fixed "Removed the copy of the old server an update left behind (${freed:-0} MB)."
   fi
@@ -328,7 +361,10 @@ if [ -n "$logs" ]; then
   seen=""
   explain_log() {
     local pattern="$1" message="$2" advice="$3"
-    printf '%s' "$logs" | grep -qE "$pattern" || return 0
+    # Not "printf | grep -q": grep stops at the first match, printf then
+    # writes into a closed pipe and ends (SIGPIPE), and with pipefail a log
+    # over 64 KB read as one without the match.
+    grep -qE -- "$pattern" <<<"$logs" || return 0
     case "$seen" in *"|$message|"*) return 0 ;; esac
     seen="$seen|$message|"
     bad "The log says: $message"

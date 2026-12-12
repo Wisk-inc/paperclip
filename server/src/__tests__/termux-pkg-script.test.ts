@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -783,7 +783,13 @@ describe("the automa command's backup and restore", () => {
     await fake("psql", [
       `echo "psql $*" >> "${root}/calls.log"`,
       `case "$*" in`,
-      `  *--quiet*) cat > "${root}/restored.sql";;`,
+      // A restore: restore-fails holds how many more go wrong (psql goes on past errors and ends with 0, as the
+      // real one does with ON_ERROR_STOP=0); restore-warns adds the error a newer pg_dump's setting gives an older server.
+      `  *--quiet*)`,
+      `    n="$(cat "${root}/restore-fails" 2>/dev/null || echo 0)"`,
+      `    if [ "\${n:-0}" -gt 0 ]; then echo $((n - 1)) > "${root}/restore-fails"; cat > /dev/null; echo 'psql:<stdin>:4: ERROR:  relation "companies" already exists' >&2; echo 'psql:<stdin>:5: ERROR:  current transaction is aborted, commands ignored until end of transaction block' >&2; exit 0; fi`,
+      `    [ -f "${root}/restore-warns" ] && echo 'psql:<stdin>:1: ERROR:  unrecognized configuration parameter "transaction_timeout"' >&2`,
+      `    cat > "${root}/restored.sql";;`,
       `  *io_method*) if [ -f "${root}/pg-untuned" ]; then w=8; else w=0; fi; echo "$w|$(cat "${root}/pg-io-method" 2>/dev/null)";;`,
       `  *max_parallel_workers*) if [ -f "${root}/pg-untuned" ]; then echo 8; else echo 0; fi;;`,
       `  *) echo 1;;`,
@@ -912,6 +918,39 @@ describe("the automa command's backup and restore", () => {
     expect((await readdir(backups())).filter((name) => name.startsWith("automa-before-restore"))).toEqual([]);
   }, 60_000);
 
+  it("automa restore keeps nothing that did not go in whole, and puts the database from before back", async () => {
+    await installAutoma();
+    // Automa's own backup is one transaction: one error and none of it goes in, while psql still ends with 0.
+    const good = await writeBackup("paperclip-20261001-000000.sql.gz", "-- Paperclip database backup\nBEGIN;\nCREATE TABLE companies (id uuid);\nCOMMIT;\n-- paperclip statement breakpoint\n\n", 60);
+    await writeFile(path.join(root, "restore-fails"), "1");
+    const result = await runFile(automa(), ["restore", good, "--yes"]);
+    expect(result.code).toBe(1);
+    expect(result.out).not.toContain("Restored");
+    expect(result.out).toContain('The restore did not go in whole, so it was not kept. PostgreSQL said: psql:<stdin>:4: ERROR:  relation "companies" already exists');
+    expect(result.out).toMatch(/Nothing changed: the database from before the restore is back in place \(its copy: .*automa-before-restore-.*\.sql\.gz\)\./);
+    // What went back is the copy of the database from before (pg_dump's), not the backup.
+    expect(await readFile(path.join(root, "restored.sql"), "utf8")).toContain("-- PostgreSQL database dump");
+    expect((await calls()).split("\n").filter((line) => line.startsWith("dropdb"))).toHaveLength(2);
+  }, 60_000);
+
+  it("automa restore says how to try again when even the database from before does not go back whole", async () => {
+    await installAutoma();
+    const good = await writeBackup("automa-manual-20261002-000000.sql.gz", COMPLETE_DUMP, 5);
+    await writeFile(path.join(root, "restore-fails"), "2");
+    const result = await runFile(automa(), ["restore", good, "--yes"]);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/Putting the database from before back did not go in whole either .*; to try again: automa restore .*automa-before-restore-.*\.sql\.gz/);
+  }, 60_000);
+
+  it("automa restore lets through a setting only a newer PostgreSQL knows", async () => {
+    await installAutoma();
+    const good = await writeBackup("automa-manual-20261002-000000.sql.gz", COMPLETE_DUMP, 5);
+    await writeFile(path.join(root, "restore-warns"), "");
+    const result = await runFile(automa(), ["restore", good, "--yes"]);
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain(`Restored ${good}.`);
+  }, 60_000);
+
   describe("updating the server", () => {
     const serverDir = () => path.join(root, "home", ".automa", "server");
     const npmCalls = async () => (await calls()).split("\n").filter((line) => line.startsWith("npm install")).length;
@@ -950,6 +989,54 @@ describe("the automa command's backup and restore", () => {
         return false;
       }
     };
+
+    it("removes the packages it unpacked once the new server is in place, and keeps them after a failed update", async () => {
+      await installAutoma();
+      // automa update unpacks the bundle in Termux's temporary folder and runs it from there.
+      const unpacked = path.join(root, "tmp", "automa-server");
+      const unpack = async (version: string) => {
+        await rm(unpacked, { recursive: true, force: true });
+        await cp(path.join(root, "bundle"), unpacked, { recursive: true });
+        await writeFile(path.join(unpacked, "VERSION"), `${version}\n`);
+      };
+      await unpack("9.9.10");
+      const done = await runFile(path.join(unpacked, "install.sh"), [], { env: { AUTOMA_INSTALL_NO_START: "1", AUTOMA_NPM_RETRY_WAIT: "0" } });
+      expect(done.code, done.out).toBe(0);
+      expect(await readFile(path.join(serverDir(), ".automa-version"), "utf8")).toBe("9.9.10\n");
+      const left = await readdir(unpacked);
+      expect(left).not.toContain("packages");
+      expect(left).not.toContain("tarballs");
+      expect(left).toContain("install.sh");
+
+      // A download that keeps failing: the packages stay for the next try, the tarballs (made again each run) go.
+      await unpack("9.9.11");
+      await fake("npm", `echo "npm error code ETIMEDOUT" >&2; exit 1`);
+      const failed = await runFile(path.join(unpacked, "install.sh"), [], { env: { AUTOMA_INSTALL_NO_START: "1", AUTOMA_NPM_RETRY_WAIT: "0" } });
+      expect(failed.code).toBe(1);
+      expect(await readdir(unpacked)).toContain("packages");
+      expect(await readdir(unpacked)).not.toContain("tarballs");
+      // A folder of someone's own keeps its packages even after a good install.
+      expect(await readdir(path.join(root, "bundle"))).toContain("packages");
+    }, 60_000);
+
+    it("marks the update as running while it changes the server files, and clears the mark however it ends", async () => {
+      const marker = path.join(root, "home", ".automa", "install.pid");
+      // The download fails every time: the update ends early, and its mark goes with it.
+      const failed = await updateWithFailingDownloads(3);
+      expect(failed.code).toBe(1);
+      await expect(stat(marker)).rejects.toThrow();
+      // npm (the slow part of an update) reports the mark it finds while it works.
+      await fake("npm", [
+        `echo "mark $(cat "${marker}" 2>/dev/null)" >> "${root}/calls.log"`,
+        `while [ $# -gt 0 ]; do [ "$1" = --prefix ] && dir="$2"; shift; done; mkdir -p "$dir/node_modules/paperclipai/dist"; touch "$dir/node_modules/paperclipai/dist/index.js"`,
+      ].join("\n"));
+      const done = await runFile(path.join(root, "bundle", "install.sh"), [], { env: { AUTOMA_INSTALL_NO_START: "1", AUTOMA_NPM_RETRY_WAIT: "0" } });
+      expect(done.code, done.out).toBe(0);
+      const marks = (await calls()).split("\n").filter((line) => line.startsWith("mark "));
+      // The installer's process id and its start time (a process id alone can later belong to another program).
+      expect(marks[0]).toMatch(/^mark \d+ \d+$/);
+      await expect(stat(marker)).rejects.toThrow();
+    }, 60_000);
 
     it("leaves the old server installed and running when the download keeps failing", async () => {
       await fake("termux-wake-lock", `echo "termux-wake-lock" >> "${root}/calls.log"`);
@@ -1374,6 +1461,40 @@ describe("the automa command's backup and restore", () => {
       expect(await ended).toBe(0);
       expect(Date.now() - started).toBeLessThan(10_000);
       expect(await serverStarts()).toHaveLength(6);
+    }, 60_000);
+
+    it("lets the phone sleep again after Ctrl+C, and keeps it awake while another Automa still answers", async () => {
+      await installAutoma();
+      await fake("termux-wake-lock", `echo "termux-wake-lock" >> "${root}/calls.log"`);
+      await fake("termux-wake-unlock", `echo "termux-wake-unlock" >> "${root}/calls.log"`);
+      await writeFile(path.join(root, "server-blocks"), "");
+      const wakeCalls = async () => (await calls()).split("\n").filter((line) => line.startsWith("termux-wake"));
+      const first = supervise(["run"], { AUTOMA_NO_APP: "1" });
+      await vi.waitFor(async () => expect(await serverStarts()).toHaveLength(1), { timeout: 30_000, interval: 100 });
+      first.child.kill("SIGINT");
+      expect(await first.ended).toBe(0);
+      expect(await wakeCalls()).toEqual(["termux-wake-lock", "termux-wake-unlock"]);
+
+      // Once this one's server has stopped, another Automa still answers on the port: the phone stays awake for it.
+      await writeFile(path.join(root, "calls.log"), "");
+      const second = supervise(["run"], { AUTOMA_NO_APP: "1" });
+      await vi.waitFor(async () => expect(await serverStarts()).toHaveLength(1), { timeout: 30_000, interval: 100 });
+      await writeFile(path.join(root, "server-up"), "");
+      second.child.kill("SIGINT");
+      expect(await second.ended).toBe(0);
+      expect(await wakeCalls()).toEqual(["termux-wake-lock"]);
+    }, 60_000);
+
+    it("starts the server again when something outside Automa stopped it (the server then ends with 143)", async () => {
+      await installAutoma();
+      // The first start ends as the server does under the launcher when it gets a TERM it was not sent by
+      // automa stop; the second ends cleanly (0), which the launcher reads as Automa finished.
+      await writeFile(path.join(root, "server-exits"), "143\n");
+      const ran = await runFile(automa(), ["run"], { env: { AUTOMA_RESTART_WAIT: "0" } });
+      expect(ran.out).toContain("Automa stopped: something outside Automa stopped it (signal 15)");
+      expect(ran.out).toContain("Starting it again in 0 seconds...");
+      expect(await serverStarts()).toHaveLength(2);
+      expect(ran.code).toBe(0);
     }, 60_000);
 
     // A phone that runs out of memory freezes its whole screen. The server's
@@ -1999,6 +2120,16 @@ describe("the automa command's backup and restore", () => {
         expect(current.out).not.toContain("Automa needs Node.js");
       }, 60_000);
 
+      it("finds what went wrong near the top of a long log", async () => {
+        await installAutoma();
+        await phone();
+        // The error, then 299 long lines: the 300 lines read are far more than a pipe holds.
+        const filler = Array.from({ length: 299 }, (_, index) => `${index} ${"x".repeat(400)}`);
+        await writeFile(path.join(automaHome(), "server.log"), ["Error: listen EADDRINUSE: address already in use 127.0.0.1:3100", ...filler].join("\n") + "\n");
+        const result = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
+        expect(result.out).toContain("The log says: port 3100 was taken by something else.");
+      }, 60_000);
+
       it("reads the logs before freeing space, and never touches backups", async () => {
         await installAutoma();
         await phone({ availableKb: 100_000 });
@@ -2028,6 +2159,75 @@ describe("the automa command's backup and restore", () => {
         expect(result.out).toMatch(/Now 597 MB free \(an update needs about 30\d MB\)\./);
         expect(await calls()).toContain("apt-get clean");
         await expect(stat(path.join(root, "home", ".npm", "_cacache", "tmp"))).rejects.toThrow();
+      }, 60_000);
+
+      it("leaves an update's files alone while the update runs, and clears them once it is gone", async () => {
+        await installAutoma();
+        await phone({ availableKb: 100_000 });
+        const server = path.join(automaHome(), "server");
+        const unpacked = path.join(root, "tmp", "automa-server");
+        // An update in the middle of its work: the new server being prepared, and the folder it runs from.
+        await cp(server, `${server}.next`, { recursive: true });
+        await mkdir(unpacked, { recursive: true });
+        await writeFile(path.join(unpacked, "install.sh"), "");
+        // Leftovers count as abandoned at once here: only the running update keeps them.
+        const env = { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health", AUTOMA_LEFTOVER_MINUTES: "0" };
+        const update = spawn("sleep", ["60"], { stdio: "ignore" });
+        const ended = new Promise((resolve) => update.on("exit", resolve));
+        try {
+          const started = (await readFile(`/proc/${update.pid}/stat`, "utf8")).split(") ")[1]!.split(" ")[19];
+          // A process id that now belongs to another program (this one, started at another time) does not count.
+          await writeFile(path.join(automaHome(), "install.pid"), `${process.pid} 1\n`);
+          const reused = await troubleshoot([], { ...env, AUTOMA_UPDATE_HEADROOM_MB: "300" });
+          expect(reused.out).not.toContain("An install or update of Automa is running");
+          await cp(server, `${server}.next`, { recursive: true });
+          await mkdir(unpacked, { recursive: true });
+          await writeFile(path.join(automaHome(), "install.pid"), `${update.pid} ${started}\n`);
+          const during = await troubleshoot([], env);
+          expect(during.out).toContain(`An install or update of Automa is running (process ${update.pid})`);
+          expect(during.out).not.toContain("left by an update");
+          await expect(stat(`${server}.next`)).resolves.toBeTruthy();
+          await expect(stat(unpacked)).resolves.toBeTruthy();
+        } finally {
+          update.kill("SIGKILL");
+          await ended;
+        }
+        // The update is gone (Android ended it): what it left goes when room is short.
+        const after = await troubleshoot([], env);
+        expect(after.out).not.toContain("An install or update of Automa is running");
+        expect(after.out).toContain(`Removed ${server}.next, left by an update`);
+        expect(after.out).toContain(`Removed ${unpacked}, left by an update`);
+        await expect(stat(`${server}.next`)).rejects.toThrow();
+        await expect(stat(unpacked)).rejects.toThrow();
+      }, 60_000);
+
+      it("keeps the only server there is when an update stopped halfway, even with storage nearly gone", async () => {
+        await installAutoma();
+        await phone({ availableKb: 100_000 });
+        const server = path.join(automaHome(), "server");
+        await rename(server, `${server}.prev`);
+        // Untouched for days, by its dates.
+        const old = new Date("2026-01-01T00:00:00Z");
+        await utimes(`${server}.prev`, old, old);
+        const result = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health", AUTOMA_LEFTOVER_MINUTES: "0" });
+        expect(result.out).not.toContain("left by an update");
+        expect(result.out).toContain("Fixed: An update stopped halfway; the server from before it is back in place.");
+        await expect(stat(path.join(server, "node_modules", "paperclipai", "dist", "index.js"))).resolves.toBeTruthy();
+      }, 60_000);
+
+      it("judges an update's leftovers by when their files were written here, not by the dates cp -a keeps", async () => {
+        await installAutoma();
+        await phone({ availableKb: 100_000 });
+        const server = path.join(automaHome(), "server");
+        // A copy made a moment ago with cp -a carries the first install's dates.
+        await cp(server, `${server}.next`, { recursive: true });
+        const old = new Date("2026-01-01T00:00:00Z");
+        for (const entry of ["", "node_modules", "node_modules/paperclipai", "node_modules/paperclipai/dist", "node_modules/paperclipai/dist/index.js"]) {
+          await utimes(path.join(`${server}.next`, entry), old, old);
+        }
+        const result = await troubleshoot([], { AUTOMA_HEALTH_URL: "http://127.0.0.1:9/api/health" });
+        expect(result.out).not.toContain(`Removed ${server}.next`);
+        await expect(stat(path.join(`${server}.next`, "node_modules", "paperclipai", "dist", "index.js"))).resolves.toBeTruthy();
       }, 60_000);
 
       it("says when the room left is not enough for an update, with what an update needs", async () => {
@@ -2211,7 +2411,7 @@ describe("the automa command's backup and restore", () => {
           `  "/system/bin/device_config put activity_manager max_phantom_processes 2147483647") touch "${root}/max-phantom";;`,
           `  "/system/bin/device_config get activity_manager max_phantom_processes") if [ -f "${root}/max-phantom" ]; then echo 2147483647; else echo null; fi;;`,
           `  "dumpsys deviceidle whitelist +com.termux") touch "${root}/termux-allowed"; echo "Added: com.termux";;`,
-          `  "dumpsys deviceidle whitelist") echo "system-excidle,com.android.shell,2000"; [ -f "${root}/termux-allowed" ] && echo "user,com.termux,10234";;`,
+          `  "dumpsys deviceidle whitelist") echo "system-excidle,com.android.shell,2000"; [ -f "${root}/termux-allowed" ] && echo "user,com.termux,10234"; [ -f "${root}/long-whitelist" ] && for i in $(seq 1 6000); do echo "system,com.example.preinstalled.app$i,1$i"; done;;`,
           `esac`,
           `exit 0`,
         ].join("\n"));
@@ -2240,6 +2440,17 @@ describe("the automa command's backup and restore", () => {
         const after = await runFile(automa(), ["keep-alive", "--check"]);
         expect(after.code).toBe(0);
         expect(after.out).toContain("Done before:");
+      }, 60_000);
+
+      it("finds Termux on a long battery list, near its top", async () => {
+        await installAutoma();
+        await phone(34);
+        // Far more than a pipe holds: grep -q stopping at the first line used to break the writer, and the check with it.
+        await writeFile(path.join(root, "long-whitelist"), "");
+        const result = await runFile(automa(), ["keep-alive"]);
+        expect(result.code, result.out).toBe(0);
+        expect(result.out).toContain("Battery optimisation is off for Termux");
+        expect(result.out).not.toContain("Could not take Termux off battery optimisation");
       }, 60_000);
 
       it("uses device_config on Android 12, which has no switch", async () => {
