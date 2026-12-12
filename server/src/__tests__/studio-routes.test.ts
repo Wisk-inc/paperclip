@@ -570,6 +570,39 @@ describe("Studio preview", () => {
   });
 });
 
+describe("Studio preview pages in folders", () => {
+  let site: Server;
+  beforeAll(async () => {
+    // A website with a page at the top and one in a folder, each loading a neighbour by a relative name.
+    site = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end('<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body>page</body></html>');
+    });
+    await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", () => resolve()));
+  });
+  afterAll(async () => {
+    await new Promise<void>((resolve) => site.close(() => resolve()));
+  });
+
+  it("resolve their relative links against their own folder, as without Automa in between", async () => {
+    const token = "preview-token-folders12345";
+    const runtime = runner.studioRuntime("preview-folders");
+    runtime.previewToken = token;
+    runtime.state = { ...runtime.state, status: "running", port: (site.address() as AddressInfo).port };
+    const app = createApp({ type: "none", source: "none" });
+    const baseOf = async (path: string) => /<base href="([^"]*)">/.exec((await request(app).get(`/api/studio-preview/${token}${path}`)).text)?.[1];
+    expect(await baseOf("/")).toBe(`/api/studio-preview/${token}/`);
+    expect(await baseOf("/docs/guide.html")).toBe(`/api/studio-preview/${token}/docs/`);
+    expect(await baseOf("/docs/")).toBe(`/api/studio-preview/${token}/docs/`);
+    expect(await baseOf("/docs/guide.html?tab=2")).toBe(`/api/studio-preview/${token}/docs/`);
+    runtime.state = { ...runtime.state, status: "stopped", port: null };
+  });
+
+  it("can't end the attribute, whatever the address says", () => {
+    expect(routes.previewBaseHref("/api/studio-preview/t/", '/a"><script>x</script>/b.html')).toBe("/api/studio-preview/t/a%22%3E%3Cscript%3Ex%3C/script%3E/");
+  });
+});
+
 describe("Studio preview addresses and downloads", () => {
   let echo: Server;
   let video: Server;

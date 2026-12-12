@@ -1280,6 +1280,20 @@ export function injectIntoPreviewHtml(html: string, tags: string): string {
 }
 
 /**
+ * The <base> a previewed page gets: the preview's copy of the folder of the
+ * page asked for, the address the browser would resolve the page's relative
+ * links against without Automa in between. Every page got the preview's
+ * root, so a page in a folder (docs/page.html) loaded its neighbours
+ * (style.css) from the root instead.
+ */
+export function previewBaseHref(prefix: string, upstreamPath: string): string {
+  const pathOnly = upstreamPath.split(/[?#]/)[0] || "/";
+  const folder = pathOnly.slice(0, pathOnly.lastIndexOf("/") + 1).replace(/^\/+/, "");
+  // Written into an HTML attribute: nothing in it may end the attribute or the tag.
+  return `${prefix}${folder}`.replace(/["'<>\s]/g, (char) => encodeURIComponent(char));
+}
+
+/**
  * The path and query a preview request asks the app for: everything after
  * `/studio-preview/<token>`, exactly as the browser sent it. Express hands
  * the route its path already decoded, and sending that on turned "%20" into
@@ -1568,7 +1582,8 @@ export function studioPublicRoutes(db: Db) {
           // Root-relative links ("/style.css") point back into the preview.
           html = html.replace(/(\s(?:src|href|action)=["'])\/(?!\/)/gi, `$1${prefix}`);
           res.writeHead(upstreamRes.statusCode ?? 200, outHeaders);
-          res.end(injectIntoPreviewHtml(html, `${/<base\s/i.test(html) ? "" : `<base href="${prefix}">`}${PREVIEW_STORAGE_SHIM}${PREVIEW_PROBE_SCRIPT}`));
+          const base = /<base\s/i.test(html) ? "" : `<base href="${previewBaseHref(prefix, previewUpstreamPath(req.originalUrl))}">`;
+          res.end(injectIntoPreviewHtml(html, `${base}${PREVIEW_STORAGE_SHIM}${PREVIEW_PROBE_SCRIPT}`));
         });
       },
     );
