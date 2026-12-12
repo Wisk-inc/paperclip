@@ -48,6 +48,7 @@ import { logger } from "./middleware/logger.js";
 import { moanKnowledge } from "./services/moan/index.js";
 import { runStartupStep, setStartupRecoveryPhase } from "./startup-recovery-state.js";
 import { NORMAL_RESTART_EXIT_CODE, restartOnce, safeModeReasonFromEnv, startedByAutomaLauncher } from "./safe-mode.js";
+import { createStopper } from "./stop-signals.js";
 import {
   assertListenPortKeepsAppKeySafe,
   StartupRefusalError,
@@ -2234,17 +2235,18 @@ async function startServerWithDatabaseTeardown(
 
     if (exitProcess) process.exit(exitCode);
   };
+  // One clean stop whatever asks for it (stop-signals.ts): a second signal
+  // used to kill the server in the middle of this one.
+  const stopper = createStopper({
+    run: shutdown,
+    forceExit: () => process.exit(130),
+    onRepeat: (signal, interrupts) =>
+      logger.warn({ signal, interrupts }, interrupts >= 3 ? "Stopping now, without finishing the clean stop" : "Already stopping; this one waits for the clean stop under way (Ctrl-C three times stops at once)"),
+  });
   // "Restart normally" on a safe start's banner: the same clean stop as a
   // signal, ending with the code the automa launcher starts it again on (once).
   requestNormalRestartNow = restartOnce(() => {
-    void shutdown("SIGTERM", true, NORMAL_RESTART_EXIT_CODE);
-  });
-
-  process.once("SIGINT", () => {
-    void shutdown("SIGINT", true);
-  });
-  process.once("SIGTERM", () => {
-    void shutdown("SIGTERM", true);
+    void stopper.stop("SIGTERM", true, NORMAL_RESTART_EXIT_CODE);
   });
 
   return {
@@ -2253,7 +2255,7 @@ async function startServerWithDatabaseTeardown(
     listenPort,
     apiUrl: configuredApiUrl,
     databaseUrl: activeDatabaseConnectionString,
-    shutdown: (signal = "SIGTERM") => shutdown(signal, false),
+    shutdown: (signal = "SIGTERM") => stopper.stop(signal, false),
   };
   } catch (error) {
     if (startupListenerBound) {
