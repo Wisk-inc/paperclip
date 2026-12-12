@@ -389,10 +389,12 @@ export function studioService(db: Db) {
 
   async function join(code: string, name: string) {
     const normalized = normalizeShareCode(code);
-    if (normalized.length < 6) throw badRequest("Check the code and try again");
+    // Only these count as wrong codes for the join limiter; a name problem doesn't.
+    const wrongCode = { code: "studio_share_code_wrong" };
+    if (normalized.length < 6) throw badRequest("Check the code and try again", wrongCode);
     const [workspace] = await db.select().from(studioWorkspaces).where(eq(studioWorkspaces.shareCode, normalized)).limit(1);
-    if (!workspace || !workspace.shareEnabled || workspace.archivedAt) throw notFound("No shared project has that code (or sharing was turned off)");
-    if (isShareExpired(workspace)) throw notFound("This code has expired. Ask for a new one.");
+    if (!workspace || !workspace.shareEnabled || workspace.archivedAt) throw notFound("No shared project has that code (or sharing was turned off)", wrongCode);
+    if (isShareExpired(workspace)) throw notFound("This code has expired. Ask for a new one.", wrongCode);
     const existing = await db
       .select({ id: studioCollaborators.id, displayName: studioCollaborators.displayName, status: studioCollaborators.status })
       .from(studioCollaborators)

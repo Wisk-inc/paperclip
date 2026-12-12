@@ -690,11 +690,17 @@ describe("Studio join limiter", () => {
     const refused = limiter.check("a");
     expect(refused.allowed).toBe(false);
     expect(refused.retryAfterSeconds).toBe(60);
+    expect(refused.reason).toBe("yours");
     expect(limiter.check("b").allowed).toBe(true);
     limiter.recordFailure("b");
     limiter.recordFailure("b");
-    // Five failures in total: a third client is refused too, until the oldest ages out.
-    expect(limiter.check("c").allowed).toBe(false);
+    // Five failures in total: a client with wrong codes of its own is refused
+    // too, until the oldest ages out, and told it is everyone's limit…
+    expect(limiter.check("b")).toMatchObject({ allowed: false, reason: "everyone" });
+    // …while one with none still gets its one try (the person typing the code they were given).
+    expect(limiter.check("c")).toMatchObject({ allowed: true, reason: null });
+    limiter.recordFailure("c");
+    expect(limiter.check("c")).toMatchObject({ allowed: false, reason: "everyone" });
     now += 61_000;
     expect(limiter.check("c").allowed).toBe(true);
     expect(limiter.check("a").allowed).toBe(true);

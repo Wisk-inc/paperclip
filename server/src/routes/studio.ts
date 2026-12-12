@@ -1379,13 +1379,18 @@ export function studioPublicRoutes(db: Db) {
     const gate = joinLimiter.check(limiterKey);
     if (!gate.allowed) {
       res.set("Retry-After", String(gate.retryAfterSeconds));
-      throw tooManyRequests(`Too many tries. Wait ${gate.retryAfterSeconds} seconds and check the code.`);
+      throw tooManyRequests(
+        gate.reason === "everyone"
+          ? `Many wrong codes were tried here just now. Wait ${gate.retryAfterSeconds} seconds, then try again.`
+          : `Too many wrong codes. Wait ${gate.retryAfterSeconds} seconds and check the code.`,
+      );
     }
     let joined: Awaited<ReturnType<typeof svc.join>>;
     try {
       joined = await svc.join(req.body.code, req.body.name);
     } catch (error) {
-      joinLimiter.recordFailure(limiterKey);
+      // A wrong or expired code counts; a name problem (taken, empty) doesn't.
+      if ((error as { details?: { code?: string } }).details?.code === "studio_share_code_wrong") joinLimiter.recordFailure(limiterKey);
       throw error;
     }
     joinLimiter.recordSuccess(limiterKey);

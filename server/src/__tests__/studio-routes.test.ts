@@ -39,6 +39,7 @@ const svc = vi.hoisted(() => ({
   resolveChangeRequest: vi.fn(),
   reopenChangeRequest: vi.fn(async () => undefined),
   createChangeRequest: vi.fn(async (input: { files: unknown[] }) => ({ id: "change-1", status: "open", authorName: "Sam", files: input.files })),
+  join: vi.fn(),
   guestSharedBytes: vi.fn(async (_workspaceId: string, _collaboratorId?: string) => 0),
   openChangeCount: vi.fn(async (_workspaceId: string, _collaboratorId: string) => 0),
   removeCollaborator: vi.fn(),
@@ -259,6 +260,28 @@ describe("Studio uploads over a limit", () => {
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('Send the files in the "files" field.');
     expect(await readdir(uploadTmp)).toEqual([]);
+  });
+});
+
+describe("Joining with a share code", () => {
+  const join = (app: ReturnType<typeof createApp>, from: string) =>
+    request(app).post("/api/studio-guest/join").set("cf-connecting-ip", from).send({ code: "ABCD2345", name: "Sam" });
+
+  it("doesn't count a taken name as a wrong code", async () => {
+    const app = createApp({ type: "none", source: "none" });
+    svc.join.mockReset().mockRejectedValue(conflict("That name is already taken in this project. Pick another one."));
+    for (let tries = 0; tries < 15; tries += 1) expect((await join(app, "198.51.100.7")).status).toBe(409);
+  });
+
+  it("slows down wrong codes, saying so", async () => {
+    const app = createApp({ type: "none", source: "none" });
+    const { notFound } = await import("../errors.js");
+    svc.join.mockReset().mockRejectedValue(notFound("No shared project has that code (or sharing was turned off)", { code: "studio_share_code_wrong" }));
+    for (let tries = 0; tries < 10; tries += 1) expect((await join(app, "198.51.100.8")).status).toBe(404);
+    const refused = await join(app, "198.51.100.8");
+    expect(refused.status).toBe(429);
+    expect(refused.body.error).toMatch(/^Too many wrong codes\. Wait \d+ seconds and check the code\.$/);
+    expect(refused.headers["retry-after"]).toMatch(/^\d+$/);
   });
 });
 

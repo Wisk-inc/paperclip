@@ -17,6 +17,8 @@ export interface AttemptGate {
   allowed: boolean;
   /** Seconds until a refused client may try again. */
   retryAfterSeconds: number;
+  /** Why it was refused: this client's own wrong codes, or everyone's together. */
+  reason: "yours" | "everyone" | null;
 }
 
 export class AttemptLimiter {
@@ -33,12 +35,18 @@ export class AttemptLimiter {
     const everyone = this.prune(TOTAL_KEY, now);
     // Forget idle clients so the map never grows without bound.
     if (mine.length === 0) this.failures.delete(key);
-    if (mine.length < this.options.perKey && everyone.length < this.options.total) return { allowed: true, retryAfterSeconds: 0 };
-    const oldest = Math.min(
-      mine.length >= this.options.perKey ? mine[0]! : Number.POSITIVE_INFINITY,
-      everyone.length >= this.options.total ? everyone[0]! : Number.POSITIVE_INFINITY,
-    );
-    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((oldest + this.options.windowMs - now) / 1000)) };
+    const yoursFull = mine.length >= this.options.perKey;
+    // Everyone's limit reached: a client with no wrong code of its own still
+    // gets its one try. Many wrong codes from elsewhere locked every share
+    // code for everyone, the person typing the code they were just given too.
+    const everyoneFull = everyone.length >= this.options.total && mine.length > 0;
+    if (!yoursFull && !everyoneFull) return { allowed: true, retryAfterSeconds: 0, reason: null };
+    const oldest = Math.min(yoursFull ? mine[0]! : Number.POSITIVE_INFINITY, everyoneFull ? everyone[0]! : Number.POSITIVE_INFINITY);
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((oldest + this.options.windowMs - now) / 1000)),
+      reason: yoursFull ? "yours" : "everyone",
+    };
   }
 
   recordFailure(key: string) {
