@@ -38,6 +38,11 @@ export function studioRoot(): string {
   return override ? path.resolve(override) : path.resolve(resolvePaperclipInstanceRoot(), "studio");
 }
 
+/** The folder that holds all of one organization's projects. */
+export function studioCompanyDir(companyId: string) {
+  return path.join(studioRoot(), safeSegment(companyId));
+}
+
 /** Where one workspace keeps its project files and its own bookkeeping. */
 export function studioWorkspaceDirs(companyId: string, workspaceId: string) {
   const base = path.join(studioRoot(), safeSegment(companyId), safeSegment(workspaceId));

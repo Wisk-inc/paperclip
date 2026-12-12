@@ -1384,6 +1384,12 @@ export function companyRoutes(db: Db, storage?: StorageService, options?: Compan
       res.status(404).json({ error: "Company not found" });
       return;
     }
+    // Its App Studio projects' rows went with it; what they still ran and
+    // their files on the disk go now. Loaded here: only a deletion needs it.
+    const { endStudioForDeletedCompany } = await import("../services/studio/company-cleanup.js");
+    await endStudioForDeletedCompany(companyId).catch((error: unknown) =>
+      logger.warn({ err: error, companyId }, "ending a deleted organization's App Studio projects failed"),
+    );
     res.json({ ok: true });
   });
 

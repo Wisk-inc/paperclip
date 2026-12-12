@@ -58,6 +58,7 @@ import {
   studioWorkspaceDirs,
   writeStudioFile,
 } from "../services/studio/files.js";
+import { deletingWorkspaces, startingAssistant } from "../services/studio/project-guards.js";
 import { studioService } from "../services/studio/service.js";
 import { studioModelUsage, studioUsageRecorder } from "../services/studio/usage.js";
 import { disposeStudioRuntime, existingStudioRuntime, stopAllStudioRuntimes, studioRuntime, studioRuntimeByPreviewToken } from "../services/studio/runner.js";
@@ -392,9 +393,6 @@ export function studioRoutes(
   // Studio spend counts toward the budget like an agent's, and crossing the
   // hard-stop stops agent work the same way.
   const studioUsage = studioUsageRecorder(db, budgetHooks);
-  const startingAssistant = new Set<string>();
-  /** Projects being deleted: a message still on its way in starts no turn in one. */
-  const deletingWorkspaces = new Set<string>();
 
   async function assertStudioAiAllowed(companyId: string) {
     const block = await budgets.getCompanyInvocationBlock(companyId);

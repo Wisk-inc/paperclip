@@ -46,6 +46,7 @@ const mockFeedbackService = vi.hoisted(() => ({
 }));
 
 const mockLogActivity = vi.hoisted(() => vi.fn());
+const mockEndStudioForDeletedCompany = vi.hoisted(() => vi.fn(async () => undefined));
 
 function registerCompanyRouteMocks() {
   vi.doMock("../services/index.js", () => ({
@@ -58,6 +59,7 @@ function registerCompanyRouteMocks() {
     feedbackService: () => mockFeedbackService,
     logActivity: mockLogActivity,
   }));
+  vi.doMock("../services/studio/company-cleanup.js", () => ({ endStudioForDeletedCompany: mockEndStudioForDeletedCompany }));
 }
 
 let appImportCounter = 0;
@@ -448,6 +450,8 @@ describe.sequential("company route cross-company authorization", () => {
     }));
     await request(ownerApp).delete(`/api/companies/${companyBId}`).expect(200);
     expect(mockCompanyService.remove).toHaveBeenCalledWith(companyBId);
+    // Its App Studio projects stop running and their files go with it.
+    expect(mockEndStudioForDeletedCompany).toHaveBeenCalledWith(companyBId);
 
     vi.clearAllMocks();
     resetMockDefaults();
@@ -474,5 +478,6 @@ describe.sequential("company route cross-company authorization", () => {
     expect(refused.status).toBe(403);
     expect(refused.body.error).toContain("turned off on this server");
     expect(mockCompanyService.remove).not.toHaveBeenCalled();
+    expect(mockEndStudioForDeletedCompany).not.toHaveBeenCalled();
   });
 });
