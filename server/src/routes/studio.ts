@@ -52,6 +52,7 @@ import {
   moveStudioEntry,
   normalizeStudioPath,
   readStudioFile,
+  moveUploadedFile,
   resolveInside,
   sameFileContent,
   saveUploadedFile,
@@ -102,7 +103,29 @@ const CHAT_ATTACHMENT: UploadLimits = { field: "file", maxFileBytes: 25 * 1024 *
 // files at once were held in the server's memory, which a phone can't spare.
 // Browsers send file names as UTF-8.
 const upload = multer({ dest: os.tmpdir(), defParamCharset: "utf8", limits: { fileSize: PROJECT_UPLOAD.maxFileBytes, files: PROJECT_UPLOAD.maxFiles } });
-const attachmentUpload = multer({ storage: multer.memoryStorage(), defParamCharset: "utf8", limits: { fileSize: CHAT_ATTACHMENT.maxFileBytes, files: CHAT_ATTACHMENT.maxFiles } });
+// Chat files go to temporary files too: each one was held in memory, and
+// a collaborator could send many at once.
+const attachmentUpload = multer({ dest: os.tmpdir(), defParamCharset: "utf8", limits: { fileSize: CHAT_ATTACHMENT.maxFileBytes, files: CHAT_ATTACHMENT.maxFiles } });
+
+/**
+ * What a collaborator may leave on the owner's device. Files shared in the
+ * chat stay on its disk and changes wait in its database, so a guest (or a
+ * share code that got around) could fill them without end.
+ */
+export const GUEST_LIMITS = {
+  /** Shared files, per collaborator per project. */
+  sharedBytesPerGuest: 100 * 1024 * 1024,
+  /** Shared files of all collaborators of one project. */
+  sharedBytesPerProject: 500 * 1024 * 1024,
+  /** Changes waiting for the owner, per collaborator. */
+  openChangesPerGuest: 10,
+  /** Chat messages per collaborator per minute. */
+  messagesPerMinute: 30,
+} as const;
+
+function megabytes(bytes: number) {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
 
 /** An upload over a limit, as the sender's mistake it is, in plain words with the limit. */
 function uploadRefusal(error: multer.MulterError, limits: UploadLimits) {
@@ -259,8 +282,13 @@ async function saveAttachment(workspace: WorkspaceRow, file: Express.Multer.File
   // At most 200 bytes: a file name may have 255, and one character can take four.
   const cut = Buffer.from(path.basename(file.originalname || "file").replace(/[\0/\\]/g, "_")).subarray(0, 200).toString("utf8");
   const name = cut.replace(/\uFFFD+$/, "") || "file";
-  await fs.writeFile(path.join(dir, name), file.buffer);
+  await moveUploadedFile(file.path, path.join(dir, name));
   return { id, name, size: file.size, contentType: file.mimetype || null };
+}
+
+/** Removes a chat upload's temporary file when it was not moved into the project (refused, or an error). */
+async function dropUploadedTemp(file: Express.Multer.File | undefined) {
+  if (file?.path) await fs.rm(file.path, { force: true }).catch(() => undefined);
 }
 
 async function attachmentPath(workspace: WorkspaceRow, attachmentId: string) {
@@ -960,18 +988,22 @@ export function studioRoutes(
   router.post("/studio/workspaces/:id/messages", async (req, res) => {
     const workspace = await workspaceFor(req);
     await readMultipart(attachmentUpload.single(CHAT_ATTACHMENT.field), req, res, CHAT_ATTACHMENT);
-    const parsed = postStudioMessageSchema.safeParse({ body: typeof req.body?.body === "string" ? req.body.body : "" });
-    if (!parsed.success) throw badRequest("Message is too long");
-    const attachment = req.file ? await saveAttachment(workspace, req.file) : null;
-    const message = await svc.postMessage({
-      workspace,
-      authorType: "owner",
-      authorName: await ownerName(req.actor.userId),
-      body: parsed.data.body,
-      attachment,
-    });
-    studioHub.broadcast(workspace.id, { type: "chat", message });
-    res.status(201).json({ message });
+    try {
+      const parsed = postStudioMessageSchema.safeParse({ body: typeof req.body?.body === "string" ? req.body.body : "" });
+      if (!parsed.success) throw badRequest("Message is too long");
+      const attachment = req.file ? await saveAttachment(workspace, req.file) : null;
+      const message = await svc.postMessage({
+        workspace,
+        authorType: "owner",
+        authorName: await ownerName(req.actor.userId),
+        body: parsed.data.body,
+        attachment,
+      });
+      studioHub.broadcast(workspace.id, { type: "chat", message });
+      res.status(201).json({ message });
+    } finally {
+      await dropUploadedTemp(req.file);
+    }
   });
 
   router.get("/studio/workspaces/:id/shared/:attachmentId", async (req, res) => {
@@ -1286,9 +1318,30 @@ const PREVIEW_DROPPED_RESPONSE_HEADERS = new Set([
  * they got from a share code) and the running app's preview (with its
  * per-run random path). Mounted before the board-only middleware.
  */
+/** At most `limit` events per key in any `windowMs`. */
+function slidingWindow(limit: number, windowMs: number) {
+  const times = new Map<string, number[]>();
+  return {
+    allow(key: string) {
+      const now = Date.now();
+      const recent = (times.get(key) ?? []).filter((at) => now - at < windowMs);
+      const allowed = recent.length < limit;
+      if (allowed) recent.push(now);
+      times.set(key, recent);
+      if (times.size > 10_000) {
+        for (const [other, at] of times) if (at.every((time) => now - time >= windowMs)) times.delete(other);
+      }
+      return allowed;
+    },
+  };
+}
+
 export function studioPublicRoutes(db: Db) {
   const router = Router();
   const svc = studioService(db);
+  /** Collaborators with a message (and its file) on its way in. */
+  const guestsUploading = new Set<string>();
+  const guestMessages = slidingWindow(GUEST_LIMITS.messagesPerMinute, 60_000);
 
   async function guestFor(req: Request) {
     const token = (req.header("x-studio-guest") ?? (typeof req.query.token === "string" ? req.query.token : "")).trim();
@@ -1374,20 +1427,42 @@ export function studioPublicRoutes(db: Db) {
 
   router.post("/studio-guest/messages", async (req, res) => {
     const guest = await guestFor(req);
-    await readMultipart(attachmentUpload.single(CHAT_ATTACHMENT.field), req, res, CHAT_ATTACHMENT);
-    const parsed = postStudioMessageSchema.safeParse({ body: typeof req.body?.body === "string" ? req.body.body : "" });
-    if (!parsed.success) throw badRequest("Message is too long");
-    const attachment = req.file ? await saveAttachment(guest.workspace, req.file) : null;
-    const message = await svc.postMessage({
-      workspace: guest.workspace,
-      authorType: "guest",
-      authorName: guest.collaborator.displayName,
-      collaboratorId: guest.collaborator.id,
-      body: parsed.data.body,
-      attachment,
-    });
-    studioHub.broadcast(guest.workspace.id, { type: "chat", message });
-    res.status(201).json({ message });
+    const who = guest.collaborator.id;
+    if (!guestMessages.allow(who)) throw tooManyRequests("You are sending messages very fast. Wait a moment, then send again.");
+    // One file at a time: what a collaborator sends lands on the owner's disk before it is checked.
+    if (guestsUploading.has(who)) throw tooManyRequests("Wait until your other message has been sent.");
+    guestsUploading.add(who);
+    try {
+      await readMultipart(attachmentUpload.single(CHAT_ATTACHMENT.field), req, res, CHAT_ATTACHMENT);
+      try {
+        const parsed = postStudioMessageSchema.safeParse({ body: typeof req.body?.body === "string" ? req.body.body : "" });
+        if (!parsed.success) throw badRequest("Message is too long");
+        if (req.file) {
+          const [mine, everyone] = await Promise.all([svc.guestSharedBytes(guest.workspace.id, who), svc.guestSharedBytes(guest.workspace.id)]);
+          if (mine + req.file.size > GUEST_LIMITS.sharedBytesPerGuest) {
+            throw payloadTooLarge(`You can share up to ${megabytes(GUEST_LIMITS.sharedBytesPerGuest)} of files in this project, and this file would go over it.`, { code: "studio_guest_share_full" });
+          }
+          if (everyone + req.file.size > GUEST_LIMITS.sharedBytesPerProject) {
+            throw payloadTooLarge(`This project's collaborators can share up to ${megabytes(GUEST_LIMITS.sharedBytesPerProject)} of files, and this file would go over it.`, { code: "studio_guest_share_full" });
+          }
+        }
+        const attachment = req.file ? await saveAttachment(guest.workspace, req.file) : null;
+        const message = await svc.postMessage({
+          workspace: guest.workspace,
+          authorType: "guest",
+          authorName: guest.collaborator.displayName,
+          collaboratorId: who,
+          body: parsed.data.body,
+          attachment,
+        });
+        studioHub.broadcast(guest.workspace.id, { type: "chat", message });
+        res.status(201).json({ message });
+      } finally {
+        await dropUploadedTemp(req.file);
+      }
+    } finally {
+      guestsUploading.delete(who);
+    }
   });
 
   router.get("/studio-guest/shared/:attachmentId", async (req, res) => {
@@ -1404,6 +1479,9 @@ export function studioPublicRoutes(db: Db) {
 
   router.post("/studio-guest/changes", validate(createStudioChangeRequestSchema), async (req, res) => {
     const guest = await guestFor(req);
+    if ((await svc.openChangeCount(guest.workspace.id, guest.collaborator.id)) >= GUEST_LIMITS.openChangesPerGuest) {
+      throw conflict(`${GUEST_LIMITS.openChangesPerGuest} of your changes are waiting for the owner. Send more once they have looked at those.`, { code: "studio_guest_changes_full" });
+    }
     // The owner reviews the change against the file as it is right now.
     const dirs = studioWorkspaceDirs(guest.workspace.companyId, guest.workspace.id);
     const files: StudioChangeFile[] = [];

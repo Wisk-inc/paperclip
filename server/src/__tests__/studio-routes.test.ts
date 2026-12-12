@@ -39,6 +39,8 @@ const svc = vi.hoisted(() => ({
   resolveChangeRequest: vi.fn(),
   reopenChangeRequest: vi.fn(async () => undefined),
   createChangeRequest: vi.fn(async (input: { files: unknown[] }) => ({ id: "change-1", status: "open", authorName: "Sam", files: input.files })),
+  guestSharedBytes: vi.fn(async (_workspaceId: string, _collaboratorId?: string) => 0),
+  openChangeCount: vi.fn(async (_workspaceId: string, _collaboratorId: string) => 0),
   removeCollaborator: vi.fn(),
   enableShare: vi.fn(),
   disableShare: vi.fn(),
@@ -172,6 +174,8 @@ function startDownload(port: number, address: string, enough = 1): Promise<net.S
 beforeEach(() => {
   opened.length = 0;
   budget.block = null;
+  svc.guestSharedBytes.mockReset().mockResolvedValue(0);
+  svc.openChangeCount.mockReset().mockResolvedValue(0);
   assistant.runAssistantTurn.mockReset();
   assistant.stopAssistant.mockReset();
   assistant.isAssistantRunning.mockReset().mockReturnValue(false);
@@ -232,6 +236,7 @@ describe("Studio uploads over a limit", () => {
     expect(res.status).toBe(413);
     expect(res.body.error).toBe("That file is too large. A file can be up to 25 MB.");
     expect(svc.postMessage).not.toHaveBeenCalled();
+    expect(await readdir(uploadTmp)).toEqual([]);
   });
 
   it("says how many files fit in one upload, and keeps none of them", async () => {
@@ -254,6 +259,74 @@ describe("Studio uploads over a limit", () => {
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('Send the files in the "files" field.');
     expect(await readdir(uploadTmp)).toEqual([]);
+  });
+});
+
+describe("What a collaborator may leave on the owner's device", () => {
+  const MB = 1024 * 1024;
+  const sharedFolders = async () => readdir(path.join(studioDir, WORKSPACE.companyId, WORKSPACE.id, "meta", "shared")).catch(() => [] as string[]);
+  const send = (app: ReturnType<typeof createApp>, text: string, file?: Buffer) => {
+    const post = request(app).post("/api/studio-guest/messages").set("x-studio-guest", GUEST_TOKEN).field("body", text);
+    return file ? post.attach("file", file, "notes.bin") : post;
+  };
+
+  it("refuses a file that would go over their share of files, keeps nothing of it, and still takes their words", async () => {
+    const app = createApp({ type: "none", source: "none" });
+    svc.guestSharedBytes.mockImplementation(async (_workspaceId, collaboratorId) => (collaboratorId ? 100 * MB - 10 : 0));
+    svc.postMessage.mockClear();
+    const before = await sharedFolders();
+    const refused = await send(app, "here", Buffer.alloc(100, 1));
+    expect(refused.status).toBe(413);
+    expect(refused.body.error).toBe("You can share up to 100 MB of files in this project, and this file would go over it.");
+    expect(refused.body.details).toEqual({ code: "studio_guest_share_full" });
+    expect(svc.postMessage).not.toHaveBeenCalled();
+    expect(await readdir(uploadTmp)).toEqual([]);
+    expect(await sharedFolders()).toEqual(before);
+    // Words alone still go through.
+    expect((await send(app, "a message without a file")).status).toBe(201);
+  });
+
+  it("refuses a file that would go over what all collaborators of the project may share", async () => {
+    svc.guestSharedBytes.mockImplementation(async (_workspaceId, collaboratorId) => (collaboratorId ? 0 : 500 * MB));
+    const refused = await send(createApp({ type: "none", source: "none" }), "here", Buffer.alloc(1, 1));
+    expect(refused.status).toBe(413);
+    expect(refused.body.error).toBe("This project's collaborators can share up to 500 MB of files, and this file would go over it.");
+    expect(await readdir(uploadTmp)).toEqual([]);
+  });
+
+  it("takes one message with a file at a time from each collaborator", async () => {
+    const app = createApp({ type: "none", source: "none" });
+    let release!: () => void;
+    svc.guestSharedBytes.mockImplementationOnce(() => new Promise<number>((resolve) => (release = () => resolve(0))));
+    const first = send(app, "first", Buffer.alloc(10, 1)).then((res) => res);
+    for (let tries = 0; tries < 100 && !release; tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = await send(app, "second", Buffer.alloc(10, 1));
+    expect(second.status).toBe(429);
+    expect(second.body.error).toBe("Wait until your other message has been sent.");
+    release();
+    expect((await first).status).toBe(201);
+    expect((await send(app, "third", Buffer.alloc(10, 1))).status).toBe(201);
+  });
+
+  it("takes up to 30 messages a minute from each collaborator", async () => {
+    const app = createApp({ type: "none", source: "none" });
+    for (let index = 0; index < 30; index += 1) expect((await send(app, `message ${index}`)).status).toBe(201);
+    const refused = await send(app, "one too many");
+    expect(refused.status).toBe(429);
+    expect(refused.body.error).toBe("You are sending messages very fast. Wait a moment, then send again.");
+  });
+
+  it("holds at most 10 of their changes waiting for the owner", async () => {
+    svc.openChangeCount.mockResolvedValue(10);
+    svc.createChangeRequest.mockClear();
+    const refused = await request(createApp({ type: "none", source: "none" }))
+      .post("/api/studio-guest/changes")
+      .set("x-studio-guest", GUEST_TOKEN)
+      .send({ files: [{ path: "eleventh.txt", after: "one more\n" }] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe("10 of your changes are waiting for the owner. Send more once they have looked at those.");
+    expect(svc.createChangeRequest).not.toHaveBeenCalled();
+    expect(svc.openChangeCount).toHaveBeenCalledWith(WORKSPACE.id, "c0ffee00-0000-4000-8000-000000000001");
   });
 });
 

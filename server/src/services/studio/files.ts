@@ -285,14 +285,18 @@ export async function saveUploadedTempFile(root: string, folder: string | null, 
   const relative = folder ? `${normalizeStudioPath(folder)}/${name}` : name;
   const target = await resolveInside(root, relative);
   await fs.mkdir(path.dirname(target), { recursive: true });
+  await moveUploadedFile(tempPath, target);
+  return normalizeStudioPath(relative);
+}
+
+/** Moves an uploaded temporary file into place (the temporary folder can be on another file system). */
+export async function moveUploadedFile(tempPath: string, target: string) {
   try {
     await fs.rename(tempPath, target);
   } catch {
-    // The temporary folder can be on another file system.
     await fs.copyFile(tempPath, target);
     await fs.rm(tempPath, { force: true });
   }
-  return normalizeStudioPath(relative);
 }
 
 export async function writeStarterFiles(root: string, files: Readonly<Record<string, string>>) {

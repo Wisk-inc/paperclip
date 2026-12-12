@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { authUsers, studioAiKeys, studioChangeRequests, studioCollaborators, studioMessages, studioWorkspaces, type Db } from "@paperclipai/db";
 import {
   STUDIO_AI_PROVIDERS,
@@ -473,6 +473,40 @@ export function studioService(db: Db) {
     return rows.reverse().map(toMessage);
   }
 
+  /**
+   * Bytes of the files collaborators shared in a project's chat (one
+   * collaborator's, or all of them): they stay on the owner's disk.
+   */
+  async function guestSharedBytes(workspaceId: string, collaboratorId?: string) {
+    const [row] = await db
+      .select({ total: sql<string>`coalesce(sum((${studioMessages.attachment}->>'size')::bigint), 0)` })
+      .from(studioMessages)
+      .where(
+        and(
+          eq(studioMessages.workspaceId, workspaceId),
+          eq(studioMessages.authorType, "guest"),
+          isNotNull(studioMessages.attachment),
+          collaboratorId ? eq(studioMessages.collaboratorId, collaboratorId) : undefined,
+        ),
+      );
+    return Number(row?.total ?? 0);
+  }
+
+  /** How many of a collaborator's changes wait for the owner. */
+  async function openChangeCount(workspaceId: string, collaboratorId: string) {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(studioChangeRequests)
+      .where(
+        and(
+          eq(studioChangeRequests.workspaceId, workspaceId),
+          eq(studioChangeRequests.collaboratorId, collaboratorId),
+          eq(studioChangeRequests.status, "open"),
+        ),
+      );
+    return Number(row?.count ?? 0);
+  }
+
   async function postMessage(input: {
     workspace: WorkspaceRow;
     authorType: "owner" | "guest" | "system";
@@ -657,6 +691,8 @@ export function studioService(db: Db) {
     removeCollaborator,
     messages,
     postMessage,
+    guestSharedBytes,
+    openChangeCount,
     changeRequests,
     getChangeRequest,
     createChangeRequest,

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { companies, createDb, studioChangeRequests, studioWorkspaces } from "@paperclipai/db";
+import { companies, createDb, studioChangeRequests, studioCollaborators, studioWorkspaces } from "@paperclipai/db";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { studioService } from "../services/studio/service.js";
 
@@ -57,5 +57,42 @@ describeEmbeddedPostgres("Studio change requests", () => {
     await svc.resolveChangeRequest(workspace.id, change.id, "rejected", "owner");
     await svc.reopenChangeRequest(workspace.id, change.id, proposed);
     expect((await svc.getChangeRequest(workspace.id, change.id)).status).toBe("rejected");
+  });
+
+  it("adds up what each collaborator shared and how many of their changes wait, apart from the owner's", async () => {
+    const workspace = await newWorkspace();
+    const other = await newWorkspace();
+    const svc = studioService(db);
+    const guest = async (name: string, inWorkspace = workspace) => {
+      const [row] = await db
+        .insert(studioCollaborators)
+        .values({ companyId: inWorkspace.companyId, workspaceId: inWorkspace.id, displayName: name, color: "#2F9E44", tokenHash: randomUUID() })
+        .returning();
+      return row!.id;
+    };
+    const ann = await guest("Ann");
+    const bo = await guest("Bo");
+    const elsewhere = await guest("Cy", other);
+    const file = (size: number) => ({ id: randomUUID(), name: "f.bin", size, contentType: null });
+    await svc.postMessage({ workspace, authorType: "guest", authorName: "Ann", collaboratorId: ann, body: "", attachment: file(300) });
+    await svc.postMessage({ workspace, authorType: "guest", authorName: "Ann", collaboratorId: ann, body: "words only" });
+    await svc.postMessage({ workspace, authorType: "guest", authorName: "Bo", collaboratorId: bo, body: "", attachment: file(40) });
+    // The owner's own files don't count against the collaborators'.
+    await svc.postMessage({ workspace, authorType: "owner", authorName: "Owner", body: "", attachment: file(9_000) });
+    await svc.postMessage({ workspace: other, authorType: "guest", authorName: "Cy", collaboratorId: elsewhere, body: "", attachment: file(7) });
+
+    expect(await svc.guestSharedBytes(workspace.id, ann)).toBe(300);
+    expect(await svc.guestSharedBytes(workspace.id, bo)).toBe(40);
+    expect(await svc.guestSharedBytes(workspace.id)).toBe(340);
+    expect(await svc.guestSharedBytes(other.id)).toBe(7);
+
+    const change = (collaboratorId: string) => svc.createChangeRequest({ workspace, collaboratorId, authorName: "Ann", files: [{ path: "a.txt", before: null, after: "x" }] });
+    await change(ann);
+    const handled = await change(ann);
+    await svc.resolveChangeRequest(workspace.id, handled.id, "rejected", "owner");
+    await change(bo);
+    expect(await svc.openChangeCount(workspace.id, ann)).toBe(1);
+    expect(await svc.openChangeCount(workspace.id, bo)).toBe(1);
+    expect(await svc.openChangeCount(other.id, ann)).toBe(0);
   });
 });

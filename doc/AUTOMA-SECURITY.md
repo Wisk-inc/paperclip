@@ -146,6 +146,12 @@ static assets and the mascot pass; the gateway drops cookies and
 authorization headers and marks requests with `x-studio-gateway`, which the
 main app refuses outside those paths and the owner socket refuses outright.
 
+**What if a collaborator tries to fill the device?** What they can leave
+on it is capped (`GUEST_LIMITS` in `server/src/routes/studio.ts`): 100 MB of
+files shared in the chat each, 500 MB for all of a project's collaborators,
+10 changes waiting for the owner, 30 chat messages a minute, and one file on
+its way in at a time (written to a temporary file, not held in memory).
+
 **What if a collaborator writes a file?** They cannot: live typing is relayed
 to screens, never saved. A change is a proposal; the owner sees a red/green
 diff and accepts, edits or denies, and the "before" text is computed on the
