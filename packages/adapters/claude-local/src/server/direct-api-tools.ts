@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { accessSync, constants as fsConstants, createReadStream, promises as fs } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import os from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
@@ -24,6 +25,12 @@ import { asString, buildPaperclipEnv, parseObject, sanitizeInheritedPaperclipEnv
 const MAX_READ_LINES = 2_000;
 const MAX_TOOL_OUTPUT_CHARS = 30_500;
 const MAX_LINE_CHARS = 2_000;
+/** How much of a file is looked at to tell text from binary. */
+const BINARY_SNIFF_BYTES = 8_000;
+/** Past the lines asked for, how much more of a file is read to count the rest. */
+const MAX_READ_SCAN_BYTES = 64 * 1024 * 1024;
+/** The largest file Edit loads to change. */
+const MAX_EDIT_FILE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_COMMAND_TIMEOUT_SEC = 120;
 /** After a command's shell exits, how long output still on its way is waited for. */
 const OUTPUT_DRAIN_MS = 300;
@@ -273,29 +280,105 @@ function looksBinary(bytes: Buffer): boolean {
   return bytes.subarray(0, 8_000).includes(0);
 }
 
+/**
+ * The first bytes of a file, to tell text from binary, and whether it is a
+ * regular file at all: a device or pipe (/dev/zero, a FIFO) never ends.
+ */
+async function sniffFile(file: string): Promise<{ size: number; head: Buffer } | { refusal: string }> {
+  const stat = await fs.stat(file);
+  if (stat.isDirectory()) return { refusal: `${file} is a folder. Use Glob or Bash (ls) to list it.` };
+  if (!stat.isFile()) return { refusal: `${file} is not a regular file (a device, pipe or socket), so it can't be read here. Use Bash for it.` };
+  const handle = await fs.open(file, "r");
+  try {
+    const head = Buffer.alloc(Math.min(BINARY_SNIFF_BYTES, stat.size));
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return { size: stat.size, head: head.subarray(0, bytesRead) };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Lines `offset` to `offset + limit - 1` of a file (1-based, as split on
+ * "\n"), read as a stream: the whole file used to be loaded first, so a
+ * large log or database filled the server's memory. Lines are cut at
+ * MAX_LINE_CHARS while read. The lines after the window are counted, up to
+ * MAX_READ_SCAN_BYTES of them; `more` is null when counting stopped there.
+ */
+async function readLineWindow(file: string, offset: number, limit: number): Promise<{ lines: string[]; more: number | null }> {
+  const lines: string[] = [];
+  let lineNo = 1;
+  let current = "";
+  let cut = false;
+  let after = 0;
+  let scannedAfter = 0;
+  const keeping = () => lineNo >= offset && lines.length < limit;
+  const endLine = () => {
+    if (lineNo >= offset) {
+      if (lines.length < limit) lines.push(cut ? `${current}…` : current);
+      else after += 1;
+    }
+    lineNo += 1;
+    current = "";
+    cut = false;
+  };
+  const add = (piece: string) => {
+    if (!keeping() || cut) return;
+    current += piece;
+    if (current.length > MAX_LINE_CHARS) {
+      current = current.slice(0, MAX_LINE_CHARS);
+      cut = true;
+    }
+  };
+  const decoder = new StringDecoder("utf8");
+  const stream = createReadStream(file);
+  try {
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      if (lines.length >= limit) {
+        scannedAfter += chunk.length;
+        if (scannedAfter > MAX_READ_SCAN_BYTES) return { lines, more: null };
+      }
+      const text = decoder.write(chunk);
+      let start = 0;
+      for (;;) {
+        const newline = text.indexOf("\n", start);
+        add(newline === -1 ? text.slice(start) : text.slice(start, newline));
+        if (newline === -1) break;
+        endLine();
+        start = newline + 1;
+      }
+    }
+    add(decoder.end());
+    endLine();
+  } finally {
+    stream.destroy();
+  }
+  return { lines, more: after };
+}
+
 async function readTool(runtime: DirectToolRuntime, input: Record<string, unknown>): Promise<DirectToolOutcome> {
   const raw = str(input, "file_path");
   if (!raw) return fail("file_path is required.");
   const file = resolvePath(runtime, raw);
   if (await isAutomaPrivatePath(runtime, file)) return fail(PRIVATE_PATH_REFUSAL);
-  let bytes: Buffer;
+  const offset = Math.max(1, int(input, "offset") ?? 1);
+  const limit = Math.min(MAX_READ_LINES, Math.max(1, int(input, "limit") ?? MAX_READ_LINES));
+  let window: { lines: string[]; more: number | null };
   try {
-    const stat = await fs.stat(file);
-    if (stat.isDirectory()) return fail(`${file} is a folder. Use Glob or Bash (ls) to list it.`);
-    bytes = await fs.readFile(file);
+    const sniffed = await sniffFile(file);
+    if ("refusal" in sniffed) return fail(sniffed.refusal);
+    if (looksBinary(sniffed.head)) return { content: `${file} is a binary file (${sniffed.size} bytes).`, isError: false };
+    window = await readLineWindow(file, offset, limit);
   } catch (error) {
     return fail(`Could not read ${file}: ${(error as Error).message}`);
   }
-  if (looksBinary(bytes)) return { content: `${file} is a binary file (${bytes.length} bytes).`, isError: false };
-  const lines = bytes.toString("utf8").split("\n");
-  const offset = Math.max(1, int(input, "offset") ?? 1);
-  const limit = Math.min(MAX_READ_LINES, Math.max(1, int(input, "limit") ?? MAX_READ_LINES));
-  const slice = lines.slice(offset - 1, offset - 1 + limit);
-  const numbered = slice
-    .map((line, index) => `${String(offset + index).padStart(6)}\t${line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}…` : line}`)
-    .join("\n");
-  const rest = lines.length - (offset - 1 + slice.length);
-  const note = rest > 0 ? `\n\n(${rest} more lines; read on with offset ${offset + slice.length}.)` : "";
+  const numbered = window.lines.map((line, index) => `${String(offset + index).padStart(6)}\t${line}`).join("\n");
+  const next = offset + window.lines.length;
+  const note = window.more === null
+    ? `\n\n(More lines; read on with offset ${next}.)`
+    : window.more > 0
+      ? `\n\n(${window.more} more lines; read on with offset ${next}.)`
+      : "";
   return { content: clipOutput(`${numbered}${note}`), isError: false };
 }
 
@@ -331,6 +414,13 @@ async function editTool(runtime: DirectToolRuntime, input: Record<string, unknow
   if (await isAutomaPrivatePath(runtime, file)) return fail(PRIVATE_PATH_REFUSAL);
   let text: string;
   try {
+    // Checked before reading: the whole file is held to edit it.
+    const sniffed = await sniffFile(file);
+    if ("refusal" in sniffed) return fail(sniffed.refusal);
+    if (looksBinary(sniffed.head)) return fail(`${file} is a binary file; Edit changes text files. Use Bash for it.`);
+    if (sniffed.size > MAX_EDIT_FILE_BYTES) {
+      return fail(`${file} is ${Math.round(sniffed.size / (1024 * 1024))} MB, too large to edit here (at most ${MAX_EDIT_FILE_BYTES / (1024 * 1024)} MB). Use Bash (sed) for it.`);
+    }
     text = await fs.readFile(file, "utf8");
   } catch (error) {
     return fail(`Could not read ${file}: ${(error as Error).message}`);
@@ -350,10 +440,24 @@ async function editTool(runtime: DirectToolRuntime, input: Record<string, unknow
   return { content: `Edited ${file} (${replaceAll ? count : 1} replacement${replaceAll && count > 1 ? "s" : ""}).`, isError: false };
 }
 
-/** The shell commands run in: Termux's bash on a phone, else the user's shell. */
-function shellPath(env: Record<string, string>): string {
+/**
+ * The shell commands run in: bash (Termux's on a phone), else /bin/sh. The
+ * tool is Bash and models write bash; the person's own shell ran them before,
+ * and fish or tcsh read them wrongly.
+ */
+export function shellPath(env: Record<string, string>): string {
   if (process.platform === "android" && env.PREFIX) return path.join(env.PREFIX, "bin", "bash");
-  return env.SHELL || "/bin/sh";
+  for (const dir of (env.PATH ?? process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, "bash");
+    try {
+      accessSync(candidate, fsConstants.X_OK);
+      return candidate;
+    } catch {
+      // not here
+    }
+  }
+  return "/bin/sh";
 }
 
 async function bashTool(runtime: DirectToolRuntime, input: Record<string, unknown>): Promise<DirectToolOutcome> {

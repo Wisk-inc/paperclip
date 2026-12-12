@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdapterExecutionContext } from "@paperclipai/adapter-utils";
 import { executeClaudeDirectApi, markConversationCache } from "./direct-api.js";
-import { clipOutput, directToolRuntime, globToRegExp, runDirectTool } from "./direct-api-tools.js";
+import { clipOutput, directToolRuntime, globToRegExp, runDirectTool, shellPath } from "./direct-api-tools.js";
 
 /**
  * A stand-in for the Messages API that first asks for two tools (write a
@@ -157,6 +157,47 @@ describe("direct API tools", () => {
     expect(await fs.readFile(path.join(cwd, "a.txt"), "utf8")).toBe("1 two 1\n");
     const missing = await runDirectTool(rt, "Edit", { file_path: "a.txt", old_string: "zzz", new_string: "y" });
     expect(missing.isError).toBe(true);
+  });
+
+  it("reads a window of a large file without loading all of it, counting the lines after it", async () => {
+    const { cwd, rt } = await runtime();
+    await fs.writeFile(path.join(cwd, "big.log"), Array.from({ length: 10_000 }, (_, index) => `line ${index + 1}`).join("\n"));
+    const read = await runDirectTool(rt, "Read", { file_path: "big.log", offset: 5, limit: 3 });
+    expect(read.content).toBe("     5\tline 5\n     6\tline 6\n     7\tline 7\n\n(9993 more lines; read on with offset 8.)");
+    // Lines are as split on newlines: a last newline leaves an empty last line, as before.
+    await fs.writeFile(path.join(cwd, "short.txt"), "a\nb\n");
+    expect((await runDirectTool(rt, "Read", { file_path: "short.txt" })).content).toBe("     1\ta\n     2\tb\n     3\t");
+    // A very long line is cut while it is read.
+    await fs.writeFile(path.join(cwd, "wide.min.js"), `${"x".repeat(50_000)}\nend`);
+    const wide = await runDirectTool(rt, "Read", { file_path: "wide.min.js" });
+    expect(wide.content).toBe(`     1\t${"x".repeat(2_000)}…\n     2\tend`);
+  });
+
+  it("refuses to read or edit what is not a regular file, a binary file, or a file too large to edit", async () => {
+    const { cwd, rt } = await runtime();
+    // /dev/zero never ends: reading it whole filled the server's memory.
+    const device = await runDirectTool(rt, "Read", { file_path: "/dev/zero" });
+    expect(device).toMatchObject({ isError: true });
+    expect(device.content).toContain("not a regular file");
+    await fs.writeFile(path.join(cwd, "photo.bin"), Buffer.from([1, 0, 2, 0, 3]));
+    expect((await runDirectTool(rt, "Read", { file_path: "photo.bin" })).content).toContain("is a binary file (5 bytes)");
+    const binaryEdit = await runDirectTool(rt, "Edit", { file_path: "photo.bin", old_string: "a", new_string: "b" });
+    expect(binaryEdit).toMatchObject({ isError: true });
+    expect(binaryEdit.content).toContain("binary file");
+    await fs.writeFile(path.join(cwd, "huge.txt"), "x".repeat(17 * 1024 * 1024));
+    const hugeEdit = await runDirectTool(rt, "Edit", { file_path: "huge.txt", old_string: "x", new_string: "y" });
+    expect(hugeEdit).toMatchObject({ isError: true });
+    expect(hugeEdit.content).toContain("too large to edit here");
+  });
+
+  it("runs commands in bash, whatever the person's own shell is", async () => {
+    const withBash = path.dirname(shellPath({ PATH: process.env.PATH ?? "" }));
+    expect(shellPath({ PATH: process.env.PATH ?? "", SHELL: "/usr/bin/fish" })).toBe(path.join(withBash, "bash"));
+    expect(shellPath({ PATH: "/nowhere", SHELL: "/usr/bin/fish" })).toBe("/bin/sh");
+    const { rt } = await runtime();
+    rt.env.SHELL = "/usr/bin/fish";
+    const ran = await runDirectTool(rt, "Bash", { command: "[[ 1 == 1 ]] && echo bash-syntax-works" });
+    expect(ran.content).toContain("bash-syntax-works");
   });
 
   it("reads numbered lines with an offset and searches files", async () => {
