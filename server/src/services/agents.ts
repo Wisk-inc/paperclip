@@ -784,7 +784,10 @@ export function agentService(db: Db) {
       }
     }
 
-    if (data.reportsTo !== undefined) {
+    // Only a new manager is checked. The edit form sends the manager it shows
+    // with every save, and an agent whose manager was terminated could not
+    // even be renamed ("can't report to a terminated agent").
+    if (data.reportsTo !== undefined && data.reportsTo !== (existing.reportsTo ?? null)) {
       if (data.reportsTo) {
         await ensureManager(existing.companyId, data.reportsTo);
       }
