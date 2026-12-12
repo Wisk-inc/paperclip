@@ -1112,9 +1112,12 @@ async function startTurn(
   };
   studioHub.sendToOwners(context.workspaceId, { type: "assistant", turn: userTurn, done: true });
 
-  // Every model call in the turn adds up; the turn is recorded once per
-  // provider and model that did the work (teammates may use others), so
-  // fractions of a cent are not lost to rounding call by call.
+  // Every model call in the turn adds up for the reply's own totals, per
+  // provider and model that did the work (teammates may use others). Each
+  // call is also recorded as it is made (with its exact cost, so no fraction
+  // of a cent is lost): recorded only when the turn ended, its spend was
+  // invisible to the budget check before the next call, so a long turn ran
+  // past the hard stop, and a server that stopped mid-turn lost it.
   const usageTotals = new Map<string, StudioAiUsage>();
   const onUsage = async (usage: StudioAiUsage) => {
     const model = usage.model || input.model;
@@ -1125,6 +1128,12 @@ async function startTurn(
     total.outputTokens += usage.outputTokens;
     total.costUsd = usage.costUsd === null || total.costUsd === null ? null : total.costUsd + usage.costUsd;
     usageTotals.set(key, total);
+    if (!usage.inputTokens && !usage.cachedInputTokens && !usage.outputTokens && !(usage.costUsd ?? 0)) return;
+    try {
+      await context.onUsage?.({ ...usage, model });
+    } catch (error) {
+      logger.warn({ error: error instanceof Error ? error.message : String(error), workspaceId: context.workspaceId }, "studio assistant usage not recorded");
+    }
   };
   const worthOf = (usage: StudioAiUsage): number | null => {
     try {
@@ -1151,13 +1160,6 @@ async function startTurn(
         costUsd: totals.some((total) => total.costUsd === null) ? null : totals.reduce((sum, total) => sum + (total.costUsd ?? 0), 0),
         ...(worths.every((worth) => worth === null) ? {} : { equivalentUsd: worths.reduce<number>((sum, worth) => sum + (worth ?? 0), 0) }),
       };
-      for (const total of totals) {
-        try {
-          await context.onUsage?.(total);
-        } catch (error) {
-          logger.warn({ error: error instanceof Error ? error.message : String(error), workspaceId: context.workspaceId }, "studio assistant usage not recorded");
-        }
-      }
     }
     // The reply is saved before the turn stops counting as running, so a
     // reload or a "New chat" in between never sees it missing or revives it.

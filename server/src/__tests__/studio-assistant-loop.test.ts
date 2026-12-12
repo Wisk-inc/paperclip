@@ -8,6 +8,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StudioAssistantTurn } from "@paperclipai/shared";
 import type { StudioAiUsage } from "../services/studio/assistant.js";
 
+/** What was recorded, added up per provider and model (each model call is recorded as it is made). */
+function recordedByModel(recorded: StudioAiUsage[]): Array<[string, string, number, number]> {
+  const totals = new Map<string, [string, string, number, number]>();
+  for (const usage of recorded) {
+    const key = `${usage.provider}:${usage.model}`;
+    const total = totals.get(key) ?? [usage.provider, usage.model, 0, 0];
+    total[2] += usage.inputTokens;
+    total[3] += usage.outputTokens;
+    totals.set(key, total);
+  }
+  return [...totals.values()].sort();
+}
+
 /**
  * A scripted OpenAI-compatible API: each model answers with the next reply in
  * its own script (a tool call, words, or a reply cut off by the length
@@ -223,8 +236,22 @@ describe("Studio assistant loop", () => {
     // Both calls' work was done and their tokens are counted (10 in and 2 out a call).
     expect(await readFile(path.join(files, "part-1.txt"), "utf8")).toBe("1");
     await expect(stat(path.join(files, "part-2.txt"))).rejects.toThrow();
-    expect(recorded.map((usage) => [usage.provider, usage.model, usage.inputTokens, usage.outputTokens])).toEqual([["openai", "lead", 20, 4]]);
+    expect(recordedByModel(recorded)).toEqual([["openai", "lead", 20, 4]]);
     expect(reply.usage).toMatchObject({ inputTokens: 20, outputTokens: 4 });
+  });
+
+  // The spend was recorded only when the turn ended, so the check before each call never saw it.
+  it("records each model call as it is made, so the budget check before the next call sees it", async () => {
+    const recorded: StudioAiUsage[] = [];
+    const steps = Array.from({ length: 8 }, (_, index) => ({ call: { name: "write_file", args: { path: `part-${index}.txt`, content: `${index}` } } }));
+    const { reply } = await turn({ lead: steps }, {
+      // The organization's limit: what is recorded so far, 2 calls' worth.
+      budgetBlocked: () => recorded.length >= 2,
+      onUsage: (usage) => { recorded.push(usage); },
+    });
+    expect(requests).toHaveLength(2);
+    expect(recorded).toHaveLength(2);
+    expect(reply.error).toBe("AI is paused: this organization reached its budget limit.");
   });
 
   it("stops a teammate at the budget limit too, and then the lead", async () => {
@@ -242,7 +269,7 @@ describe("Studio assistant loop", () => {
     expect(requests.filter((request) => request.model === "lead")).toHaveLength(1);
     expect(reply.agents?.[0]).toMatchObject({ status: "failed", error: "AI is paused: this organization reached its budget limit." });
     expect(reply.error).toBe("AI is paused: this organization reached its budget limit.");
-    expect(recorded.map((usage) => [usage.model, usage.inputTokens, usage.outputTokens]).sort()).toEqual([["lead", 10, 2], ["mate", 20, 4]]);
+    expect(recordedByModel(recorded).map(([, model, input, output]) => [model, input, output])).toEqual([["lead", 10, 2], ["mate", 20, 4]]);
   });
 
   it("carries on when the budget cannot be checked", async () => {
@@ -614,7 +641,7 @@ describe("Studio assistant loop", () => {
       mate: [{ call: { name: "write_file", args: { path: "notes.txt", content: "hi" } } }, { content: "notes.txt is written." }],
     }, { team: ["mate"], teamProvider: "custom", onUsage: (usage) => { recorded.push(usage); } });
     // Two calls each, at 10 input and 2 output tokens a call.
-    expect(recorded.map((usage) => [usage.provider, usage.model, usage.inputTokens, usage.outputTokens]).sort()).toEqual([
+    expect(recordedByModel(recorded)).toEqual([
       ["custom", "mate", 20, 4],
       ["openai", "lead", 20, 4],
     ]);
