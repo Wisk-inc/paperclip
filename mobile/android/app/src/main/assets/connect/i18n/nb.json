@@ -226,6 +226,7 @@
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa har holdt på å starte i Termux i {0}. Den starter i bakgrunnen, så Termux sin egen skjerm viser ingenting.",
   "Let Termux keep running": "La Termux fortsette å kjøre",
   "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Noe på {0} svarer uten Automas lås. Automa på denne telefonen har alltid en, så appen åpnet det ikke og ga det ikke nøkkelen sin. Start Automa i Termux (automa run); hvis en annen app bruker denne porten, lukk den først. For å bruke et annet Automa på denne adressen med vilje (en datamaskin koblet til via ADB), trykk på × ved siden av det under Nylige, og koble til igjen.",
+  "Something other than Automa answers on this phone at {0}. Another app may be using Automa's port: close it, then start Automa in Termux (automa run).": "Noe annet enn Automa svarer på denne telefonen på {0}. En annen app bruker kanskje Automas port: lukk den, og start deretter Automa i Termux (automa run).",
   "tidying up after the last run": "rydder opp etter forrige kjøring",
   "applying execution settings": "bruker kjøringsinnstillingene",
   "starting plugins": "starter programtilleggene",

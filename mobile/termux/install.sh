@@ -598,9 +598,16 @@ node_memory_flags() {
   node_flags=("--max-semi-space-size=\${AUTOMA_NODE_SEMI_MB:-16}" "--max-old-space-size=\${AUTOMA_NODE_HEAP_MB:-\$heap}")
 }
 
+# "other": something that is not Automa answers there (another app holds the
+# port): Automa's health answer is always JSON with a status, ready or not
+# (503 while its database starts). That used to read as an Automa starting,
+# and Automa was waited for while it could not start at all.
 automa_state() {
-  node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(\${1:-5000}) }).then(async (r) => { if (!r.ok) return; const b = await r.json().catch(() => null); console.log(b && b.status === 'ok' ? 'ready' : 'starting'); }, () => {})" 2>/dev/null || true
+  node -e "fetch('http://127.0.0.1:3100/api/health', { signal: AbortSignal.timeout(\${1:-5000}) }).then(async (r) => { const b = await r.json().catch(() => null); if (!b || typeof b !== 'object' || !('status' in b)) { console.log('other'); return; } console.log(r.ok && b.status === 'ok' ? 'ready' : 'starting'); }, () => {})" 2>/dev/null || true
 }
+# Something that is not Automa holds Automa's port (see automa_state).
+port_taken_by_other() { [ "\$(automa_state)" = other ]; }
+PORT_TAKEN_MESSAGE="Something other than Automa answers on port 3100 (another app may be using it), so Automa can't start. Close that app, or restart the phone, then run: automa run"
 # Whether an Automa answers on its port: one started another way (an older
 # launcher, another Termux session) has no pid file but still holds the port.
 automa_answers() { [ -n "\$(automa_state)" ]; }
@@ -859,6 +866,9 @@ case "\${1:-}" in
       echo "The Automa that was running has not answered for \$((age / 60)) min, so it is stopped and started again."
       log_event "replaced an Automa that had not answered for \${age}s"
       stop_all "\${AUTOMA_STOP_WAIT:-20}" || true
+    elif port_taken_by_other; then
+      echo "\$PORT_TAKEN_MESSAGE" >&2
+      exit 1
     elif ! automa_silent; then
       echo "Automa is already running on http://127.0.0.1:3100 (started another way)."
       exit 0
@@ -943,6 +953,8 @@ case "\${1:-}" in
       # and kept waiting for an Automa that Android had ended.
       state="\$(automa_state)"
       if [ "\$state" = ready ]; then echo "state=ready"; exit 0; fi
+      # Not Automa: the app's own check says so in its words; nothing of Automa is there to wait for.
+      if [ "\$state" = other ]; then state=""; fi
       if running_pid >/dev/null; then
         # Left out when it cannot be told, never guessed as 0.
         age="\$(server_age)" || age=""
@@ -1124,6 +1136,9 @@ if [ "\${1:-}" = "run" ]; then
       log_event "replaced an Automa that did not come up"
     fi
     stop_all "\${AUTOMA_STOP_WAIT:-20}" || true
+  elif port_taken_by_other; then
+    echo "\$PORT_TAKEN_MESSAGE" >&2
+    exit 1
   elif ! automa_silent; then
     # One started another way still holds the port: a second would only fail to start, again and again.
     echo "Automa is already running on http://127.0.0.1:3100 (started another way; automa stop stops it)."
@@ -1209,7 +1224,11 @@ if [ "\${1:-}" = "run" ]; then
       start_db || true
       continue
     fi
-    # Another Automa took the port meanwhile: starting again would only fail again.
+    # Another Automa (or another program) took the port meanwhile: starting again would only fail again.
+    if port_taken_by_other; then
+      echo "\$PORT_TAKEN_MESSAGE" >&2
+      finish
+    fi
     if automa_answers; then
       echo "Another Automa is answering on port 3100, so this one stops. Stop that one first, then run: automa run" >&2
       finish

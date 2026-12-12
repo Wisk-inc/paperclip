@@ -226,6 +226,7 @@
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa از {0} پیش در Termux در حال راه‌اندازی است. در پس‌زمینه راه‌اندازی می‌شود، برای همین صفحهٔ خود Termux چیزی نشان نمی‌دهد.",
   "Let Termux keep running": "بگذارید Termux در حال اجرا بماند",
   "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "چیزی در {0} بدون قفل Automa پاسخ می‌دهد. Automa روی این گوشی همیشه قفل دارد، برای همین برنامه آن را باز نکرد و کلیدش را به آن نداد. Automa را در Termux اجرا کنید (automa run)؛ اگر برنامهٔ دیگری از این درگاه استفاده می‌کند، اول آن را ببندید. برای استفادهٔ عمدی از Automa دیگری در این نشانی (رایانه‌ای که با ADB وصل شده)، روی × کنار آن در بخش «اخیر» بزنید و دوباره وصل شوید.",
+  "Something other than Automa answers on this phone at {0}. Another app may be using Automa's port: close it, then start Automa in Termux (automa run).": "چیزی غیر از Automa روی این گوشی در {0} پاسخ می‌دهد. شاید برنامهٔ دیگری از درگاه Automa استفاده می‌کند: آن را ببندید، سپس Automa را در Termux اجرا کنید (automa run).",
   "tidying up after the last run": "جمع‌وجور کردن پس از آخرین اجرا",
   "applying execution settings": "اعمال تنظیمات اجرا",
   "starting plugins": "راه‌اندازی افزونه‌ها",

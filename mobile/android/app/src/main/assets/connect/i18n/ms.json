@@ -226,6 +226,7 @@
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa sudah {0} dimulakan dalam Termux. Ia bermula di latar belakang, jadi skrin Termux sendiri tidak memaparkan apa-apa.",
   "Let Termux keep running": "Biarkan Termux terus berjalan",
   "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Sesuatu di {0} menjawab tanpa kunci Automa. Automa pada telefon ini sentiasa berkunci, jadi apl tidak membukanya dan tidak memberikan kuncinya. Mulakan Automa dalam Termux (automa run); jika apl lain menggunakan port ini, tutup apl itu dahulu. Untuk sengaja menggunakan Automa lain di alamat ini (komputer yang disambung melalui ADB), ketik × di sebelahnya di bawah Terkini, kemudian sambung semula.",
+  "Something other than Automa answers on this phone at {0}. Another app may be using Automa's port: close it, then start Automa in Termux (automa run).": "Sesuatu selain Automa menjawab pada telefon ini di {0}. Mungkin apl lain menggunakan port Automa: tutup apl itu, kemudian mulakan Automa dalam Termux (automa run).",
   "tidying up after the last run": "mengemas selepas larian terakhir",
   "applying execution settings": "menggunakan tetapan pelaksanaan",
   "starting plugins": "memulakan pemalam",

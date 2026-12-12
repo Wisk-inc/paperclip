@@ -1284,6 +1284,23 @@ describe("the automa command's backup and restore", () => {
     expect(await readFile(path.join(root, "restored.sql"), "utf8")).toContain("CREATE TABLE chosen");
   }, 60_000);
 
+  it("says another program holds Automa's port instead of waiting for an Automa that is not there", async () => {
+    await installAutoma();
+    // It answers, but not as Automa (no JSON with a status): another app on port 3100.
+    await writeFile(path.join(root, "server-up"), "other");
+    const started = await runFile(automa(), ["start"]);
+    expect(started.code).toBe(1);
+    expect(started.out).toContain("Something other than Automa answers on port 3100 (another app may be using it), so Automa can't start.");
+    expect(started.out).not.toContain("already running");
+    const ran = await runFile(automa(), ["run"]);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toContain("Something other than Automa answers on port 3100");
+    // What the app is told: nothing of Automa runs here.
+    const status = await runFile(automa(), ["status", "--app"]);
+    expect(status.out).toContain("state=stopped");
+    expect(await calls()).not.toMatch(/^server /m);
+  }, 60_000);
+
   it("never starts a second Automa beside one started another way", async () => {
     await installAutoma();
     await writeFile(path.join(root, "server-up"), "");

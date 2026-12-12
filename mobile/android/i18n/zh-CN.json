@@ -216,7 +216,8 @@
     "Automa is not running in Termux. Starting it again…": "Automa 未在 Termux 中运行。正在重新启动…",
     "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa 已在 Termux 中启动了 {0}。它在后台启动，所以 Termux 自己的屏幕上什么也不显示。",
     "Let Termux keep running": "让 Termux 保持运行",
-    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} 上有程序在没有 Automa 锁的情况下作出应答。这部手机上的 Automa 总是带锁的，因此应用没有打开它，也没有把密钥交给它。请在 Termux 中启动 Automa（automa run）；如果有其他应用占用了这个端口，请先关闭它。如果你有意在这个地址使用另一个 Automa（通过 ADB 连接的电脑），请在“最近使用”中点按它旁边的 ×，然后重新连接。"
+    "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "{0} 上有程序在没有 Automa 锁的情况下作出应答。这部手机上的 Automa 总是带锁的，因此应用没有打开它，也没有把密钥交给它。请在 Termux 中启动 Automa（automa run）；如果有其他应用占用了这个端口，请先关闭它。如果你有意在这个地址使用另一个 Automa（通过 ADB 连接的电脑），请在“最近使用”中点按它旁边的 ×，然后重新连接。",
+    "Something other than Automa answers on this phone at {0}. Another app may be using Automa's port: close it, then start Automa in Termux (automa run).": "这部手机上的 {0} 有不是 Automa 的程序在应答。可能有其他应用占用了 Automa 的端口：请关闭它，然后在 Termux 中启动 Automa（automa run）。"
   },
   "android": {
     "app_name": "Automa",

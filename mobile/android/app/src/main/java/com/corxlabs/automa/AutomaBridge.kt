@@ -83,6 +83,11 @@ class AutomaBridge(
      */
     private fun healthFailure(url: String, health: ServerConfig.HealthResult): String {
         val reply = JSONObject().put("ok", false).put("error", ServerConfig.explain(url, health))
+        // The address is this phone (127.0.0.1, or its own Wi-Fi address): the connect
+        // screen opens "Run Automa on this phone". Said here, not guessed from the
+        // words: a computer's errors say "this phone" too ("this phone is on the same Wi-Fi").
+        val host = Uri.parse(url).host ?: ""
+        if (ServerConfig.isLoopback(url) || ServerConfig.isThisPhone(host)) reply.put("thisPhone", true)
         when {
             health.kind == ServerConfig.HealthKind.UNHEALTHY -> {
                 reply.put("starting", true)

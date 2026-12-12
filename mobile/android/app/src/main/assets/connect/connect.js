@@ -129,10 +129,12 @@
         setPose("confused");
         haptic("warning");
         showError(message);
-        // Aimed at this phone (its own address or 127.0.0.1): show how to run Automa here,
-        // and where to paste the key when it is locked to the app.
-        if (/this phone/i.test(message)) openThisPhone();
+        // Aimed at this phone (its own address or 127.0.0.1, as the app says): show how
+        // to run Automa here, and where to paste the key when it is locked to the app.
+        // Not from the words alone: a computer's errors say "this phone" too ("check
+        // that this phone is on the same Wi-Fi"), and that opened the Termux setup.
         if (/automa link/i.test(message)) openAppKey();
+        else if ((reply && reply.thisPhone) || (isThisPhone(value) && /this phone/i.test(message))) openThisPhone();
         return;
       }
       setPose("success");
@@ -191,8 +193,19 @@
   // the first step is ticked only while something is, and an Automa that is
   // not running is started again at once.
   var STATUS_EVERY_MS = 20 * 1000;
-  // Starts asked for in one wait because Termux said nothing runs.
+  // Starts the page asks for in one wait after its first (Termux said nothing
+  // runs, or nothing answered): an Automa that keeps stopping while it starts
+  // is not started again and again (it was, about once a minute, for as long
+  // as the page stayed open), and the page says so with Safe start and Troubleshoot.
   var MAX_RESTARTS = 3;
+  // Safe start and Troubleshoot run in Termux for a while (stop, then start):
+  // meanwhile, and this long after Termux answers, the page neither asks
+  // Termux what runs nor starts Automa itself. It used to hear "stopped" in
+  // the middle of `automa restart --safe` and send a plain `automa start`.
+  var TOOL_QUIET_MS = 60 * 1000;
+  var toolQuietUntil = 0;
+  // Safe start was asked for in this wait: any start the page asks for later is a safe one too.
+  var safeWanted = false;
   var statusAskedAt = 0;
   var statusInFlight = false;
   var restarts = 0;
@@ -334,7 +347,16 @@
     startup = null;
     fillFloor = 0;
   }
+  function toolBusy() {
+    return Date.now() < toolQuietUntil;
+  }
+  // The first start, and MAX_RESTARTS more, in one wait.
+  function canStartAgain() {
+    return restarts <= MAX_RESTARTS;
+  }
   function stopWaiting() {
+    safeWanted = false;
+    toolQuietUntil = 0;
     waitFix.hidden = true;
     if (waitTimer) clearTimeout(waitTimer);
     if (fillTimer) clearInterval(fillTimer);
@@ -393,11 +415,16 @@
   // follows Termux's word that nothing runs.
   function startInTermux(then, retry, again) {
     startedTermux = true;
+    restarts += 1;
     // What Termux says is asked a while after the start, not on its heels.
     statusAskedAt = Date.now();
     var granted = bridge.termuxRunPermissionGranted && bridge.termuxRunPermissionGranted(KEY);
     setStep("termux", again || (granted ? "Waiting for confirmation from Termux…" : "Waiting for your OK: allow Automa to run commands in Termux."), !!again);
-    var start = retry && bridge.retryAutomaInTermux ? bridge.retryAutomaInTermux : bridge.startAutomaInTermux;
+    // After Safe start, a start the page asks for is a safe one: a plain one
+    // would undo what the person chose.
+    var start = safeWanted && bridge.safeStartAutomaInTermux
+      ? bridge.safeStartAutomaInTermux
+      : retry && bridge.retryAutomaInTermux ? bridge.retryAutomaInTermux : bridge.startAutomaInTermux;
     start.call(bridge, KEY, nextCall("termux-start", function (reply) {
       if (reply && reply.ok !== false && reply.pending) {
         // Termux has not said it did: the step stays open until it does, or Automa answers.
@@ -420,6 +447,12 @@
       then();
     }));
   }
+  // Started and stopped again each time: starting it once more will not help.
+  // The help stays, with Safe start and Troubleshoot.
+  function keepsStopping() {
+    setStep("termux", "Termux didn't start Automa.", true);
+    setSilenceHelp("Android may have closed Termux, or Automa ran into an error. Open Termux to see what it says; automa run starts it again. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
+  }
   /** `state=<word> age=<seconds>` from the launcher; null for an older Automa's own words. */
   function termuxState(reply) {
     var match = /(?:^|\n)state=([a-z]+)(?: age=(\d+))?/.exec((reply && reply.output) || "");
@@ -427,7 +460,7 @@
   }
   // Asked while nothing answers, every STATUS_EVERY_MS at most.
   function askTermuxWhatRuns() {
-    if (statusInFlight || !startedTermux || !bridge.automaStatusInTermux || !canAskTermuxQuietly()) return;
+    if (statusInFlight || !startedTermux || !bridge.automaStatusInTermux || !canAskTermuxQuietly() || toolBusy()) return;
     if (Date.now() - statusAskedAt < STATUS_EVERY_MS) return;
     statusAskedAt = Date.now();
     statusInFlight = true;
@@ -449,15 +482,14 @@
       }
       var said = termuxState(reply);
       if (!said) return;
+      // A tool started meanwhile (Safe start, Troubleshoot): what was "stopped" is its stop, not ours to start.
+      if (toolBusy()) return;
       if (said.state === "stopped") {
         termuxUnconfirmed = true;
-        if (restarts >= MAX_RESTARTS) {
-          // It was started and stopped again each time: starting it once more will not help.
-          setStep("termux", "Termux didn't start Automa.", true);
-          setSilenceHelp("Android may have closed Termux, or Automa ran into an error. Open Termux to see what it says; automa run starts it again. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
+        if (!canStartAgain()) {
+          keepsStopping();
           return;
         }
-        restarts += 1;
         startInTermux(function () {}, false, "Automa is not running in Termux. Starting it again…");
         return;
       }
@@ -549,12 +581,13 @@
       if (starting) {
         // It answers: it is alive and working through its start. The page
         // keeps waiting, saying what Automa is doing and for how long.
+        // (The starts asked for in this wait are not forgotten here: an Automa
+        // that answers, stops, and is started again, over and over, was
+        // started about once a minute for as long as the page stayed open.)
         answered = true;
         silentTries = 0;
         silentSince = 0;
-        askedRestart = false;
         termuxUnconfirmed = false;
-        restarts = 0;
         startup = startupOf(reply);
         setStep("ready", startingStatus(), step !== "ready" && step !== "open");
         if (startup && startup.stepSeconds !== null && startup.stepSeconds >= STUCK_STEP_SECONDS) {
@@ -579,11 +612,17 @@
             if (!silenceHelp) {
               setSilenceHelp("Android may have closed Termux, or Automa ran into an error. Open Termux to see what it says; automa run starts it again. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
             }
-            // `automa start` starts it only if it is not running: once per silence.
-            if (!askedRestart && canAskTermuxQuietly()) {
+            // `automa start` starts it only if it is not running: once per
+            // silence, never while Safe start or Troubleshoot works, and only
+            // so many times in one wait.
+            if (!askedRestart && canAskTermuxQuietly() && !toolBusy()) {
               askedRestart = true;
-              startInTermux(function () { tryLater(address); });
-              return;
+              if (!canStartAgain()) {
+                keepsStopping();
+              } else {
+                startInTermux(function () { tryLater(address); });
+                return;
+              }
             }
           }
           askTermuxWhatRuns();
@@ -596,8 +635,9 @@
           if (Date.now() - waitStarted > 39000 && waitHelp.hidden) {
             setSilenceHelp("This is taking longer than usual. Android may have closed Termux: open it and run automa run. Running automa keep-alive once stops Android 12 and newer from closing Termux, and setting its battery use to Unrestricted helps on every Android.");
           }
-          // Still nothing after minutes, whoever started it: asked once more.
-          if (!askedRestart && Date.now() - silentSince > ASK_TERMUX_AGAIN_MS && canAskTermuxQuietly()) {
+          // Still nothing after minutes, whoever started it: asked once more
+          // (not while Safe start or Troubleshoot works, nor past the limit).
+          if (!askedRestart && Date.now() - silentSince > ASK_TERMUX_AGAIN_MS && canAskTermuxQuietly() && !toolBusy() && canStartAgain()) {
             askedRestart = true;
             startInTermux(function () { tryLater(address); });
             return;
@@ -615,6 +655,13 @@
       setPose("confused");
       haptic("warning");
       showError(message);
+      // The app key (a locked Automa without it, or one that didn't prove the key):
+      // where to paste it, not Safe start and Troubleshoot, which don't help there.
+      if (/automa link/i.test(message)) {
+        openAppKey();
+        showPhoneTools(false);
+        return;
+      }
       if (silent && isThisPhone(address)) openThisPhone();
       showPhoneTools(isThisPhone(address));
     });
@@ -710,6 +757,9 @@
       waitFix.hidden = true;
     }
     startedTermux = true;
+    // Termux was just asked: what runs is asked a while from now, and it is not asked to start Automa again on top.
+    statusAskedAt = Date.now();
+    askedRestart = true;
     setPose("thinking");
     setStep("answer", status, true);
     if (!inFlight) tryLater(address);
@@ -742,10 +792,13 @@
     // start it in safe mode, and Safe start would then find it running.
     phoneSafe.disabled = true;
     phoneTroubleshoot.disabled = true;
+    safeWanted = true;
+    toolQuietUntil = Infinity;
     waitAgain(address, "Asking Termux to start Automa in safe mode…");
     bridge.safeStartAutomaInTermux(KEY, nextCall("termux-safe", function (reply) {
       phoneSafe.disabled = false;
       phoneTroubleshoot.disabled = false;
+      toolQuietUntil = Date.now() + TOOL_QUIET_MS;
       if (reply && reply.ok !== false) {
         setStep("answer", "Automa is starting in safe mode. Waiting for it to answer…", true);
       } else if (reply && reply.reason === "not_allowed") {
@@ -761,10 +814,12 @@
     var address = lastWaitAddress;
     phoneTroubleshoot.disabled = true;
     phoneSafe.disabled = true;
+    toolQuietUntil = Infinity;
     showReport("Troubleshooting…", "Checking Termux, storage, Automa's files, the database and Automa itself. This takes a few seconds.", "");
     bridge.runTroubleshooter(KEY, nextCall("troubleshoot", function (reply) {
       phoneTroubleshoot.disabled = false;
       phoneSafe.disabled = false;
+      toolQuietUntil = Date.now() + TOOL_QUIET_MS;
       if (reply && reply.ok !== false && !reply.pending) {
         haptic(reply.problems ? "warning" : "success");
         var output = reply.output || "";

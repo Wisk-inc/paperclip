@@ -226,6 +226,7 @@
   "Automa has been starting in Termux for {0}. It starts in the background, so Termux's own screen shows nothing.": "Automa pornește în Termux de {0}. Pornește în fundal, așa că ecranul propriu al Termux nu arată nimic.",
   "Let Termux keep running": "Lasă Termux să ruleze în continuare",
   "Something at {0} answers without Automa's lock. Automa on this phone always has one, so the app did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. To use a different Automa at this address on purpose (a computer linked over ADB), tap × next to it under Recent, then connect again.": "Ceva la {0} răspunde fără încuietoarea Automa. Automa de pe acest telefon are mereu una, așa că aplicația nu l-a deschis și nu i-a dat cheia. Pornește Automa în Termux (automa run); dacă altă aplicație folosește acest port, închide-o mai întâi. Ca să folosești intenționat alt Automa la această adresă (un computer conectat prin ADB), atinge × de lângă el la Recente, apoi conectează-te din nou.",
+  "Something other than Automa answers on this phone at {0}. Another app may be using Automa's port: close it, then start Automa in Termux (automa run).": "Pe acest telefon, la {0} răspunde altceva decât Automa. Poate altă aplicație folosește portul Automa: închide-o, apoi pornește Automa în Termux (automa run).",
   "tidying up after the last run": "se face curat după ultima rulare",
   "applying execution settings": "se aplică setările de execuție",
   "starting plugins": "se pornesc pluginurile",

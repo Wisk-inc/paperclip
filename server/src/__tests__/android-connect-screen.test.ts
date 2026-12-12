@@ -501,6 +501,66 @@ describe("the connect screen waiting for Automa on this phone", () => {
       expect(page.hidden("phone-tools")).toBe(true);
     });
 
+    it("never sends a plain start while Safe start runs, nor in the minute after; a later start is a safe one", async () => {
+      // `automa restart --safe` stops Automa first: Termux says "stopped" while it works.
+      const page = load(quietThenReady(), {}, { safeStartMs: 30_000 }, { status: () => ({ ok: true, output: "state=stopped" }) });
+      await vi.advanceTimersByTimeAsync(20);
+      await tries(3);
+      await vi.advanceTimersByTimeAsync(20);
+      const startsBefore = page.termuxStarts();
+      page.click("phone-safe");
+      // The safe start, then the quiet minute after Termux answered it.
+      await vi.advanceTimersByTimeAsync(30_000 + 59_000);
+      expect(page.termuxStarts()).toBe(startsBefore);
+      expect(page.asked).toEqual(["safe start"]);
+      expect(page.statusAsks()).toBe(0);
+      // Still nothing, a while later: the page starts Automa again, in safe mode as chosen.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(page.termuxStarts()).toBe(startsBefore);
+      expect(page.asked.filter((what) => what === "safe start").length).toBeGreaterThan(1);
+    });
+
+    it("never starts Automa on top of the troubleshooter, which starts it itself", async () => {
+      const page = load(quietThenReady(), {}, { troubleshoot: { ok: true, output: "Summary\nNo problems found.", problems: false } }, {
+        status: () => ({ ok: true, output: "state=stopped" }),
+      });
+      await vi.advanceTimersByTimeAsync(20);
+      await tries(3);
+      await vi.advanceTimersByTimeAsync(20);
+      const startsBefore = page.termuxStarts();
+      page.click("phone-troubleshoot");
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(page.asked).toEqual(["troubleshoot"]);
+      expect(page.termuxStarts()).toBe(startsBefore);
+      expect(page.statusAsks()).toBe(0);
+    });
+
+    it("starts an Automa that keeps stopping while it starts once and three more times at most in one wait, then says so", async () => {
+      // Each start: silent for a minute, says it is starting for a minute, then Android ends it.
+      let startedAt = -1e12;
+      const phase = () => {
+        const age = Date.now() - startedAt;
+        return age < 60_000 ? "booting" : age < 120_000 ? "answering" : "dead";
+      };
+      const page = load(
+        () => (phase() === "answering" ? starting({ step: "Starting plugins", stepNumber: 5, stepTotal: 23, seconds: 70, stepSeconds: 5 }) : SILENT),
+        { startedByRequest: false },
+        {},
+        {
+          start: () => {
+            const dead = phase() === "dead";
+            if (dead) startedAt = Date.now();
+            return { ok: true, output: dead ? "Automa is starting" : "Automa is already running." };
+          },
+          status: () => ({ ok: true, output: phase() === "dead" ? "state=stopped" : `state=starting age=${Math.round((Date.now() - startedAt) / 1000)}` }),
+        },
+      );
+      for (let minute = 0; minute < 60; minute += 1) await vi.advanceTimersByTimeAsync(60_000);
+      // It was about one a minute for as long as the page stayed open: now the first start and three more.
+      expect(page.termuxStarts()).toBeLessThanOrEqual(4);
+      expect(page.text("error") + page.text("wait-help")).toMatch(/stopped answering while it was starting up|Android may have closed Termux/);
+    });
+
     it("keeps Troubleshoot off while a Safe start runs, as Safe start is off while Troubleshoot runs", async () => {
       // Termux takes a while to stop Automa and start it in safe mode.
       const page = load(quietThenReady(), {}, { safeStartMs: 5_000 });
@@ -600,3 +660,61 @@ describe("the connect screen waiting for Automa on this phone", () => {
     });
   });
 });
+
+describe("the connect screen after a failed connect", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = () => undefined;
+  });
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  /** Types [address] and taps Connect; the app answers [reply]. */
+  async function connectTo(address: string, reply: Reply) {
+    const page = load(() => reply, { waitFor: null, serverUrl: null, recent: [] });
+    window.history.replaceState(null, "", "/assets/connect/index.html");
+    (document.getElementById("server") as HTMLInputElement).value = address;
+    document.getElementById("connect-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.advanceTimersByTimeAsync(50);
+    return page;
+  }
+  const thisPhoneOpen = () => (document.getElementById("this-phone") as HTMLDetailsElement).open;
+  const appKeyOpen = () => (document.getElementById("app-key-section") as HTMLDetailsElement).open;
+
+  it("leaves Run Automa on this phone closed for a computer's errors, which say 'this phone' too", async () => {
+    // The sentences the app writes for a server on the network.
+    await connectTo("myserver.local:3100", { ok: false, error: "Could not find myserver.local. Check the spelling and that this phone is on the same Wi-Fi or tailnet." });
+    expect(thisPhoneOpen()).toBe(false);
+    await connectTo("192.168.1.20:3100", {
+      ok: false,
+      error: "192.168.1.20 did not answer in time. Check that this phone is on the same network, and that a firewall on the computer allows port 3100.",
+    });
+    expect(thisPhoneOpen()).toBe(false);
+  });
+
+  it("opens it when the app says the address is this phone, and the key field for a key error", async () => {
+    // The phone's own Wi-Fi address (what Wireless debugging shows): the app says so.
+    await connectTo("192.168.1.44:3100", { ok: false, thisPhone: true, error: "192.168.1.44 is this phone (it is what Wireless debugging shows), and Automa is not running on it yet." });
+    expect(thisPhoneOpen()).toBe(true);
+    await connectTo("127.0.0.1:3100", {
+      ok: false,
+      error: "Automa on this phone is locked to the app, and the app does not have its key. In Termux, run: automa link (it opens Automa here). You can also paste the key it prints.",
+    });
+    expect(appKeyOpen()).toBe(true);
+  });
+
+  it("while waiting, a key error opens the key field and leaves out Safe start and Troubleshoot", async () => {
+    const LOCKED = {
+      ok: false,
+      error: "The Automa at 127.0.0.1:3100 didn't accept this app's key, so the app kept the key to itself. In Termux, run: automa link. If another app is using 127.0.0.1:3100, close it and start Automa again.",
+    };
+    const page = load(() => LOCKED);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(page.text("error")).toContain("didn't accept this app's key");
+    expect(appKeyOpen()).toBe(true);
+    expect(page.hidden("phone-tools")).toBe(true);
+  });
+});
+

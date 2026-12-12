@@ -420,6 +420,13 @@ class ServerConfig(context: Context) {
                     "To use this phone as the server, follow \"Run Automa on this phone\" below. " +
                     "To use your computer instead, start Automa there with \"npx paperclipai onboard --bind lan\" and enter the address it prints."
             }
+            // A program that is not Automa holds Automa's port on this phone (it answered,
+            // just not as Automa): "nothing answers" sent the person to start an Automa
+            // that cannot start while that program holds the port.
+            if (isLoopback(url) && result.kind == HealthKind.NOT_AUTOMA) {
+                return "Something other than Automa answers on this phone at ${host}${port?.let { ":$it" } ?: ""}. " +
+                    "Another app may be using Automa's port: close it, then start Automa in Termux (automa run)."
+            }
             if (isLoopback(url)) {
                 return "Nothing answers on this phone at ${host}${port?.let { ":$it" } ?: ""}. Start Automa in Termux (see \"Run Automa on this phone\"), " +
                     "or link your computer over ADB: run \"adb reverse tcp:${port ?: DEFAULT_PORT} tcp:${port ?: DEFAULT_PORT}\" there (USB or Wireless debugging), then connect again."
