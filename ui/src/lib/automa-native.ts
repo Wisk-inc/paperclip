@@ -288,6 +288,20 @@ export const automaNative = {
     const raw = rawBridge();
     raw?.rememberPushDevice?.(pageKey(), deviceId);
   },
+  /**
+   * Drops the shares [ids] (the ones this page listed): a share that arrived
+   * after the page listed its shares stays. An app that can only clear them
+   * all (before 1.9.6) clears them all.
+   */
+  discardIncomingShares(ids: string[]): void {
+    const raw = rawBridge();
+    if (!raw) return;
+    if (!raw.removeIncomingShare) {
+      raw.clearIncomingShares(pageKey());
+      return;
+    }
+    for (const id of ids) raw.removeIncomingShare(pageKey(), id);
+  },
   /** Drops one share; false when this app can only clear them all. */
   removeIncomingShare(id: string): boolean {
     const raw = rawBridge();

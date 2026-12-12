@@ -523,7 +523,10 @@ function IncomingShares({ companyId, deviceId, onDone }: { companyId: string; de
       }
       const left = waitingShares();
       if (left.length === 0) {
-        automaNative.clearIncomingShares();
+        // Each sent share was dropped as it went; an app that could only clear
+        // them all (before 1.9.6) clears them now. A share that arrived
+        // meanwhile is in `left` and stays.
+        automaNative.discardIncomingShares(shares.map((share) => share.id));
         writeSentShares(new Set());
       }
       setShares(left);
@@ -569,10 +572,11 @@ function IncomingShares({ companyId, deviceId, onDone }: { companyId: string; de
           variant="ghost"
           className="h-11"
           onClick={() => {
-            automaNative.clearIncomingShares();
+            // Only what is listed here: a share that arrived since stays for its own look.
+            automaNative.discardIncomingShares(shares.map((share) => share.id));
             writeSentShares(new Set());
             setFailures({});
-            setShares([]);
+            setShares(waitingShares());
           }}
         >
           Discard

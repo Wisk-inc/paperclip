@@ -166,7 +166,6 @@ class MainActivity : ComponentActivity() {
         private const val CLOSE_OVERLAY_SCRIPT =
             "(function(){try{return window.__automaCloseOverlay?String(window.__automaCloseOverlay()):'false'}catch(e){return 'false'}})()"
         /** Shown on the connect screen when the board reported the key missing and nothing the app holds works. */
-        private const val KEY_SHARE_HANDLED = "automa.shareHandled"
         /** How long after a connect request the waiting screen leaves starting Automa to Termux. */
         private const val CONNECT_REQUEST_START_WINDOW_MS = 2 * 60_000L
         /**
@@ -295,7 +294,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var bundledUi: BundledUi
     private lateinit var googleSignIn: GoogleSignIn
     private lateinit var assetLoader: WebViewAssetLoader
-    private val executor: ExecutorService = Executors.newFixedThreadPool(2)
+    private val pool: ExecutorService = Executors.newFixedThreadPool(2)
+
+    /** Background work for this screen; dropped once the screen is gone (see [ClosingExecutor]). */
+    private val executor: ExecutorService = ClosingExecutor(pool)
+
+    /**
+     * Shares are copied on a thread of their own: a large (or endless) one
+     * held one of the two threads above, and with them the server's checks.
+     */
+    private val sharePool: ExecutorService = Executors.newSingleThreadExecutor()
+    private val shareExecutor: ExecutorService = ClosingExecutor(sharePool)
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pageKeyHandler: ScriptHandler? = null
@@ -540,7 +549,9 @@ class MainActivity : ComponentActivity() {
                     // started this task again (Change server showed the connect
                     // screen over a board that was fine).
                     loadServer()
-                } else if (!fromHistory && incoming.isShareIntent(intent) && !savedInstanceState.getBoolean(KEY_SHARE_HANDLED)) {
+                } else if (!fromHistory && incoming.isShareIntent(intent) && !incoming.wasImported(intent)) {
+                    // Android hands the share back when it rebuilds the screen: imported
+                    // again only if it was not imported in full (see IncomingShares.wasImported).
                     route(intent)
                 }
             }
@@ -556,9 +567,6 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         webView.saveState(outState)
-        // The activity's intent is routed as soon as it arrives; after process
-        // death Android hands the same share back, which must not import twice.
-        if (incoming.isShareIntent(intent)) outState.putBoolean(KEY_SHARE_HANDLED, true)
     }
 
     override fun onStart() {
@@ -618,7 +626,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         frozenWatch.stop()
         cancelScheduledChecks()
-        executor.shutdown()
+        pool.shutdown()
+        sharePool.shutdown()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
@@ -632,7 +641,7 @@ class MainActivity : ComponentActivity() {
             intent?.action == ACTION_CHANGE_SERVER -> showConnect(null)
             incoming.isShareIntent(intent) -> {
                 val shareIntent = intent!!
-                executor.execute {
+                shareExecutor.execute {
                     // A sending app's malformed extras must not end Automa on this worker thread.
                     val added = runCatching { incoming.accept(shareIntent) }.getOrDefault(0)
                     runOnUiThread {
@@ -856,6 +865,8 @@ class MainActivity : ComponentActivity() {
     }
 
     fun loadServer() {
+        // A callback that arrives after the screen is gone (its WebView destroyed) does nothing.
+        if (isDestroyed) return
         val url = config.serverUrl
         if (url == null || googleSignIn.needsSignIn) return showConnect(null)
         // The app key goes only to a server that proved it holds it.
@@ -1027,6 +1038,8 @@ class MainActivity : ComponentActivity() {
 
     /** Reloads the server page after a connection came back, keeping the current page. */
     private fun retryServer() {
+        // A callback that arrives after the screen is gone (its WebView destroyed) does nothing.
+        if (isDestroyed) return
         val url = config.serverUrl ?: return showConnect(null)
         if (keyAwaitsProof(url)) return proveThenLoad(url)
         hideOffline()
@@ -1243,6 +1256,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openPath(path: String) {
+        // A callback that arrives after the screen is gone (its WebView destroyed) does nothing.
+        if (isDestroyed) return
         val safePath = if (isBoardPath(path)) path else "/"
         val server = config.serverUrl
         if (server == null || googleSignIn.needsSignIn) {
@@ -1268,6 +1283,8 @@ class MainActivity : ComponentActivity() {
      * the board by itself when it answers.
      */
     fun showConnect(error: String?, wait: Boolean = false) {
+        // A callback that arrives after the screen is gone (its WebView destroyed) does nothing.
+        if (isDestroyed) return
         keyRecoveryAttempts = 0
         healthFailures = 0
         proofFailures = 0
@@ -1330,6 +1347,8 @@ class MainActivity : ComponentActivity() {
     }
 
     fun evaluate(script: String) {
+        // A callback that arrives after the screen is gone (its WebView destroyed) does nothing.
+        if (isDestroyed) return
         webView.evaluateJavascript(script, null)
     }
 
