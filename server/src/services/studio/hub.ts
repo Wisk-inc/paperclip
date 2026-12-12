@@ -5,6 +5,8 @@ import { onStudioRuntimeCreated, type StudioRuntime } from "./runner.js";
 
 export interface StudioHubSocket {
   readyState: number;
+  /** Bytes sent but not yet taken by the page (ws keeps them in the server's memory). */
+  bufferedAmount?: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
   on(event: "message", listener: (data: unknown) => void): void;
@@ -23,6 +25,8 @@ interface HubClient {
   refusedDrafts: Set<string>;
   /** The page is in front of the person (it says when it is hidden). */
   visible: boolean;
+  /** Let go: it stopped taking what it is sent. */
+  dropped: boolean;
 }
 
 interface Draft {
@@ -37,6 +41,16 @@ const MAX_DRAFT_CHARS = 2_000_000;
 const MAX_PROJECT_DRAFT_CHARS = 8_000_000;
 const MAX_PROJECT_DRAFTS = 200;
 const MAX_DRAFT_PATH_CHARS = 1024;
+/**
+ * What a page may leave unread before it is let go. ws keeps everything not
+ * yet taken in the server's memory, and every page that joins is sent
+ * everyone's live typing (up to 8 MB): pages that never read (a guest can open
+ * as many as they like) filled the server's memory (400 MB with 50).
+ */
+const MAX_UNREAD_BYTES = 12 * 1024 * 1024;
+/** Pages open on one project: per person, and everyone together. */
+const MAX_PAGES_PER_PERSON = 4;
+const MAX_PAGES_PER_PROJECT = 24;
 
 /** A path short enough to name in a message. */
 function shortPath(path: string) {
@@ -76,11 +90,33 @@ class StudioHub {
     return [...(this.drafts.get(workspaceId)?.values() ?? [])];
   }
 
+  /**
+   * Sends to one page, unless it has stopped taking what it is sent: then it
+   * is let go (closed and left), so its unread data does not pile up.
+   */
+  private deliver(client: HubClient, payload: string): boolean {
+    if (client.dropped || client.socket.readyState !== OPEN) return false;
+    if ((client.socket.bufferedAmount ?? 0) + payload.length > MAX_UNREAD_BYTES) {
+      client.dropped = true;
+      logger.warn({ workspaceId: client.workspaceId, participant: client.participant.id }, "studio page stopped reading; let go");
+      try {
+        client.socket.close(4008, "too slow");
+      } catch {
+        // already closing
+      }
+      // Not in the middle of a send to the room: leaving tells the others.
+      queueMicrotask(() => this.leave(client));
+      return false;
+    }
+    client.socket.send(payload);
+    return true;
+  }
+
   broadcast(workspaceId: string, event: StudioServerEvent, exceptParticipantId?: string) {
     const payload = JSON.stringify(event);
     for (const client of this.rooms.get(workspaceId) ?? []) {
       if (exceptParticipantId && client.participant.id === exceptParticipantId) continue;
-      if (client.socket.readyState === OPEN) client.socket.send(payload);
+      this.deliver(client, payload);
     }
   }
 
@@ -89,9 +125,8 @@ class StudioHub {
     const payload = JSON.stringify(event);
     let sent = 0;
     for (const client of this.rooms.get(workspaceId) ?? []) {
-      if (client.participant.role !== "owner" || client.socket.readyState !== OPEN) continue;
-      client.socket.send(payload);
-      sent += 1;
+      if (client.participant.role !== "owner") continue;
+      if (this.deliver(client, payload)) sent += 1;
     }
     return sent;
   }
@@ -105,10 +140,21 @@ class StudioHub {
   }
 
   private send(client: HubClient, event: StudioServerEvent) {
-    if (client.socket.readyState === OPEN) client.socket.send(JSON.stringify(event));
+    this.deliver(client, JSON.stringify(event));
   }
 
-  join(input: { workspaceId: string; socket: StudioHubSocket; participant: Omit<StudioParticipant, "online" | "activePath">; collaboratorId?: string | null }) {
+  /** Joins a page to its project, or closes it (null) when the project or the person has too many open. */
+  join(input: { workspaceId: string; socket: StudioHubSocket; participant: Omit<StudioParticipant, "online" | "activePath">; collaboratorId?: string | null }): string | null {
+    const existing = this.rooms.get(input.workspaceId);
+    const samePerson = [...(existing ?? [])].filter((other) => other.participant.id === input.participant.id).length;
+    if ((existing?.size ?? 0) >= MAX_PAGES_PER_PROJECT || samePerson >= MAX_PAGES_PER_PERSON) {
+      try {
+        input.socket.close(4009, "too many pages open on this project");
+      } catch {
+        // already closing
+      }
+      return null;
+    }
     const client: HubClient = {
       clientId: randomUUID(),
       workspaceId: input.workspaceId,
@@ -117,6 +163,7 @@ class StudioHub {
       collaboratorId: input.collaboratorId ?? null,
       refusedDrafts: new Set(),
       visible: true,
+      dropped: false,
     };
     let room = this.rooms.get(input.workspaceId);
     if (!room) {
