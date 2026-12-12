@@ -28,7 +28,8 @@ export function AgentBudgetForm({
   agents: Agent[];
   budgetedAgentIds: ReadonlySet<string>;
   isSaving: boolean;
-  onSave: (agentId: string, amountCents: number) => void;
+  /** Saves the budget; the form clears once it is saved, and keeps what was typed when it is not. */
+  onSave: (agentId: string, amountCents: number) => Promise<unknown> | void;
   /** Starts on this agent (the page was opened for it). */
   initialAgentId?: string;
 }) {
@@ -87,9 +88,15 @@ export function AgentBudgetForm({
           disabled={!chosen || amount === null || isSaving}
           onClick={() => {
             if (!chosen || amount === null) return;
-            onSave(chosen.id, amount);
-            setAgentId("");
-            setDollars("");
+            // Cleared only once saved: it emptied before the server answered,
+            // and a budget that failed to save was gone from the form.
+            void Promise.resolve(onSave(chosen.id, amount)).then(
+              () => {
+                setAgentId("");
+                setDollars("");
+              },
+              () => undefined,
+            );
           }}
         >
           Set budget

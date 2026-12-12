@@ -54,6 +54,32 @@ describe("AgentBudgetForm", () => {
     expect(onSave).toHaveBeenCalledWith("a-ada", 2550);
   });
 
+  // The form emptied before the server answered: a budget that failed to save was gone from it.
+  it("keeps what was typed until the budget is saved, and after a failed save", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    let succeed: () => void = () => undefined;
+    const onSave = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject; }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { succeed = resolve; }));
+    await act(async () =>
+      root.render(<AgentBudgetForm agents={agents} budgetedAgentIds={new Set()} isSaving={false} onSave={onSave} />),
+    );
+    const select = container.querySelector("select")!;
+    const input = container.querySelector("input")!;
+    const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === "Set budget")!;
+    await type(select, "a-ada");
+    await type(input, "25");
+
+    await act(async () => button.click());
+    expect([select.value, input.value]).toEqual(["a-ada", "25"]);
+    await act(async () => fail(new Error("Server unreachable")));
+    expect([select.value, input.value]).toEqual(["a-ada", "25"]);
+
+    await act(async () => button.click());
+    await act(async () => succeed());
+    expect([select.value, input.value]).toEqual(["", ""]);
+  });
+
   it("starts on the agent the page was opened for", async () => {
     await act(async () =>
       root.render(<AgentBudgetForm agents={agents} budgetedAgentIds={new Set()} isSaving={false} onSave={vi.fn()} initialAgentId="a-bo" />),

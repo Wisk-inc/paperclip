@@ -18,6 +18,7 @@ import { FreeModelsSavingsCard } from "../components/FreeModelsSavingsCard";
 import { UsageLimitsCard } from "../components/UsageLimitsCard";
 import { BillerSpendCard } from "../components/BillerSpendCard";
 import { AgentBudgetForm } from "../components/AgentBudgetForm";
+import { useOptionalToastActions } from "../context/ToastContext";
 import { BudgetIncidentCard } from "../components/BudgetIncidentCard";
 import { BudgetPolicyCard } from "../components/BudgetPolicyCard";
 import { EmptyState } from "../components/EmptyState";
@@ -241,6 +242,7 @@ export function Costs({
     queryClient.invalidateQueries({ queryKey: queryKeys.projects.all(selectedCompanyId) });
   };
 
+  const toast = useOptionalToastActions();
   const policyMutation = useMutation({
     mutationFn: (input: {
       scopeType: BudgetPolicySummary["scopeType"];
@@ -255,12 +257,15 @@ export function Costs({
         windowKind: input.windowKind,
       }),
     onSuccess: invalidateBudgetViews,
+    // A budget that did not save said nothing.
+    onError: (error) => toast?.pushToast({ title: "Couldn’t save the budget", body: error instanceof Error ? error.message : String(error), tone: "error" }),
   });
 
   const incidentMutation = useMutation({
     mutationFn: (input: { incidentId: string; action: "keep_paused" | "raise_budget_and_resume"; amount?: number }) =>
       budgetsApi.resolveIncident(companyId, input.incidentId, input),
     onSuccess: invalidateBudgetViews,
+    onError: (error) => toast?.pushToast({ title: "Couldn’t update the budget", body: error instanceof Error ? error.message : String(error), tone: "error" }),
   });
 
   const { data: spendData, isLoading: spendLoading, error: spendError } = useQuery({
@@ -1030,7 +1035,7 @@ export function Costs({
                   budgetedAgentIds={budgetedAgentIds}
                   isSaving={policyMutation.isPending}
                   onSave={(agentId, amount) =>
-                    policyMutation.mutate({ scopeType: "agent", scopeId: agentId, amount, windowKind: "calendar_month_utc" })}
+                    policyMutation.mutateAsync({ scopeType: "agent", scopeId: agentId, amount, windowKind: "calendar_month_utc" })}
                 />
                 {(["company", "agent", "project"] as const).map((scopeType) => {
                   const rows = budgetPoliciesByScope[scopeType];
