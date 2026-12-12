@@ -29,6 +29,7 @@ import { httpLogger, errorHandler } from "./middleware/index.js";
 import { actorMiddleware } from "./middleware/auth.js";
 import { boardMutationGuard } from "./middleware/board-mutation-guard.js";
 import { shutdownStudio, studioAssistantBodyParser, studioPublicRoutes, studioRoutes } from "./routes/studio.js";
+import { stopAllTerminalSessions } from "./services/terminals/sessions.js";
 import { studioPreviewRedirect } from "./services/studio/preview-redirect.js";
 import { terminalsRoutes } from "./routes/terminals.js";
 import { appInspectorRoutes } from "./routes/app-inspector.js";
@@ -1444,6 +1445,8 @@ export async function createApp(
       await agentAvatars.close();
       // Stop Studio apps and their public links so none outlive Automa.
       await shutdownStudio().catch(() => undefined);
+      // And the Terminals page's programs.
+      await stopAllTerminalSessions().catch(() => undefined);
       // Cancel every live setup-token login session and AWAIT the cancellation,
       // so each direct child stops and the server releases each lease before the
       // caller stops the database and the provider. A lease release that

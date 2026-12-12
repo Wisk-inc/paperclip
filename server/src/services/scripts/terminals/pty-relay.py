@@ -8,6 +8,10 @@ can run under Automa and stream to a browser.
 - The program's output is written to stdout (raw bytes).
 - Resize messages arrive on fd 3 as JSON lines: {"cols":120,"rows":40}\n
 - The relay exits with the program's exit code (128+signal when it was killed).
+- When Automa stops the session (SIGHUP or SIGTERM to the relay) or goes away
+  (its end of stdin closes, or stdout breaks), the program and its process
+  group get a hangup, and a kill after a short grace period: nothing is left
+  running that nobody can see or stop.
 
 No third-party packages: only the standard library, so it runs the same in
 Termux and in a proot Debian container.
@@ -20,6 +24,7 @@ import signal
 import struct
 import sys
 import termios
+import time
 import fcntl
 
 
@@ -28,6 +33,77 @@ def set_winsize(fd, cols, rows):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     except OSError:
         pass
+
+
+# How long a program gets to end after a hangup before it is killed. Below the
+# server's own two seconds before it kills the relay, so the relay always gets
+# to kill what is left.
+END_GRACE_SECONDS = 1.5
+
+
+class Ended(Exception):
+    """The relay was told to stop (SIGHUP or SIGTERM from the server)."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return False
+
+
+def end_program(pid, master):
+    """Ends the program and what it started in its process group: a hangup,
+    then, past the grace period, a kill. The program used to outlive the
+    relay (and Automa): it kept running with nobody reading it."""
+    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGPIPE):
+        try:
+            signal.signal(sig, signal.SIG_IGN)
+        except (OSError, ValueError):
+            pass
+    try:
+        os.close(master)
+    except OSError:
+        pass
+    try:
+        os.killpg(pid, signal.SIGHUP)
+    except OSError:
+        pass
+    deadline = time.monotonic() + END_GRACE_SECONDS
+    reaped = False
+    while time.monotonic() < deadline:
+        if not reaped:
+            try:
+                done, _ = os.waitpid(pid, os.WNOHANG)
+                reaped = done != 0
+            except ChildProcessError:
+                reaped = True
+        if reaped and not group_alive(pid):
+            return
+        time.sleep(0.05)
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    if not reaped:
+        try:
+            os.waitpid(pid, 0)
+        except OSError:
+            pass
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
 
 
 def main():
@@ -53,6 +129,12 @@ def main():
             os._exit(127)
         return 127
 
+    def on_stop(signum, _frame):
+        raise Ended(signum)
+
+    signal.signal(signal.SIGHUP, on_stop)
+    signal.signal(signal.SIGTERM, on_stop)
+
     set_winsize(master, cols, rows)
     stdin_fd = sys.stdin.fileno()
     stdout_fd = sys.stdout.fileno()
@@ -64,71 +146,99 @@ def main():
         control_fd = -1
     control_buf = b""
     stdin_open = True
+    # Keystrokes (a paste) the program's terminal has not taken yet. A write to
+    # the terminal takes what fits (about 4 KB on Linux) and the rest used to
+    # be dropped, so a long paste arrived cut and spliced.
+    pending = b""
+    # Automa is gone (its end of stdin closed, or stdout broken): end the program.
+    server_gone = False
 
     for fd in (stdin_fd, master) + ((control_fd,) if control_fd >= 0 else ()):
         flags = fcntl.fcntl(fd, fcntl.F_GETFL)
         fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
 
-    while True:
-        # A closed pipe reads as ready forever: once stdin or the resize channel
-        # ends it is no longer watched, or this loop would spin a CPU core.
-        watch = [master] + ([stdin_fd] if stdin_open else []) + ([control_fd] if control_fd >= 0 else [])
-        try:
-            readable, _, _ = select.select(watch, [], [])
-        except (InterruptedError, OSError):
-            continue
-        if master in readable:
-            try:
-                data = os.read(master, 65536)
-            except OSError:
-                data = b""
-            if not data:
-                break
-            try:
-                os.write(stdout_fd, data)
-            except OSError:
-                break
-        if stdin_fd in readable:
-            try:
-                data = os.read(stdin_fd, 65536)
-            except BlockingIOError:
-                data = None
-            except OSError:
-                data = b""
-            if data:
-                try:
-                    os.write(master, data)
-                except OSError:
-                    pass
-            elif data is not None:
-                # EOF on stdin is not a reason to kill the program; it keeps running.
-                stdin_open = False
-        if control_fd >= 0 and control_fd in readable:
-            try:
-                chunk = os.read(control_fd, 4096)
-            except BlockingIOError:
-                chunk = None
-            except OSError:
-                chunk = b""
-            if chunk == b"":
-                control_fd = -1
-            elif chunk:
-                control_buf += chunk
-                while b"\n" in control_buf:
-                    line, control_buf = control_buf.split(b"\n", 1)
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        message = json.loads(line)
-                        set_winsize(master, int(message["cols"]), int(message["rows"]))
-                    except (ValueError, KeyError, TypeError):
-                        pass
-
     try:
-        _, status = os.waitpid(pid, 0)
-    except OSError:
-        return 0
+        while True:
+            # A closed pipe reads as ready forever: once stdin or the resize channel
+            # ends it is no longer watched, or this loop would spin a CPU core.
+            # While keystrokes wait, no more are read: Automa's pipe holds them.
+            watch = [master] + ([stdin_fd] if stdin_open and not pending else []) + ([control_fd] if control_fd >= 0 else [])
+            try:
+                readable, writable, _ = select.select(watch, [master] if pending else [], [])
+            except (InterruptedError, OSError):
+                continue
+            if master in readable:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    break
+                try:
+                    write_all(stdout_fd, data)
+                except OSError:
+                    server_gone = True
+                    break
+            if pending and master in writable:
+                try:
+                    pending = pending[os.write(master, pending):]
+                except BlockingIOError:
+                    pass
+                except OSError:
+                    pending = b""
+            if stdin_fd in readable:
+                try:
+                    data = os.read(stdin_fd, 65536)
+                except BlockingIOError:
+                    data = None
+                except OSError:
+                    data = b""
+                if data:
+                    try:
+                        pending = data[os.write(master, data):]
+                    except BlockingIOError:
+                        pending = data
+                    except OSError:
+                        pending = b""
+                elif data is not None:
+                    # Automa keeps this pipe open for the whole session: its end
+                    # closing means Automa stopped (or crashed).
+                    stdin_open = False
+                    server_gone = True
+                    break
+            if control_fd >= 0 and control_fd in readable:
+                try:
+                    chunk = os.read(control_fd, 4096)
+                except BlockingIOError:
+                    chunk = None
+                except OSError:
+                    chunk = b""
+                if chunk == b"":
+                    control_fd = -1
+                elif chunk:
+                    control_buf += chunk
+                    while b"\n" in control_buf:
+                        line, control_buf = control_buf.split(b"\n", 1)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            message = json.loads(line)
+                            set_winsize(master, int(message["cols"]), int(message["rows"]))
+                        except (ValueError, KeyError, TypeError):
+                            pass
+
+        if server_gone:
+            end_program(pid, master)
+            return 128 + signal.SIGHUP
+
+        try:
+            _, status = os.waitpid(pid, 0)
+        except OSError:
+            return 0
+    except Ended as ended:
+        end_program(pid, master)
+        return 128 + ended.signum
     if os.WIFSIGNALED(status):
         return 128 + os.WTERMSIG(status)
     return os.WEXITSTATUS(status)

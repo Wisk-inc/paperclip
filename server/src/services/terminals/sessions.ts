@@ -148,6 +148,11 @@ export function startTerminalSession(input: StartTerminalInput): TerminalSession
         ? `Install ${terminalTool(input.toolId)?.label ?? input.toolId}`
         : terminalTool(input.toolId)?.label ?? input.toolId;
 
+  // Writing to the relay while it ends (a keystroke, a resize) fails with
+  // EPIPE; with nobody listening, that error stopped the whole server.
+  child.stdin.on("error", () => undefined);
+  (child.stdio[3] as NodeJS.WritableStream | undefined)?.on("error", () => undefined);
+
   const session: LiveSession = {
     id,
     companyId: input.companyId,
@@ -266,6 +271,48 @@ export function stopTerminalSession(companyId: string, id: string): boolean {
   }
   return true;
 }
+
+/**
+ * Ends every terminal, for Automa stopping: each relay is told to stop (it
+ * hangs up its program and kills what is left), and any relay still there
+ * after two seconds is killed. Terminals used to outlive the server, their
+ * programs running with nobody able to see or stop them.
+ */
+export async function stopAllTerminalSessions(): Promise<void> {
+  const running = [...sessions.values()].filter((session) => session.status === "running");
+  for (const session of running) {
+    try {
+      session.child.kill("SIGHUP");
+    } catch {
+      // already gone
+    }
+  }
+  const deadline = Date.now() + 2_000;
+  while (running.some((session) => session.status === "running") && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  for (const session of running) {
+    if (session.status !== "running") continue;
+    try {
+      session.child.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+}
+
+// Automa exiting without its orderly stop: each relay is still told to stop,
+// and (its end of stdin closing too) ends its program.
+process.once("exit", () => {
+  for (const session of sessions.values()) {
+    if (session.status !== "running") continue;
+    try {
+      session.child.kill("SIGHUP");
+    } catch {
+      // already gone
+    }
+  }
+});
 
 /** The scrollback so far, for a page that just connected. */
 export function terminalScrollback(session: LiveSession): Buffer {
