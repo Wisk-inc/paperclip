@@ -50,6 +50,7 @@ export class StudioGateway {
   private server: Server | null = null;
   /** Collaborators' open sockets and their connections to Automa: the server does not count these, so stop() closes them itself. */
   private sockets = new Set<Duplex>();
+  private starting: Promise<number> | null = null;
   port: number | null = null;
 
   constructor(private readonly upstreamPort: () => number) {}
@@ -58,8 +59,20 @@ export class StudioGateway {
     return this.server !== null && this.port !== null;
   }
 
-  async start(): Promise<number> {
-    if (this.server && this.port) return this.port;
+  /**
+   * Starts the gateway once, however many ask at the same moment. Two at
+   * once each opened a server; only the second was kept, so the first was
+   * never closed and stayed open to collaborators after sharing stopped.
+   */
+  start(): Promise<number> {
+    if (this.server && this.port) return Promise.resolve(this.port);
+    this.starting ??= this.startNow().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  private async startNow(): Promise<number> {
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? "/", "http://gateway");
       if (url.pathname === "/") {
@@ -141,6 +154,8 @@ export class StudioGateway {
   }
 
   async stop() {
+    // A start under way finishes first, so the server it opens is the one closed here.
+    await this.starting?.catch(() => undefined);
     const server = this.server;
     this.server = null;
     this.port = null;

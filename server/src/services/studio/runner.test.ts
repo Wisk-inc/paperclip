@@ -464,6 +464,34 @@ describe("Studio collaborator gateway", () => {
     await new Promise<void>((resolve) => automa.close(() => resolve()));
   });
 
+  it("opens one gateway when two ask at the same moment, and Stop closes it", async () => {
+    const { StudioGateway } = await import("./gateway.js");
+    const gateway = new StudioGateway(() => (automa.address() as AddressInfo).port);
+    try {
+      const answers = (port: number) =>
+        new Promise<string>((resolve) => {
+          const probe = net.connect(port, "127.0.0.1", () => {
+            probe.destroy();
+            resolve("open");
+          });
+          probe.on("error", () => resolve("closed"));
+        });
+      const [first, second] = await Promise.all([gateway.start(), gateway.start()]);
+      expect(second).toBe(first);
+      await gateway.stop();
+      expect(await answers(first)).toBe("closed");
+
+      // Stop asked while a start is still under way closes what that start opens.
+      const starting = gateway.start();
+      const stopping = gateway.stop();
+      const port = await starting;
+      await stopping;
+      expect(await answers(port)).toBe("closed");
+    } finally {
+      await gateway.stop();
+    }
+  });
+
   it("stops while a collaborator is still connected, and closes their socket", async () => {
     const { StudioGateway } = await import("./gateway.js");
     const gateway = new StudioGateway(() => (automa.address() as AddressInfo).port);
