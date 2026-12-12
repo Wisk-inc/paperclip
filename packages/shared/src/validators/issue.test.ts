@@ -25,6 +25,14 @@ describe("issue validators", () => {
     }
   });
 
+  // A comment sent with an update had no cap, though every reader renders the whole thread.
+  it("caps a comment sent with an update like a comment posted on its own", () => {
+    const longest = "x".repeat(524288);
+    expect(updateIssueSchema.safeParse({ comment: longest }).success).toBe(true);
+    expect(updateIssueSchema.safeParse({ comment: `${longest}x` }).success).toBe(false);
+    expect(addIssueCommentSchema.safeParse({ body: `${longest}x` }).success).toBe(false);
+  });
+
   it("uses the same bounded unique upload ID contract for comment and update requests", () => {
     const id = "9af8228f-0be7-45ae-a104-6fbe0af6f1d3";
     expect(

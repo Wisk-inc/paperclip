@@ -42,6 +42,9 @@ import {
 } from "./trust-policy.js";
 import { objectWithoutDefaults } from "./partial.js";
 
+/** The longest comment, in characters (512 KiB, as documents): every reader, phones included, renders the whole of it. */
+export const ISSUE_COMMENT_MAX_CHARS = 524288;
+
 export const issueBlockedInboxStateSchema = z.enum([
   "needs_attention",
   "awaiting_decision",
@@ -855,7 +858,9 @@ export const updateIssueSchema = objectWithoutDefaults(
   .extend({
     requestDepth: issueRequestDepthInputSchema.optional(),
     assigneeAgentId: z.string().trim().min(1).optional().nullable(),
-    comment: multilineTextSchema.pipe(z.string().min(1)).optional(),
+    // The same cap as a comment posted on its own: one sent with an update
+    // had none, so any size went into the thread every reader renders.
+    comment: multilineTextSchema.pipe(z.string().min(1).max(ISSUE_COMMENT_MAX_CHARS)).optional(),
     commentClientRequestId: z.string().uuid().optional(),
     /** Only valid with a comment; the route binds these in the update transaction. */
     attachmentIds: issueCommentAttachmentIdsSchema.optional(),
@@ -1029,7 +1034,7 @@ export const addIssueCommentSchema = z.object({
   clientRequestId: z.string().uuid().optional(),
   // Same cap as documents (512 KiB): every reader, phones included, renders
   // the whole comment.
-  body: multilineTextSchema.pipe(z.string().min(1).max(524288)),
+  body: multilineTextSchema.pipe(z.string().min(1).max(ISSUE_COMMENT_MAX_CHARS)),
   attachmentIds: issueCommentAttachmentIdsSchema.optional(),
   onBehalfOfUserId: z.string().trim().min(1).optional().nullable(),
   authorType: issueCommentAuthorTypeSchema.optional(),
