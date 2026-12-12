@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Db } from "@paperclipai/db";
 import { AUTOMA_ABOUT_FOR_AGENTS, type DeploymentMode } from "@paperclipai/shared";
 import { instanceSettingsService, issueService } from "../services/index.js";
-import { assertCompanyAccess, getActorInfo } from "./authz.js";
+import { assertBoard, assertCompanyAccess, getActorInfo } from "./authz.js";
 
 /**
  * Strip structured action signals (`%%ACTIONS%%{...}%%/ACTIONS%%`) from a
@@ -122,6 +122,10 @@ export function boardChatRoutes(
       return;
     }
 
+    // The board's own assistant: never an agent's to call, even with a key for
+    // this company (it would talk as the board, in the operator's shell).
+    assertBoard(req);
+
     const { companyId, message, taskId } = req.body as {
       companyId?: string;
       message?: string;
@@ -150,6 +154,16 @@ export function boardChatRoutes(
     const issueSvc = issueService(db);
     let issueId = taskId;
     const actor = getActorInfo(req);
+
+    // A task named in the body must be this company's: the chat reads its
+    // history and writes to it, and only companyId was checked.
+    if (taskId) {
+      const task = await issueSvc.getById(taskId).catch(() => null);
+      if (!task || task.companyId !== companyId) {
+        res.status(404).json({ error: "Task not found" });
+        return;
+      }
+    }
 
     // Find or create the standing "Board Operations" issue that anchors the
     // board conversation + decision log.

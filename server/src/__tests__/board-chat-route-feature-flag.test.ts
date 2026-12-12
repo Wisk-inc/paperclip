@@ -6,6 +6,7 @@ import { AUTOMA_ABOUT_FOR_AGENTS } from "@paperclipai/shared";
 
 const mockGetExperimental = vi.hoisted(() => vi.fn());
 const mockIssueService = vi.hoisted(() => ({
+  getById: vi.fn(),
   list: vi.fn(),
   create: vi.fn(),
   addComment: vi.fn(),
@@ -20,9 +21,11 @@ vi.mock("../services/index.js", () => ({
 
 vi.mock("node:child_process", () => ({ spawn: mockSpawn }));
 
+const mockAssertBoard = vi.hoisted(() => vi.fn());
 vi.mock("../routes/authz.js", () => ({
   getActorInfo: () => ({ actorId: "user-1", agentId: null, runId: null }),
   assertCompanyAccess: () => {},
+  assertBoard: mockAssertBoard,
 }));
 
 async function createApp(deploymentMode: "local_trusted" | "authenticated" = "local_trusted") {
@@ -79,6 +82,38 @@ describe("POST /api/board/chat/stream feature flag guard (PAP-137)", () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: "companyId and message are required" });
+  });
+});
+
+// The relay talks as the board in the operator's shell, yet any caller with access to the
+// company (an agent's key included) got in, and a task of another company could be named.
+describe("POST /api/board/chat/stream callers and tasks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetExperimental.mockResolvedValue({ enableConferenceRoomChat: true });
+  });
+
+  it("asks for the board before anything is read or written", async () => {
+    mockAssertBoard.mockImplementationOnce(() => {
+      throw Object.assign(new Error("Board access required"), { status: 403 });
+    });
+    const app = await createApp();
+    const res = await request(app).post("/api/board/chat/stream").send({ companyId: "company-1", message: "hello" });
+    expect(res.status).not.toBe(200);
+    expect(mockAssertBoard).toHaveBeenCalled();
+    expect(mockIssueService.addComment).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a task of another company, and writes nothing", async () => {
+    mockIssueService.getById.mockResolvedValue({ id: "task-b", companyId: "company-2" });
+    const app = await createApp();
+    const res = await request(app).post("/api/board/chat/stream").send({ companyId: "company-1", message: "hello", taskId: "task-b" });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Task not found" });
+    expect(mockIssueService.addComment).not.toHaveBeenCalled();
+    expect(mockIssueService.listComments).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 });
 
