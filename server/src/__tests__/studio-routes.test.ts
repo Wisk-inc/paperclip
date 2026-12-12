@@ -28,6 +28,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const svc = vi.hoisted(() => ({
   get: vi.fn(),
+  list: vi.fn(async () => []),
   guestByToken: vi.fn(),
   postMessage: vi.fn(),
   resolveAiKey: vi.fn(),
@@ -105,7 +106,7 @@ let routes: typeof import("../routes/studio.js");
 let runner: typeof import("../services/studio/runner.js");
 let errorHandler: typeof import("../middleware/index.js")["errorHandler"];
 
-function createApp(actor: Record<string, unknown>) {
+function createApp(actor: Record<string, unknown>, deployment: Parameters<typeof routes.studioRoutes>[1] = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -113,7 +114,7 @@ function createApp(actor: Record<string, unknown>) {
     next();
   });
   app.use("/api", routes.studioPublicRoutes({} as never));
-  app.use("/api", routes.studioRoutes({} as never));
+  app.use("/api", routes.studioRoutes({} as never, deployment));
   app.use(errorHandler);
   return app;
 }
@@ -845,5 +846,46 @@ describe("Studio invite link, read again after the page is reopened", () => {
   it("is the owner's to read: a guest's address gets nothing", async () => {
     const read = await request(createApp({ type: "none", source: "none" })).get(`/api/studio/workspaces/${WORKSPACE.id}/share`);
     expect([401, 403]).toContain(read.status);
+  });
+});
+
+// Studio runs code on the computer Automa runs on (Run, Exec, the assistant's commands, an
+// app's own scripts). Any member of an organization on a shared server could run a shell there.
+describe("Who may use App Studio", () => {
+  const MEMBER = { type: "board", userId: "user-7", source: "session", isInstanceAdmin: false, companyIds: [WORKSPACE.companyId] };
+  const ADMIN = { ...MEMBER, userId: "admin-1", isInstanceAdmin: true };
+  const SHARED = { deploymentMode: "authenticated", deploymentExposure: "private" } as const;
+
+  it("refuses a member who is not the computer's operator, before anything runs", async () => {
+    const app = createApp(MEMBER, SHARED);
+    const exec = await request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/exec`).send({ command: "cat /proc/$PPID/environ" });
+    expect(exec.status).toBe(403);
+    expect(exec.body.error).toBe("Only the operator of this computer can use App Studio on it.");
+    for (const call of [
+      request(app).get(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`),
+      request(app).post(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`).send({ name: "x", language: "node" }),
+      request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/run`).send({}),
+      request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/assistant`).send({ message: "run ls", provider: "anthropic", model: "claude-opus-4-8" }),
+    ]) {
+      expect((await call).status).toBe(403);
+    }
+    expect(assistant.runAssistantTurn).not.toHaveBeenCalled();
+  });
+
+  it("lets an instance admin in", async () => {
+    const res = await request(createApp(ADMIN, SHARED)).get(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`);
+    expect(res.status).toBe(200);
+  });
+
+  it("is off on an instance hosted for the public, even for an admin", async () => {
+    const res = await request(createApp(ADMIN, { deploymentMode: "authenticated", deploymentExposure: "public" }))
+      .get(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("App Studio runs apps on the computer Automa runs on, and this instance is hosted for many people.");
+  });
+
+  it("stays open to the operator of a phone or computer running Automa", async () => {
+    const res = await request(createApp(BOARD, { deploymentMode: "local_trusted" })).get(`/api/companies/${WORKSPACE.companyId}/studio/workspaces`);
+    expect(res.status).toBe(200);
   });
 });

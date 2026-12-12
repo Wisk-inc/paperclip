@@ -1009,6 +1009,7 @@ async function startServerWithDatabaseTeardown(
   });
   setupStudioWebSocketServer(server, db as any, {
     deploymentMode: config.deploymentMode,
+    deploymentExposure: config.deploymentExposure,
     localTrustedSecret: config.localTrustedSecret,
     resolveSessionFromHeaders,
   });

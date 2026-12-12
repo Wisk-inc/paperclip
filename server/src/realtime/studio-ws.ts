@@ -3,11 +3,12 @@ import { createRequire } from "node:module";
 import type { Duplex } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { authUsers, companyMemberships, instanceUserRoles } from "@paperclipai/db";
-import type { DeploymentMode } from "@paperclipai/shared";
+import { authUsers, instanceUserRoles } from "@paperclipai/db";
+import type { DeploymentExposure, DeploymentMode } from "@paperclipai/shared";
 import type { BetterAuthSessionResult } from "../auth/better-auth.js";
 import { originMatchesHost, presentsLocalTrustedSecret } from "../middleware/local-trusted-secret.js";
 import { logger } from "../middleware/logger.js";
+import { supportsLocalAiLogin } from "../services/local-ai-login-policy.js";
 import { STUDIO_OWNER_COLOR, studioHub, type StudioHubSocket } from "../services/studio/hub.js";
 import { studioService } from "../services/studio/service.js";
 
@@ -66,12 +67,16 @@ export function setupStudioWebSocketServer(
   db: Db,
   opts: {
     deploymentMode: DeploymentMode;
+    deploymentExposure?: DeploymentExposure;
     localTrustedSecret?: string | null;
     resolveSessionFromHeaders?: (headers: Headers) => Promise<BetterAuthSessionResult | null>;
   },
 ) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
   const svc = studioService(db);
+  // The same rule as Studio's routes: its owner side belongs to the operator of
+  // the computer it runs on (or an instance admin), and is off on a public instance.
+  const hostAccess = supportsLocalAiLogin({ deploymentMode: opts.deploymentMode, deploymentExposure: opts.deploymentExposure });
   const alive = new WeakMap<WsSocket, boolean>();
 
   const pingInterval = setInterval(() => {
@@ -88,12 +93,13 @@ export function setupStudioWebSocketServer(
   wss.on("close", () => clearInterval(pingInterval));
 
   /** The signed-in board user allowed into this project, or null. */
-  async function ownerFor(req: IncomingMessage, companyId: string): Promise<{ userId: string; name: string } | null> {
+  async function ownerFor(req: IncomingMessage): Promise<{ userId: string; name: string } | null> {
     // A request that came through the collaborator gateway is never the owner.
     if (req.headers["x-studio-gateway"]) return null;
     // A browser page from another site (or a sandboxed preview) must not ride
     // the owner's ambient trust or cookies into the project's live socket.
     if (!originMatchesHost(req.headers.origin, req.headers.host)) return null;
+    if (!hostAccess) return null;
     if (opts.deploymentMode === "local_trusted") {
       const secret = opts.localTrustedSecret ?? null;
       if (secret !== null && !presentsLocalTrustedSecret(req.headers, secret)) return null;
@@ -103,27 +109,17 @@ export function setupStudioWebSocketServer(
     const session = await opts.resolveSessionFromHeaders(headersFrom(req));
     const userId = session?.user?.id;
     if (!userId) return null;
-    const [admin, membership, user] = await Promise.all([
+    // Only an instance admin: a plain member of the organization may not use
+    // Studio's owner side on a shared server (see studioRoutes).
+    const [admin, user] = await Promise.all([
       db
         .select({ id: instanceUserRoles.id })
         .from(instanceUserRoles)
         .where(and(eq(instanceUserRoles.userId, userId), eq(instanceUserRoles.role, "instance_admin")))
         .then((rows) => rows[0] ?? null),
-      db
-        .select({ id: companyMemberships.id })
-        .from(companyMemberships)
-        .where(
-          and(
-            eq(companyMemberships.companyId, companyId),
-            eq(companyMemberships.principalType, "user"),
-            eq(companyMemberships.principalId, userId),
-            eq(companyMemberships.status, "active"),
-          ),
-        )
-        .then((rows) => rows[0] ?? null),
       db.select({ name: authUsers.name }).from(authUsers).where(eq(authUsers.id, userId)).then((rows) => rows[0] ?? null),
     ]);
-    if (!admin && !membership) return null;
+    if (!admin) return null;
     return { userId, name: user?.name?.trim() || "Owner" };
   }
 
@@ -174,7 +170,7 @@ export function setupStudioWebSocketServer(
         return reject(socket, "400 Bad Request");
       }
       const workspace = await svc.get(workspaceId).catch(() => null);
-      const owner = workspace ? await ownerFor(req, workspace.companyId) : null;
+      const owner = workspace ? await ownerFor(req) : null;
       // Missing and other-company apps get the same answer, so ids can't be probed.
       if (!workspace || !owner) return reject(socket, "404 Not Found");
       accept(req, socket, head, (ws) => {

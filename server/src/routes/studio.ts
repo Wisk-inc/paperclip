@@ -8,6 +8,8 @@ import multer from "multer";
 import { eq } from "drizzle-orm";
 import { authUsers, type Db, type studioWorkspaces } from "@paperclipai/db";
 import {
+  type DeploymentExposure,
+  type DeploymentMode,
   STUDIO_LANGUAGES,
   STUDIO_LANGUAGE_CATEGORIES,
   createStudioChangeRequestSchema,
@@ -39,9 +41,10 @@ import {
 } from "@paperclipai/shared";
 import { describePuterError, PuterHttpError } from "@paperclipai/shared/puter-ai";
 import { validate } from "../middleware/validate.js";
-import { badRequest, conflict, notFound, payloadTooLarge, tooManyRequests, unauthorized, unprocessable } from "../errors.js";
+import { badRequest, conflict, forbidden, notFound, payloadTooLarge, tooManyRequests, unauthorized, unprocessable } from "../errors.js";
 import { budgetService, heartbeatService, logActivity } from "../services/index.js";
 import { assertBoard, assertCompanyAccess, hasCompanyAccess } from "./authz.js";
+import { supportsLocalAiLogin } from "../services/local-ai-login-policy.js";
 import {
   createStudioEntry,
   deleteStudioEntry,
@@ -366,7 +369,23 @@ async function applyChangeFiles(workspace: WorkspaceRow, files: StudioChangeFile
 let expirySweep: ReturnType<typeof setInterval> | null = null;
 
 /** Owner routes: board users with access to the project's company. */
-export function studioRoutes(db: Db) {
+export function studioRoutes(
+  db: Db,
+  opts: { deploymentMode?: DeploymentMode; deploymentExposure?: DeploymentExposure } = {},
+) {
+  // App Studio runs code on the computer Automa runs on (Run, Exec, the
+  // assistant's commands, an app's own scripts), so it follows the rule of
+  // Terminals: only that computer's operator, or an instance admin, uses it,
+  // and an instance hosted for the public has it off. Any member of an
+  // organization on a shared server could otherwise run a shell there.
+  const hostAccess = supportsLocalAiLogin({ deploymentMode: opts.deploymentMode, deploymentExposure: opts.deploymentExposure });
+  function assertStudioOperator(req: Request) {
+    assertBoard(req);
+    if (!hostAccess) throw forbidden("App Studio runs apps on the computer Automa runs on, and this instance is hosted for many people.");
+    if (req.actor.source !== "local_implicit" && req.actor.isInstanceAdmin !== true) {
+      throw forbidden("Only the operator of this computer can use App Studio on it.");
+    }
+  }
   const heartbeat = heartbeatService(db);
   const budgetHooks = { cancelWorkForScope: heartbeat.cancelBudgetScopeWork };
   const budgets = budgetService(db, budgetHooks);
@@ -408,7 +427,7 @@ export function studioRoutes(db: Db) {
   }
 
   async function workspaceFor(req: Request) {
-    assertBoard(req);
+    assertStudioOperator(req);
     const workspace = await svc.get(String(req.params.id));
     // Missing and other-company apps answer the same 404, so ids can't be probed.
     if (!workspace || !hasCompanyAccess(req, workspace.companyId)) throw notFound("Studio project not found");
@@ -448,7 +467,7 @@ export function studioRoutes(db: Db) {
   }
 
   router.get("/companies/:companyId/studio/languages", async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     assertCompanyAccess(req, String(req.params.companyId));
     if (req.query.refresh === "1") clearToolchainCache();
     res.json({
@@ -461,7 +480,7 @@ export function studioRoutes(db: Db) {
   });
 
   router.get("/companies/:companyId/studio/workspaces", async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
     const workspaces = await svc.list(companyId);
@@ -471,7 +490,7 @@ export function studioRoutes(db: Db) {
   });
 
   router.post("/companies/:companyId/studio/workspaces", validate(createStudioWorkspaceSchema), async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
     const log: string[] = [];
@@ -843,7 +862,7 @@ export function studioRoutes(db: Db) {
   });
 
   router.post("/companies/:companyId/studio/cloudflared", async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     assertCompanyAccess(req, String(req.params.companyId));
     const lines: string[] = [];
     const result = await installCloudflared((line) => lines.push(line));
@@ -1010,6 +1029,7 @@ export function studioRoutes(db: Db) {
   // ── Assistant ────────────────────────────────────────────────────────────
 
   router.get("/companies/:companyId/studio/usage", async (req, res) => {
+    // Spend only, which members see on Costs anyway: nothing here runs on the computer.
     assertBoard(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
@@ -1018,14 +1038,14 @@ export function studioRoutes(db: Db) {
   });
 
   router.get("/companies/:companyId/studio/ai-keys", async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
     res.json({ keys: await svc.aiKeyStatuses(companyId, actor(req)) });
   });
 
   router.put("/companies/:companyId/studio/ai-keys", validate(saveStudioAiKeySchema), async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
     const status = await svc.saveAiKey(companyId, actor(req), req.body.provider, req.body.apiKey, req.body.baseUrl ?? null);
@@ -1042,7 +1062,7 @@ export function studioRoutes(db: Db) {
   });
 
   router.delete("/companies/:companyId/studio/ai-keys/:provider", async (req, res) => {
-    assertBoard(req);
+    assertStudioOperator(req);
     const companyId = String(req.params.companyId);
     assertCompanyAccess(req, companyId);
     const provider = String(req.params.provider) as StudioAiProvider;

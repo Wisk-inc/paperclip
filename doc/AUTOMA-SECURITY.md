@@ -100,6 +100,19 @@ value is useless without this device's hardware key. Backups are off.
 
 ## 4. App Studio
 
+**What if a member of an organization on a shared server opens App Studio?**
+Studio runs code on the computer Automa runs on: Run, a console command, the
+assistant's commands and an app's own scripts all start processes there, with
+the server's permissions. So its owner side follows the rule of Terminals and
+App Inspector: only the operator of that computer (the local board) or an
+instance admin may use it, and an instance hosted for the public
+(`authenticated` + `public`) has it off; anyone else gets `403` ("Only the
+operator of this computer can use App Studio on it."). The owner socket
+applies the same rule. Before 1.9.23 any member could, and read the server's
+environment from there (`server/src/routes/studio.ts`,
+`server/src/realtime/studio-ws.ts`). Studio's spend stays readable to members,
+as on Costs.
+
 **What if a collaborator calls an owner route?** Owner routes need the board
 (`assertBoard`); guests hold a separate token checked by `guestByToken`.
 Through the gateway only `/studio-guest/…`, `/api/studio-guest/…`, previews,
