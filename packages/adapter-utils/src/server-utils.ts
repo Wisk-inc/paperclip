@@ -3431,7 +3431,21 @@ const SERVER_ONLY_ENV_KEYS = [
   "DATABASE_MIGRATION_URL",
   "PGPASSWORD",
   "BETTER_AUTH_SECRET",
+  // The server's own Google service accounts: Firebase (sends every member's
+  // notifications) and Google Sheets. Tools that need Sheets get it from a
+  // connection's own credentials, never from the server's environment.
+  "AUTOMA_FIREBASE_SERVICE_ACCOUNT_JSON",
+  "AUTOMA_FIREBASE_SERVICE_ACCOUNT_FILE",
+  "GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON",
+  "GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON_PATH",
 ] as const;
+
+/**
+ * Kept from agents only: the operator's own free-model token. The operator's
+ * terminal tools use it (free chat); an agent asks the free models through
+ * Automa, which holds it.
+ */
+const AGENT_WITHHELD_ENV_KEYS = ["PUTER_AUTH_TOKEN"] as const;
 
 /** Automa's own credentials among PAPERCLIP_* variables (keys, tokens, signing secrets). */
 const PAPERCLIP_CREDENTIAL_ENV_PATTERN = /^PAPERCLIP_.*(SECRET|TOKEN|PASSWORD|PRIVATE_KEY|MASTER_KEY|API_KEY)/;
@@ -3458,6 +3472,7 @@ export function sanitizeInheritedPaperclipEnv(
   const env: NodeJS.ProcessEnv = { ...baseEnv };
   delete env.PAPERCLIPAI_CMD;
   for (const key of SERVER_ONLY_ENV_KEYS) delete env[key];
+  for (const key of AGENT_WITHHELD_ENV_KEYS) delete env[key];
   for (const key of Object.keys(env)) {
     if (!key.startsWith("PAPERCLIP_")) continue;
     if (key === "PAPERCLIP_RUNTIME_API_URL") continue;

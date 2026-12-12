@@ -27,6 +27,20 @@ describe("sanitizeInheritedPaperclipEnv", () => {
     expect(env).toEqual({ ANTHROPIC_API_KEY: "sk-ant-agent-key", GH_TOKEN: "gh-agent-token", PATH: "/usr/bin" });
     expect(JSON.stringify(env)).not.toContain("password");
   });
+
+  // An agent's commands could print them: the server's Google service accounts
+  // (Firebase sends every member's notifications) and the operator's free-model token.
+  it("never hands an agent the server's service accounts or the free-model token", () => {
+    const env = sanitizeInheritedPaperclipEnv({
+      AUTOMA_FIREBASE_SERVICE_ACCOUNT_JSON: '{"private_key":"firebase"}',
+      AUTOMA_FIREBASE_SERVICE_ACCOUNT_FILE: "/srv/firebase.json",
+      GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON: '{"private_key":"sheets"}',
+      GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON_PATH: "/srv/sheets.json",
+      PUTER_AUTH_TOKEN: "free-model-token",
+      PATH: "/usr/bin",
+    });
+    expect(env).toEqual({ PATH: "/usr/bin" });
+  });
 });
 
 describe("withoutServerCredentials", () => {
@@ -53,5 +67,14 @@ describe("withoutServerCredentials", () => {
       HOME: "/home/me",
       PATH: "/usr/bin",
     });
+  });
+
+  it("drops the server's service accounts, and keeps the operator's free-model token for their terminal", () => {
+    expect(withoutServerCredentials({
+      AUTOMA_FIREBASE_SERVICE_ACCOUNT_JSON: '{"private_key":"firebase"}',
+      GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON_PATH: "/srv/sheets.json",
+      PUTER_AUTH_TOKEN: "free-model-token",
+      PATH: "/usr/bin",
+    })).toEqual({ PUTER_AUTH_TOKEN: "free-model-token", PATH: "/usr/bin" });
   });
 });
