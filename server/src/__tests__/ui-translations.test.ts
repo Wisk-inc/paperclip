@@ -96,6 +96,18 @@ describe("the translation service", () => {
     expect(complete).toHaveBeenCalledTimes(3);
   });
 
+  // Halved again at every bad reply, a model that kept answering in the wrong shape was asked
+  // 2n - 1 times for n strings, using up the free models' allowance.
+  it("halves a batch only once when the model keeps answering in the wrong shape", async () => {
+    const complete = vi.fn(async () => "not JSON at all");
+    const strings = Array.from({ length: 8 }, (_, i) => `Board string ${i}`);
+    const svc = uiTranslationService({ complete, dir: () => null, boardStrings: BOARD });
+    const result = await svc.translate("de", strings, "user-1");
+    expect(result.translations).toEqual({});
+    // The batch, then its two halves: 3 calls, where halving at every bad reply made 15.
+    expect(complete).toHaveBeenCalledTimes(3);
+  });
+
   it("asks the model once when two people want the same strings at the same time", async () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => { finish = resolve; });

@@ -160,7 +160,7 @@ export function uiTranslationService(overrides: Partial<Deps> = {}) {
     return granted;
   }
 
-  async function translateBatch(language: AppLanguageCode, batch: string[]): Promise<void> {
+  async function translateBatch(language: AppLanguageCode, batch: string[], mayHalve = true): Promise<void> {
     let reply = "";
     try {
       reply = await deps.complete(uiTranslationMessages(language, batch));
@@ -170,11 +170,14 @@ export function uiTranslationService(overrides: Partial<Deps> = {}) {
     }
     const parsed = parseTranslationReply(reply, batch.length);
     if (!parsed) {
-      // A reply with the wrong shape: try halves once, so one bad string does not sink the rest.
-      if (batch.length > 1) {
+      // A reply with the wrong shape: try halves once, so one bad string does
+      // not sink the rest. Only once: halved again at every bad reply, a model
+      // that kept answering in the wrong shape was asked 2n - 1 times for n
+      // strings (59 for 30), using up the free models' allowance.
+      if (mayHalve && batch.length > 1) {
         const middle = Math.ceil(batch.length / 2);
-        await translateBatch(language, batch.slice(0, middle));
-        await translateBatch(language, batch.slice(middle));
+        await translateBatch(language, batch.slice(0, middle), false);
+        await translateBatch(language, batch.slice(middle), false);
       }
       return;
     }
