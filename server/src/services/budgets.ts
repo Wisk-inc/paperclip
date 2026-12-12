@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agents,
@@ -418,6 +418,9 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
     amountObserved: number,
   ) {
     const { start, end } = resolveWindow(policy.windowKind as BudgetWindowKind);
+    // One incident per window. A dismissed warning stays dismissed for the
+    // same budget: it came back with the very next charge. A changed budget
+    // can warn again.
     const existing = await db
       .select()
       .from(budgetIncidents)
@@ -426,10 +429,11 @@ export function budgetService(db: Db, hooks: BudgetServiceHooks = {}) {
           eq(budgetIncidents.policyId, policy.id),
           eq(budgetIncidents.windowStart, start),
           eq(budgetIncidents.thresholdType, thresholdType),
-          ne(budgetIncidents.status, "dismissed"),
         ),
       )
-      .then((rows) => rows[0] ?? null);
+      .then((rows) =>
+        rows.find((row) => row.status !== "dismissed" || (thresholdType === "soft" && row.amountLimit === policy.amount)) ?? null,
+      );
     if (existing) return { incident: existing, created: false };
 
     const scope = await resolveScopeRecord(db, policy.scopeType as BudgetScopeType, policy.scopeId);

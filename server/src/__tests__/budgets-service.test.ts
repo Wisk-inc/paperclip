@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -541,6 +542,30 @@ describeEmbeddedPostgres("budgetService release gate enforcement", () => {
       expect(call.details).not.toHaveProperty("prompt");
       expect(call.details).not.toHaveProperty("message");
     }
+  });
+
+  // "Dismiss warning" came back with the very next charge.
+  it("keeps a dismissed warning dismissed for the same budget, and warns again after the budget changes", async () => {
+    const { companyId, agentId } = await createBudgetFixture();
+    const service = budgetService(db, { cancelWorkForScope: vi.fn().mockResolvedValue(undefined) });
+    const [policy] = await db
+      .insert(budgetPolicies)
+      .values({ companyId, scopeType: "agent", scopeId: agentId, metric: "billed_cents", windowKind: "calendar_month_utc", amount: 100, warnPercent: 80, hardStopEnabled: true, notifyEnabled: true, isActive: true })
+      .returning();
+    const softRows = async () => (await db.select().from(budgetIncidents)).filter((incident) => incident.thresholdType === "soft");
+
+    await service.evaluateCostEvent(await insertCostEvent({ companyId, agentId, costCents: 80 }));
+    const [warning] = await softRows();
+    await service.resolveIncident(companyId, warning!.id, { action: "keep_paused" }, "board-user");
+    expect((await softRows()).map((row) => row.status)).toEqual(["dismissed"]);
+
+    await service.evaluateCostEvent(await insertCostEvent({ companyId, agentId, costCents: 5 }));
+    expect((await softRows()).map((row) => row.status)).toEqual(["dismissed"]);
+
+    // A new budget, crossed again at its own warning line.
+    await db.update(budgetPolicies).set({ amount: 105 }).where(eq(budgetPolicies.id, policy!.id));
+    await service.evaluateCostEvent(await insertCostEvent({ companyId, agentId, costCents: 1 }));
+    expect((await softRows()).map((row) => row.status).sort()).toEqual(["dismissed", "open"]);
   });
 
   it("hard-stops project work until a valid budget raise resumes it and overview reconciles ledger spend", async () => {
