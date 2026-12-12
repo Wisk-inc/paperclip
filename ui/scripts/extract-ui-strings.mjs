@@ -222,7 +222,10 @@ export function extractFromSource(source, filename) {
       }
       case "JSXAttribute": {
         const name = attributeName(node);
-        if (name.startsWith("data-") || /^on[A-Z]/.test(name)) return false;
+        if (name.startsWith("data-")) return false;
+        // A handler is code, not text, but the toasts and errors it shows are
+        // text: its body is read like any other code.
+        if (/^on[A-Z]/.test(name)) return undefined;
         const value = node.value;
         // A JSX attribute string decodes entities; a JS string inside braces does not.
         const direct = stringOf(value);

@@ -61,6 +61,31 @@ test("labels in objects, errors and toasts; sentences elsewhere", () => {
   assert.ok(!found.includes("agent_key"));
 });
 
+test("toasts, errors and questions written inside an event handler", () => {
+  // Handlers are code, so their own value is never text; what they show is.
+  const found = strings(`
+    export function D({ name }) {
+      return (
+        <Button
+          onClick={async () => {
+            if (!window.confirm(\`Delete "\${name}"?\`)) return;
+            try {
+              await remove();
+            } catch (error) {
+              pushToast({ title: "Couldn't stop the command", body: errorText(error), tone: "error" });
+            }
+          }}
+          onKeyDown={(event) => event.key === "Enter" && navigate("/projects/settings")}
+        >
+          Remove
+        </Button>
+      );
+    }
+  `);
+  for (const text of ["Couldn't stop the command", 'Delete "{0}"?', "Remove"]) assert.ok(found.includes(text), text);
+  for (const text of ["Enter", "/projects/settings", "error"]) assert.ok(!found.includes(text), text);
+});
+
 test("never code: class names, paths, URLs, ids, test ids, logs, i18n keys, SVG paths", () => {
   const found = strings(`
     export function C({ x }) {
