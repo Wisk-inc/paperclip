@@ -143,9 +143,22 @@ describe("free model refusals", () => {
 
 describe("a refusal's own words in a sentence", () => {
   it("ends the sentence once when the service's words already end with a period", () => {
-    const message = describePuterError(new PuterHttpError(401, JSON.stringify({ code: "token_auth_failed", message: "Authentication failed." })), "Flint v1.0").message;
-    expect(message).toContain("Flint v1.0 rejected the request: Authentication failed. Send the message again");
+    const message = describePuterError(new PuterHttpError(400, JSON.stringify({ code: "bad_request", message: "Prompt too long." })), "Flint v1.0").message;
+    expect(message).toContain("Flint v1.0 rejected the request: Prompt too long. Send the message again");
     expect(message).not.toContain("..");
+  });
+
+  it("says plainly when the service turned down Automa's access, which another model or a retry can't fix", () => {
+    for (const refused of [
+      new PuterHttpError(401, JSON.stringify({ code: "token_auth_failed", message: "Authentication failed." })),
+      new PuterHttpError(403, JSON.stringify({ code: "token_auth_failed", message: "Authentication failed." })),
+    ]) {
+      const message = describePuterError(refused, "Flint v1.0").message;
+      expect(message).toContain("didn't accept Automa's access to it, so none of the free models can answer right now");
+      expect(message).toContain("Update Automa to the newest version");
+      expect(message).toContain("Sending again or picking another free model won't help.");
+      expect(message).not.toContain("Send the message again");
+    }
   });
 });
 
@@ -315,6 +328,19 @@ describe("the daily allowance most free models share", () => {
     expect(message).not.toMatch(/switched|fell back|instead used/i);
     // A model's own daily limit keeps its own words.
     expect(describePuterError(new PuterHttpError(429, DAILY_LIMIT), "DeepSeek V4.1 Flash").message).toContain("DeepSeek V4.1 Flash has used up today's free requests");
+  });
+
+  it("never offers the model that just failed, nor one known not to answer, as one that still answers", async () => {
+    // Gemma 4 31B failed on both of its routes: it is not its own alternative.
+    const aboutGemma = describePuterError(new PuterHttpError(429, PER_DAY), "Gemma 4 31B").message;
+    expect(aboutGemma).toContain("Gemma 4 26B A4B and Ternary Bonsai 27B run on other providers and still answer");
+    expect(aboutGemma.split("still answer")[0]).not.toContain("Gemma 4 31B,");
+    // Bonsai's own provider refused it a moment ago: it is left out until that passes.
+    serve(refusal(429, DAILY_LIMIT));
+    await expect(collect(BONSAI)).rejects.toMatchObject({ kind: "daily_limit" });
+    const now = describePuterError(new PuterHttpError(429, PER_DAY), "Nemotron 3 Ultra 550B").message;
+    expect(now).toContain("Gemma 4 31B and Gemma 4 26B A4B run on other providers and still answer");
+    expect(now).not.toContain("Ternary Bonsai 27B");
   });
 });
 

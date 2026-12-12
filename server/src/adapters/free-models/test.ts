@@ -34,6 +34,10 @@ export async function testEnvironment(ctx: AdapterEnvironmentTestContext): Promi
 function failedCheck(error: unknown, label: string): AdapterEnvironmentCheck {
   if (error instanceof PuterHttpError) {
     const message = describePuterError(error, label).message;
+    // Automa's access itself was turned down: testing again or another model won't help.
+    if (error.status === 401 || error.code === "token_auth_failed") {
+      return { code: "free_models_access_refused", level: "error", message, hint: "Update Automa to the newest version, then test again." };
+    }
     // The service's own rate limit covers every model: waiting helps, another model does not.
     if (error.slowDown) return { code: "free_models_slow_down", level: "warn", message, hint: "Test again in a minute." };
     // The service answered: it is this one model that cannot reply right now.

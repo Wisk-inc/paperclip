@@ -485,10 +485,15 @@ function backIn(ms: number | null): string {
 /** The refusal in plain words, naming the model, for the chat. Never suggests Automa switched models: it did not. */
 export function describePuterError(error: unknown, modelLabel: string, retries = 0): Error {
   if (!(error instanceof PuterHttpError)) return error instanceof Error ? error : new Error(String(error));
+  // The service turned down Automa's access itself: every free model goes
+  // through it, so sending again or picking another model can't help.
+  if (error.status === 401 || error.code === 'token_auth_failed') {
+    return new Error(`The free AI service didn't accept Automa's access to it, so none of the free models can answer right now. Update Automa to the newest version; if this server uses its own Puter token (PUTER_AUTH_TOKEN), check that one. Sending again or picking another free model won't help.`);
+  }
   switch (error.kind) {
     case 'daily_limit':
       if (error.sharedAllowance) {
-        const others = modelsOffSharedAllowance();
+        const others = modelsOffSharedAllowance(modelLabel);
         const stillAnswer = others.length
           ? ` ${listOf(others)} ${others.length === 1 ? 'runs on another provider and still answers: pick it' : 'run on other providers and still answer: pick one of them'} in the model menu.`
           : '';
@@ -568,9 +573,21 @@ function noteSharedAllowance(model: string, error: PuterHttpError, now: number):
 }
 
 /** The free models that do not depend on the shared allowance: another provider serves them, or they have a second route. */
-function modelsOffSharedAllowance(): string[] {
+/**
+ * The models that may still answer when the shared allowance is used up:
+ * another provider's, or with a second route. Never the model the message
+ * is about (it just failed, second route and all), nor one known not to
+ * answer right now: both were offered as "still answers".
+ */
+function modelsOffSharedAllowance(except: string): string[] {
+  const now = Date.now();
   return (Object.keys(PUTER_MODELS) as PuterModelKey[])
     .filter((key) => !onSharedAllowance(PUTER_MODELS[key]) || PUTER_BACKUP_ROUTES[PUTER_MODELS[key]])
+    .filter((key) => {
+      if (PUTER_MODEL_META[key].label === except) return false;
+      const known = health.get(PUTER_MODELS[key]);
+      return !known || known.state === 'ok' || known.until <= now;
+    })
     .map((key) => PUTER_MODEL_META[key].label);
 }
 

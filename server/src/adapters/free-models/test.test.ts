@@ -86,7 +86,8 @@ describe("free models connection test", () => {
     serve(refusal(401, JSON.stringify({ code: "token_auth_failed", message: "Authentication failed." })));
     const result = await testEnvironment(ctx);
     expect(result.status).toBe("fail");
-    expect(result.checks[0]!.message).toContain("Nemotron 3 Ultra 550B rejected the request: Authentication failed. ");
+    expect(result.checks[0]).toMatchObject({ code: "free_models_access_refused", level: "error", hint: "Update Automa to the newest version, then test again." });
+    expect(result.checks[0]!.message).toContain("didn't accept Automa's access to it");
     expect(result.checks[0]!.message).not.toContain("{");
     expect(result.checks[0]!.hint).not.toContain("internet connection");
   });
