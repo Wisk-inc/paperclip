@@ -383,6 +383,47 @@ describe("GET /health", () => {
     });
   });
 
+  // On a phone the server is locked with the app key, and every other app on the phone reaches
+  // it as no one: they got the server's folders, backups and recovery details as the board did.
+  it("keeps a locked phone server's details for the app key, giving others status and version", async () => {
+    const devServerStatus = await import("../dev-server-status.js");
+    vi.spyOn(devServerStatus, "readPersistedDevServerStatus").mockReturnValue(undefined);
+    const { healthRoutes } = await import("../routes/health.js");
+    const db = {
+      execute: vi.fn().mockResolvedValue([{ "?column?": 1 }]),
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn().mockResolvedValue([{ count: 1 }]) })) })),
+    } as unknown as Db;
+    const appAs = (actor: Record<string, unknown>) => {
+      const app = express();
+      app.use((req, _res, next) => {
+        (req as any).actor = actor;
+        next();
+      });
+      app.use("/health", healthRoutes(db, {
+        deploymentMode: "local_trusted",
+        deploymentExposure: "private",
+        localSecretRequired: true,
+        authReady: true,
+        companyDeletionEnabled: true,
+        serverInfo: testServerInfo,
+      }));
+      return app;
+    };
+    const stranger = await request(appAs({ type: "none", source: "none" })).get("/health");
+    expect(stranger.status).toBe(200);
+    expect(stranger.body.status).toBe("ok");
+    expect(stranger.body.localSecretRequired).toBe(true);
+    expect(typeof stranger.body.version).toBe("string");
+    expect(stranger.body.serverInfo).toBeUndefined();
+    expect(stranger.body.startupRecovery).toBeUndefined();
+    expect(stranger.body.nativeRecovery).toBeUndefined();
+    const restart = await request(appAs({ type: "none", source: "none" })).post("/health/dev-server/restart");
+    expect(restart.status).toBe(403);
+
+    const board = await request(appAs({ type: "board", userId: "local-board", source: "local_implicit", isInstanceAdmin: true })).get("/health");
+    expect(board.body.serverInfo).toBeDefined();
+  });
+
   it("redacts detailed metadata for anonymous requests in authenticated mode", async () => {
     const devServerStatus = await import("../dev-server-status.js");
     vi.spyOn(devServerStatus, "readPersistedDevServerStatus").mockReturnValue(undefined);

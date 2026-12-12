@@ -48,8 +48,12 @@ import { resolveFirebaseProjectId } from "../auth/firebase-sign-in-plugin.js";
 function shouldExposeFullHealthDetails(
   actorType: "none" | "board" | "agent" | null | undefined,
   deploymentMode: DeploymentMode,
+  localSecretRequired = false,
 ) {
-  if (deploymentMode !== "authenticated") return true;
+  // A phone's server is locked with the app key: any other app on the phone
+  // reaches it as no one, and got the server's details (folders, backups,
+  // recovery) as if it were the board.
+  if (deploymentMode !== "authenticated" && !localSecretRequired) return true;
   return actorType === "board" || actorType === "agent";
 }
 
@@ -178,7 +182,7 @@ export function healthRoutes(
 
   router.post("/dev-server/restart", async (req, res) => {
     const actorType = "actor" in req ? req.actor?.type : null;
-    if (opts.deploymentMode === "authenticated" && actorType !== "board") {
+    if ((opts.deploymentMode === "authenticated" || opts.localSecretRequired) && actorType !== "board") {
       res.status(403).json({ error: "board_access_required" });
       return;
     }
@@ -280,6 +284,7 @@ export function healthRoutes(
     const exposeFullDetails = shouldExposeFullHealthDetails(
       actorType,
       opts.deploymentMode,
+      opts.localSecretRequired === true,
     );
     const runtimeEnv = opts.runtimeEnv ?? process.env;
     const startupRecovery = getStartupRecoveryState();
@@ -465,6 +470,9 @@ export function healthRoutes(
       const redactedWarnings = redactedDatabaseBackup?.warnings.length ? redactedDatabaseBackup.warnings : undefined;
       res.json({
         status: healthStatus,
+        // The Automa app checks a phone's server before it sends the app key,
+        // and shows and compares its version (the commit is here already).
+        ...(opts.localSecretRequired ? { version: serverVersion, serverVersion } : {}),
         deploymentMode: opts.deploymentMode,
         deploymentExposure: opts.deploymentExposure,
         ...(opts.localSecretRequired ? { localSecretRequired: true } : {}),
