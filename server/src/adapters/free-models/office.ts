@@ -5,6 +5,7 @@
  * can rework or recreate it.
  */
 import ExcelJS from "exceljs";
+import { findElements } from "./markup.js";
 import { strFromU8, unzipSync } from "fflate";
 
 /** The parts of pptxgenjs used here; its CommonJS typings do not survive a dynamic ESM import. */
@@ -479,9 +480,10 @@ async function readWordDocument(bytes: Uint8Array): Promise<ReadDocumentResult> 
 function xmlParagraphs(xml: string): Array<{ text: string; size: number }> {
   const paragraphs: Array<{ text: string; size: number }> = [];
   for (const paragraph of xml.split(/<a:p[ >]/).slice(1)) {
-    const runs = [...paragraph.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((match) => match[1]!);
+    // In one pass: this regex froze the server on a slide of unclosed <a:t> (markup.ts).
+    const runs = findElements(paragraph, "a:t").filter((run) => run.closed).map((run) => paragraph.slice(run.innerStart, run.innerEnd));
     const text = runs.join("").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").trim();
-    const size = Math.max(0, ...[...paragraph.matchAll(/<a:rPr[^>]*\bsz="(\d+)"/g)].map((match) => Number(match[1])));
+    const size = Math.max(0, ...[...paragraph.matchAll(/<a:rPr[^<>]*\bsz="(\d+)"/g)].map((match) => Number(match[1])));
     if (text) paragraphs.push({ text, size });
   }
   return paragraphs;

@@ -4,6 +4,7 @@
  * so it works the same on a phone as on a server.
  */
 import { lookup } from "node:dns/promises";
+import { findElements, firstElementInner, removeBetween, removeElements, withoutTags } from "./markup.js";
 import { isIP } from "node:net";
 
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36";
@@ -43,7 +44,7 @@ function decodeEntities(text: string): string {
 }
 
 function stripTags(html: string): string {
-  return decodeEntities(html.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+  return decodeEntities(withoutTags(html)).replace(/\s+/g, " ").trim();
 }
 
 /** DuckDuckGo wraps each result link in a redirect that carries the real URL in uddg. */
@@ -217,14 +218,19 @@ export function pageLinks(html: string, base: string): { links: { url: string; t
   const assets: string[] = [];
   const seen = new Set<string>();
   const host = hostOf(base);
-  const anchor = /<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for (let match = anchor.exec(html); match; match = anchor.exec(html)) {
-    const url = absolute(base, match[1]!);
+  // Each <a> found in one pass (a regex for it scanned to the end of the page
+  // for every <a> left open).
+  const lower = html.toLowerCase();
+  for (const anchor of findElements(html, "a", lower)) {
+    if (!anchor.closed) continue;
+    const href = /href=["']([^"'#]+)["']/i.exec(html.slice(anchor.start, anchor.innerStart))?.[1];
+    if (!href) continue;
+    const url = absolute(base, href);
     if (!url || seen.has(url) || url === base) continue;
     seen.add(url);
-    links.push({ url, text: stripTags(match[2]!).slice(0, 80) });
+    links.push({ url, text: stripTags(html.slice(anchor.innerStart, anchor.innerEnd)).slice(0, 80) });
   }
-  const asset = /<(?:script|link)\b[^>]*(?:src|href)=["']([^"']+)["'][^>]*>/gi;
+  const asset = /<(?:script|link)\b[^<>]*(?:src|href)=["']([^"']+)["'][^<>]*>/gi;
   for (let match = asset.exec(html); match; match = asset.exec(html)) {
     const url = absolute(base, match[1]!);
     if (!url || seen.has(url)) continue;
@@ -382,18 +388,18 @@ export async function webFetch(
   const isHtml = type.includes("html") || (!type && /<html|<body|<div/i.test(body.slice(0, 2000)));
   const found = isHtml ? pageLinks(body, pageUrl) : { links: [], assets: [] };
   if (options.mode === "raw" || !isHtml) {
-    const titleMatch = isHtml ? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body) : null;
+    const titleText = isHtml ? firstElementInner(body, "title") : undefined;
     return {
       url: pageUrl,
-      title: titleMatch ? stripTags(titleMatch[1]!) : pageUrl,
+      title: titleText !== undefined ? stripTags(titleText) : pageUrl,
       text: body.slice(offset, offset + (options.maxChars ?? MAX_RAW_CHARS)),
       contentType: type.split(";")[0] || "text/plain",
       totalChars: body.length,
       ...found,
     };
   }
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
-  const title = titleMatch ? stripTags(titleMatch[1]!) : pageUrl;
+  const titleText = firstElementInner(body, "title");
+  const title = titleText !== undefined ? stripTags(titleText) : pageUrl;
   const text = readableText(body);
   return {
     url: pageUrl,
@@ -407,11 +413,7 @@ export async function webFetch(
 
 /** Drops whole elements of a kind (nested ones too, roughly) from HTML. */
 function dropElements(html: string, names: string[]): string {
-  let out = html;
-  for (const name of names) {
-    out = out.replace(new RegExp(`<${name}\\b[^>]*>[\\s\\S]*?<\\/${name}>`, "gi"), " ");
-  }
-  return out;
+  return removeElements(html, names);
 }
 
 /**
@@ -421,13 +423,8 @@ function dropElements(html: string, names: string[]): string {
  * and not the site around it.
  */
 export function readableText(html: string): string {
-  const cleaned = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<template[\s\S]*?<\/template>/gi, " ")
-    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
+  // One pass each (markup.ts): these regexes froze the server on unclosed tags.
+  const cleaned = removeBetween(removeElements(html, ["script", "style", "noscript", "template", "svg"]), "<!--", "-->");
   // Block ends become line breaks and paragraph breaks survive, so a page
   // chunks and reads the way it was laid out.
   const toText = (fragment: string) => decodeEntities(
@@ -435,9 +432,9 @@ export function readableText(html: string): string {
       .replace(/<\/(p|div|section|article|h[1-6]|blockquote|pre|figcaption|dd|dt)>/gi, "\n\n")
       .replace(/<\/(li|tr)>/gi, "\n")
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<li[^>]*>/gi, "- ")
-      .replace(/<h([1-6])[^>]*>/gi, "\n\n")
-      .replace(/<[^>]+>/g, ""),
+      .replace(/<li\b[^<>]*>/gi, "- ")
+      .replace(/<h([1-6])\b[^<>]*>/gi, "\n\n")
+      .replace(/<[^<>]*>/g, ""),
   )
     .replace(/[ \t\r\f\v]+/g, " ")
     .replace(/ *\n */g, "\n")
@@ -450,12 +447,18 @@ export function readableText(html: string): string {
     .sort((a, b) => b.length - a.length)[0];
   // The longest <article> is the story (the others are teasers); <main> is the
   // next best guess; the body is the last.
-  const article = longest([...cleaned.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/gi)].map((match) => match[1]!));
+  const lower = cleaned.toLowerCase();
+  const article = longest(
+    findElements(cleaned, "article", lower).filter((span) => span.closed).map((span) => cleaned.slice(span.innerStart, span.innerEnd)),
+  );
   if (article) return article;
-  const main = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(cleaned)?.[1];
+  const main = firstElementInner(cleaned, "main", lower);
   const mainText = main ? longest([main]) : undefined;
   if (mainText) return mainText;
-  const bodyOnly = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(cleaned)?.[1] ?? cleaned;
+  // From the first <body> to the last </body>.
+  const body = findElements(cleaned, "body", lower)[0];
+  const bodyEnd = lower.lastIndexOf("</body");
+  const bodyOnly = body && bodyEnd >= body.innerStart ? cleaned.slice(body.innerStart, bodyEnd) : cleaned;
   return toText(dropElements(bodyOnly, chrome));
 }
 
