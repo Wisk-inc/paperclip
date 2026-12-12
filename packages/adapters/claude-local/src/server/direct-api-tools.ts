@@ -41,12 +41,32 @@ export function directApiToolsDisabled(config: Record<string, unknown>): boolean
 }
 
 /**
+ * The tools a run may use under the agent's permission mode, read as the ACP
+ * lane reads it (`permissionMode`, or `acpPermissionMode`): "approve-reads"
+ * leaves the reading tools, "deny-all" none, anything else every tool. The
+ * direct engine offered every tool whatever the mode, so an agent set to only
+ * read could still write files and run commands.
+ */
+export function directApiAllowedToolNames(config: Record<string, unknown>): DirectToolName[] {
+  const raw = [config.permissionMode, config.acpPermissionMode].find((value) => typeof value === "string" && value.trim());
+  const mode = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (mode === "deny-all") return [];
+  if (mode === "approve-reads") return ["Read", "Grep", "Glob"];
+  return [...DIRECT_TOOL_NAMES];
+}
+
+/**
  * The tool definitions sent with each request. Large inputs (a whole file)
  * stream as they are written when `eagerInput` is on; that is only safe
  * against Anthropic's own API, so a custom base URL leaves it off.
  */
-export function directApiToolDefinitions(options: { eagerInput: boolean }): Anthropic.Tool[] {
-  const eager = options.eagerInput ? { eager_input_streaming: true as const } : {};
+export function directApiToolDefinitions(options: { eagerInput: boolean; allowed?: readonly DirectToolName[] }): Anthropic.Tool[] {
+  const allowed = new Set<string>(options.allowed ?? DIRECT_TOOL_NAMES);
+  return allDirectApiToolDefinitions(options.eagerInput).filter((tool) => allowed.has(tool.name));
+}
+
+function allDirectApiToolDefinitions(eagerInput: boolean): Anthropic.Tool[] {
+  const eager = eagerInput ? { eager_input_streaming: true as const } : {};
   return [
     {
       name: "Read",
@@ -156,6 +176,8 @@ export interface DirectToolRuntime {
   apiUrl: string;
   authToken: string | null;
   signal?: AbortSignal;
+  /** The tools this run may use (its permission mode); every tool when absent. */
+  allowed?: ReadonlySet<string>;
 }
 
 /** The working folder and environment a tool runs with, as a Claude Code run would get them. */
@@ -501,6 +523,10 @@ export async function runDirectTool(
     return fail(JSON.stringify({ INVALID_JSON: JSON.stringify(input ?? null) }));
   }
   const record = input as Record<string, unknown>;
+  // Only tools the run was offered: the permission mode is enforced here too, not just in the list sent.
+  if (runtime.allowed && !runtime.allowed.has(name)) {
+    return fail(`${name} is not allowed for this agent: its permission mode lets it use ${[...runtime.allowed].join(", ") || "no tools"}.`);
+  }
   switch (name) {
     case "Read": return readTool(runtime, record);
     case "Write": return writeTool(runtime, record);

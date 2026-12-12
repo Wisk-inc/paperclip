@@ -61,6 +61,7 @@ Adapter: claude_local
 
 Core fields:
 - engine (string, optional): defaults to ACP, including legacy unset/"auto" values. Missing prerequisites and execution failures fail the run without changing engines. Set "cli" to explicitly select the CLI engine.
+- engine "api" (also used on a phone, where Claude Code cannot run): answers through the Anthropic API on this machine. It is refused for an agent with filesystemScope or networkScope (it cannot enforce them) and for an agent assigned to a remote target. It honours permissionMode: "approve-reads" gets Read, Grep and Glob only; "deny-all" answers in text only.
 - cwd (string, optional): default absolute working directory fallback for the agent process (created if missing when possible)
 - instructionsFilePath (string, optional): absolute path to a markdown instructions file injected at runtime
 - model (string, optional): Claude model id. Missing or blank defaults to ${DEFAULT_CLAUDE_LOCAL_MODEL} in both CLI and ACP, including existing agents. Explicit model IDs and ANTHROPIC_MODEL overrides are preserved. Bedrock/Vertex without an explicit model retain their provider default.

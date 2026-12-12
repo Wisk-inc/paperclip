@@ -689,33 +689,19 @@ export function StudioAssistant({
   const connected = choice.provider === "free" || Boolean(keyStatus?.connected);
   const showKeyForm = choice.provider !== "free" && (!connected || editingKey);
 
-  // A saved choice with no key behind it (never added, or removed) starts on
-  // the free models instead of asking for a key: the assistant always works.
-  // Teammates with no key leave the team, since one missing key turns the
-  // whole message down. Only on load: a provider picked now gets its key form.
+  // The model the person picked is never changed for them. A saved pick with no key behind it
+  // (never added, removed, or not readable just now) stays picked: the key form shows and the
+  // composer waits for the key. It used to be switched to a free model and saved that way, so a
+  // key lookup that failed once lost the person's choice for good.
+  // A teammate with no key sits out of a message (one missing key turns the whole message down)
+  // but stays on the team, and is back the moment its key is added.
   const pickedRef = useRef(false);
-  const [freeInsteadOf, setFreeInsteadOf] = useState<string | null>(null);
-  const [leftTeam, setLeftTeam] = useState<string | null>(null);
-  useEffect(() => {
-    if (pickedRef.current || !keys.length) return;
-    const hasKey = (provider: StudioAiProvider) => provider === "free" || keys.some((key) => key.provider === provider && key.connected);
-    const leadReady = hasKey(choice.provider);
-    const keyless = (choice.team ?? []).filter((mate) => !hasKey(mate.provider));
-    if (leadReady && !keyless.length) return;
-    if (!leadReady) setFreeInsteadOf(STUDIO_AI_PROVIDER_INFO[choice.provider].name.replace(/ \(.*\)$/, ""));
-    if (keyless.length) {
-      const providers = [...new Set(keyless.map((mate) => STUDIO_AI_PROVIDER_INFO[mate.provider].name.replace(/ \(.*\)$/, "")))];
-      setLeftTeam(`No ${providers.join(" or ")} key, so ${keyless.map((mate) => modelDisplayName(mate.model)).join(" and ")} left the team.`);
-    }
-    setChoice((current) => {
-      const team = (current.team ?? []).filter((mate) => hasKey(mate.provider));
-      return {
-        ...(leadReady ? { provider: current.provider, model: current.model } : { provider: "free" as const, model: STUDIO_AI_PROVIDER_INFO.free.defaultModel }),
-        ...(current.thinking ? { thinking: current.thinking } : {}),
-        ...(team.length ? { team } : {}),
-      };
-    });
-  }, [keys, choice.provider, choice.team]);
+  const keysKnown = keys.length > 0;
+  const hasKey = (provider: StudioAiProvider) => provider === "free" || keys.some((key) => key.provider === provider && key.connected);
+  const keylessTeam = keysKnown ? (choice.team ?? []).filter((mate) => !hasKey(mate.provider)) : [];
+  const leftTeam = keylessTeam.length
+    ? `No ${[...new Set(keylessTeam.map((mate) => STUDIO_AI_PROVIDER_INFO[mate.provider].name.replace(/ \(.*\)$/, "")))].join(" or ")} key, so ${keylessTeam.map((mate) => modelDisplayName(mate.model)).join(" and ")} ${keylessTeam.length === 1 ? "sits" : "sit"} out until the key is added.`
+    : null;
 
   useEffect(() => {
     if (!remember) return;
@@ -817,8 +803,6 @@ export function StudioAssistant({
     pickedRef.current = true;
     setRemember(true);
     setFirstModel(null);
-    setFreeInsteadOf(null);
-    setLeftTeam(null);
     if (next.provider !== choice.provider) setEditingKey(false);
     // The level and the team carry over to the next model.
     const picked: AiChoice = { ...next, ...(choice.thinking ? { thinking: choice.thinking } : {}), ...(choice.team?.length ? { team: choice.team } : {}) };
@@ -844,7 +828,8 @@ export function StudioAssistant({
         using.model.trim(),
         files,
         effectiveStudioThinking(using.provider, using.model.trim(), using.thinking),
-        using.team,
+        // Teammates whose key is missing sit this message out; they stay on the team.
+        keysKnown ? using.team?.filter((mate) => hasKey(mate.provider)) : using.team,
       );
       haptic("tick");
       // The model this chat started on is the one its conversation is with from here on.
@@ -925,7 +910,6 @@ export function StudioAssistant({
           companyId={companyId}
           team={choice.team ?? []}
           onTeamChange={(team) => {
-            setLeftTeam(null);
             setRemember(true);
             setChoice(({ team: _old, ...rest }) => (team.length ? { ...rest, team } : rest));
           }}
@@ -967,11 +951,6 @@ export function StudioAssistant({
             setChoice(({ thinking: _old, ...rest }) => (thinking ? { ...rest, thinking } : rest));
           }}
         />
-        {freeInsteadOf && choice.provider === "free" ? (
-          <p className="text-xs text-muted-foreground" data-testid="studio-free-instead">
-            No {freeInsteadOf} key yet, so the free models are answering: no key needed. To use {freeInsteadOf}, pick it in the model menu and add its key.
-          </p>
-        ) : null}
         {leftTeam ? (
           <p className="text-xs text-muted-foreground" data-testid="studio-team-left">
             {leftTeam}
@@ -1254,7 +1233,7 @@ export function StudioAssistant({
           }}
           rows={2}
           disabled={!connected}
-          placeholder={connected ? "Describe what to build or fix…" : "Add your API key above to start"}
+          placeholder={connected ? "Describe what to build or fix…" : `Add your ${info.name.replace(/ \(.*\)$/, "")} key above, or pick another model at the top`}
           aria-label="Message the assistant"
           className="max-h-40 min-h-16 resize-none text-sm"
         />

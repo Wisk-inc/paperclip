@@ -310,6 +310,31 @@ describe("direct API engine", () => {
     expect(result.resultJson).toMatchObject({ executionCancellation: { state: "acknowledged" } });
   });
 
+  it("offers only the reading tools to an agent that may only read, and none to one that may use none", async () => {
+    // The direct engine offered every tool whatever the agent's permission mode.
+    await executeClaudeDirectApi(context({ config: { permissionMode: "approve-reads" } }).ctx, "phone");
+    expect((requests.at(-1)!.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["Read", "Grep", "Glob"]);
+    await executeClaudeDirectApi(context({ config: { acpPermissionMode: "deny-all" } }).ctx, "phone");
+    expect(requests.at(-1)!.tools).toBeUndefined();
+    await executeClaudeDirectApi(context().ctx, "phone");
+    expect((requests.at(-1)!.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Automa"]);
+  });
+
+  it("uses the model the server's environment names when the agent names none, as Claude Code would", async () => {
+    const before = process.env.ANTHROPIC_MODEL;
+    process.env.ANTHROPIC_MODEL = "claude-sonnet-5-5";
+    try {
+      await executeClaudeDirectApi(context({ config: { model: "" } }).ctx, "phone");
+      expect(requests.at(-1)!.model).toBe("claude-sonnet-5-5");
+      // The agent's own choice still wins.
+      await executeClaudeDirectApi(context({ config: { model: "claude-opus-5-5" } }).ctx, "phone");
+      expect(requests.at(-1)!.model).toBe("claude-opus-5-5");
+    } finally {
+      if (before === undefined) delete process.env.ANTHROPIC_MODEL;
+      else process.env.ANTHROPIC_MODEL = before;
+    }
+  });
+
   it("asks each model to think the way it can", () => {
     expect(claudeThinkingStyle("claude-opus-5-5")).toBe("adaptive");
     expect(claudeThinkingStyle("claude-sonnet-4-6")).toBe("adaptive");

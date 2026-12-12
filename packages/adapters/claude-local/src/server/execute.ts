@@ -403,17 +403,59 @@ export async function runClaudeLogin(input: {
   });
 }
 
+/**
+ * Why the direct API engine may not answer for this agent, or null when it may. That engine runs
+ * its tools in this server's own process, with no Bubblewrap and no network namespace: an agent
+ * confined to its workspace or cut off from the network must be refused, not run unconfined, and an
+ * agent assigned to an SSH host or a sandbox must run there, never on this machine.
+ */
+export function claudeDirectEngineRefusal(config: Record<string, unknown>, runsHere: boolean): string | null {
+  if (!runsHere) {
+    return "This agent runs on a remote target, and the direct API engine only answers on this machine. Set its engine to Claude Code (cli or acp) to run it on that target.";
+  }
+  const filesystemScope = parseLocalProcessFilesystemScope(config.filesystemScope);
+  const networkScope = parseLocalProcessNetworkScope(config.networkScope);
+  if (filesystemScope || networkScope) {
+    const scopes = [filesystemScope ? "its workspace" : null, networkScope ? `a ${networkScope} network` : null].filter(Boolean).join(" and ");
+    return `This agent is confined to ${scopes}, which only the Claude Code CLI engine (engine=cli, with Bubblewrap) can enforce. The direct API engine would run its tools unconfined, so it is not used. Set engine=cli on a computer with Bubblewrap, or turn the confinement off.`;
+  }
+  return null;
+}
+
+function refusedByDirectEngine(reason: string): AdapterExecutionResult {
+  return {
+    exitCode: 1,
+    signal: null,
+    timedOut: false,
+    errorCode: "adapter_engine_unavailable",
+    errorMessage: reason,
+    resultJson: { executionRecovery: { kind: "bootstrap", providerWorkStarted: false } },
+  };
+}
+
 export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult> {
-  // Claude Code cannot run on a phone; there, and wherever the agent is set to
-  // answer through the API, the direct engine replies with the API key.
-  if (claudeDirectApiConfigured(ctx.config)) return executeClaudeDirectApi(ctx, "configured");
   const runsHere = claudeRunsHere({
     executionTarget: ctx.executionTarget,
     legacyRemoteExecution: ctx.executionTransport?.remoteExecution,
   });
-  if (runsHere && runningOnPhone()) return executeClaudeDirectApi(ctx, "phone");
+  // Claude Code cannot run on a phone; there, and wherever the agent is set to
+  // answer through the API, the direct engine replies with the API key, unless
+  // the agent is confined or belongs on a remote target (see claudeDirectEngineRefusal).
+  if (claudeDirectApiConfigured(ctx.config)) {
+    const refusal = claudeDirectEngineRefusal(ctx.config, runsHere);
+    return refusal ? refusedByDirectEngine(refusal) : executeClaudeDirectApi(ctx, "configured");
+  }
+  if (runsHere && runningOnPhone()) {
+    const refusal = claudeDirectEngineRefusal(ctx.config, runsHere);
+    return refusal ? refusedByDirectEngine(refusal) : executeClaudeDirectApi(ctx, "phone");
+  }
   const engineSelection = await resolveClaudeExecutionEngineForRun(ctx);
-  if (runsHere && engineSelection.unavailableReason && claudeDirectApiCredentials(ctx.config)) {
+  if (
+    runsHere &&
+    engineSelection.unavailableReason &&
+    claudeDirectEngineRefusal(ctx.config, runsHere) === null &&
+    claudeDirectApiCredentials(ctx.config)
+  ) {
     await ctx.onLog(
       "stdout",
       `[paperclip] ${engineSelection.unavailableReason} Answering through the Anthropic API with the agent's API key instead.\n`,

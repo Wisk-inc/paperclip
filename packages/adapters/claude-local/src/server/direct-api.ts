@@ -16,6 +16,7 @@ import { estimateClaudeCostUsd } from "@paperclipai/shared";
 import { claudeLocalReasoningEffortsForModel, resolveClaudeModel } from "../index.js";
 import {
   clipOutput,
+  directApiAllowedToolNames,
   directApiToolDefinitions,
   directApiToolsDisabled,
   directToolRuntime,
@@ -459,7 +460,9 @@ export async function executeClaudeDirectApi(
   }
 
   const env = parseObject(config.env);
-  const model = resolveClaudeModel(config.model, env) || "claude-opus-5-5";
+  // The run is on this machine, so a model the server's own environment names (ANTHROPIC_MODEL)
+  // counts, as it does for the Claude Code lanes; only with none at all is the default used.
+  const model = resolveClaudeModel(config.model, { ...process.env, ...env }) || "claude-opus-5-5";
   const thinkingStyle = claudeThinkingStyle(model);
   const efforts = thinkingStyle === "adaptive" ? claudeLocalReasoningEffortsForModel(model) : [];
   const requestedEffort = asString(config.effort, "").trim().toLowerCase();
@@ -508,10 +511,14 @@ export async function executeClaudeDirectApi(
     ? `${text}\n\n(Attached but not visible to you: ${images.skipped.join("; ")}. Say so if it matters for your answer.)`
     : text;
   const messages = buildConversationMessages(history, [...images.blocks, { type: "text", text: promptText }]);
-  const toolRuntime = directApiToolsDisabled(config) ? null : directToolRuntime(ctx);
+  // The agent's permission mode decides which tools it gets ("deny-all": none, text only).
+  const allowedTools = directApiAllowedToolNames(config);
+  const toolRuntime = directApiToolsDisabled(config) || allowedTools.length === 0
+    ? null
+    : { ...directToolRuntime(ctx), allowed: new Set<string>(allowedTools) };
   // Large tool inputs stream as written only against Anthropic's own API; a
   // gateway behind a custom base URL may reject the field.
-  const tools = toolRuntime ? directApiToolDefinitions({ eagerInput: !credentials.baseUrl }) : null;
+  const tools = toolRuntime ? directApiToolDefinitions({ eagerInput: !credentials.baseUrl, allowed: allowedTools }) : null;
   const maxTurns = Math.max(1, asNumber(config.maxTurnsPerRun, 0) || DEFAULT_MAX_TOOL_TURNS);
   const system = systemPrompt({
     agentName: ctx.agent.name,

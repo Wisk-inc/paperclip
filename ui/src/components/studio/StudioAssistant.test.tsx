@@ -98,16 +98,31 @@ describe("StudioAssistant", () => {
     expect(button("Use another")).toBeUndefined();
   });
 
-  it("drops a saved teammate whose key is gone, so messages on the free models still go through", async () => {
+  it("lets a saved teammate whose key is gone sit out of messages, without taking it off the team", async () => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ provider: "free", model: FREE_MODEL, team: [{ provider: "openai", model: "gpt-5.5" }, { provider: "free", model: "nvidia/nemotron-3.5-lightning:free" }] }));
     const onSend = vi.fn(async (..._args: unknown[]) => undefined);
     await draw({ onSend });
     expect(container.querySelector('[data-testid="studio-team-left"]')?.textContent).toContain("No OpenAI key");
+    expect(container.querySelector('[data-testid="studio-team-left"]')?.textContent).toContain("sits out until the key is added");
     await type("Build a to-do app");
     await act(async () => button("Send")!.click());
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend.mock.calls[0]![5]).toEqual([{ provider: "free", model: "nvidia/nemotron-3.5-lightning:free" }]);
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).team).toEqual([{ provider: "free", model: "nvidia/nemotron-3.5-lightning:free" }]);
+    // Still the person's team: back in once its key is added.
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).team).toEqual([{ provider: "openai", model: "gpt-5.5" }, { provider: "free", model: "nvidia/nemotron-3.5-lightning:free" }]);
+  });
+
+  it("never swaps a saved paid model for a free one when its key is missing: it asks for the key", async () => {
+    // A key lookup that failed once read as "no key" and the pick was replaced by a free model, saved that way.
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ provider: "anthropic", model: "claude-opus-5-5" }));
+    const onSend = vi.fn(async (..._args: unknown[]) => undefined);
+    await draw({ onSend });
+    expect(container.querySelector('[data-testid="studio-ai-key-form"]')).not.toBeNull();
+    const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message the assistant"]')!;
+    expect(box.disabled).toBe(true);
+    expect(box.placeholder).toContain("Anthropic");
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("keeps a teammate whose key is there", async () => {
