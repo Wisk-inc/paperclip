@@ -10,7 +10,7 @@ import type {
   FinanceEvent,
   QuotaWindow,
 } from "@paperclipai/shared";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, Coins, DollarSign, ReceiptText, Code2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Boxes, ChevronDown, ChevronRight, Coins, DollarSign, ReceiptText, Code2 } from "lucide-react";
 import { budgetsApi } from "../api/budgets";
 import { costsApi } from "../api/costs";
 import { BillerSpendCard } from "../components/BillerSpendCard";
@@ -516,11 +516,14 @@ export function Costs() {
     ];
   }, [byBiller]);
 
+  // App Studio's and the App Inspector's tokens count too (they have no agent row).
   const inferenceTokenTotal =
     (spendData?.byAgent ?? []).reduce(
       (sum, row) => sum + row.inputTokens + row.cachedInputTokens + row.outputTokens,
       0,
-    ) + (spendData?.summary.studio ? spendData.summary.studio.inputTokens + spendData.summary.studio.outputTokens : 0);
+    ) +
+    (spendData?.summary.studio ? spendData.summary.studio.inputTokens + spendData.summary.studio.outputTokens : 0) +
+    (spendData?.summary.appInspector ? spendData.summary.appInspector.inputTokens + spendData.summary.appInspector.outputTokens : 0);
 
   const topFinanceEvents = (financeData?.events ?? []) as FinanceEvent[];
   const budgetPolicies = budgetData?.policies ?? [];
@@ -736,7 +739,7 @@ export function Costs() {
                   </CardHeader>
                   <CardContent className="space-y-2 px-5 pb-5 pt-2">
                     {(spendData?.byAgent.length ?? 0) === 0 ? (
-                      (spendData?.summary.studio?.calls ?? 0) > 0 ? null : <p className="text-sm text-muted-foreground">No cost events yet.</p>
+                      (spendData?.summary.studio?.calls ?? 0) + (spendData?.summary.appInspector?.calls ?? 0) > 0 ? null : <p className="text-sm text-muted-foreground">No cost events yet.</p>
                     ) : (
                       spendData?.byAgent.map((row) => {
                         const modelRows = agentModelRows.get(row.agentId) ?? [];
@@ -830,6 +833,27 @@ export function Costs() {
                           <div className="text-sm font-medium">{formatCents(spendData.summary.studio.costCents)}</div>
                           <div className="text-xs text-muted-foreground">
                             {formatTokens(spendData.summary.studio.inputTokens + spendData.summary.studio.outputTokens)} tok
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                    {spendData?.summary.appInspector && spendData.summary.appInspector.calls > 0 ? (
+                      <div className="flex items-center justify-between gap-3 border border-border px-4 py-3" data-testid="costs-app-inspector-row">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-card">
+                            <Boxes className="size-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium">App Inspector</div>
+                            <div className="truncate text-xs text-muted-foreground">
+                              Claude on your Anthropic key · {spendData.summary.appInspector.calls} {spendData.summary.appInspector.calls === 1 ? "record" : "records"}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div className="text-sm font-medium">{formatCents(spendData.summary.appInspector.costCents)}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {formatTokens(spendData.summary.appInspector.inputTokens + spendData.summary.appInspector.outputTokens)} tok
                           </div>
                         </div>
                       </div>

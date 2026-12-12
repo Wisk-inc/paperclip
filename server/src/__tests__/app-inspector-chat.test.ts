@@ -17,6 +17,16 @@ vi.mock("../home-paths.js", () => ({ resolvePaperclipInstanceRoot: () => state.r
 vi.mock("../services/ai-connections.js", () => ({
   aiConnectionService: () => ({ credentialForProvider: async () => state.key }),
 }));
+const spend = vi.hoisted(() => ({ block: null as null | { reason: string }, events: [] as Array<Record<string, unknown>> }));
+vi.mock("../services/index.js", () => ({
+  heartbeatService: () => ({ cancelBudgetScopeWork: async () => undefined }),
+  budgetService: () => ({ getCompanyInvocationBlock: async () => spend.block }),
+  costService: () => ({
+    createEvent: async (companyId: string, data: Record<string, unknown>) => {
+      spend.events.push({ companyId, ...data });
+    },
+  }),
+}));
 vi.mock("../services/activity-log.js", () => ({ logActivity: state.log }));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
@@ -201,8 +211,11 @@ describe("App Inspector chat", () => {
     expect(state.claude).not.toHaveBeenCalled();
 
     state.key = "sk-ant-test";
-    state.claude.mockResolvedValue({ content: [{ type: "text", text: "The manifest of a notes app." }] });
+    spend.events.length = 0;
+    state.claude.mockResolvedValue({ model: "claude-opus-5-5", content: [{ type: "text", text: "The manifest of a notes app." }], usage: { input_tokens: 500, output_tokens: 50 } });
     const res = await request(app).post(chatUrl).send({ message: "What is this?", path: "AndroidManifest.xml", model: "claude" });
+    // Counted in Costs as App Inspector spend.
+    expect(spend.events).toEqual([expect.objectContaining({ source: "app_inspector", agentId: null, model: "claude-opus-5-5", inputTokens: 500, outputTokens: 50 })]);
     expect(res.status).toBe(200);
     expect(res.body.reply).toMatchObject({ text: "The manifest of a notes app.", model: "claude" });
     const call = state.claude.mock.calls[0]![0];

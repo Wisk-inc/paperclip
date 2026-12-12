@@ -224,6 +224,8 @@ export interface InspectorChatQuestion {
   owner: string;
   anthropicKey?: string | null;
   signal?: AbortSignal;
+  /** Called with what a Claude answer used, so it is counted in Costs and the budget. */
+  onClaudeUsage?: (model: string, usage: Anthropic.Messages.Usage) => Promise<void> | void;
 }
 
 /**
@@ -256,6 +258,7 @@ export async function askInspectorChat(input: InspectorChatQuestion): Promise<{ 
       if (useClaude) {
         const client = new Anthropic({ apiKey: input.anthropicKey!, authToken: null, maxRetries: 2 });
         const message = await client.messages.create({ model: CLAUDE_MODEL, max_tokens: 4096, system, messages: conversation }, { signal });
+        await input.onClaudeUsage?.(message.model || CLAUDE_MODEL, message.usage);
         text = message.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("\n").trim();
         answeredBy = INSPECTOR_CHAT_CLAUDE;
       } else {

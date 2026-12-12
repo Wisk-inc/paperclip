@@ -6,8 +6,8 @@ export interface CostEvent {
   companyId: string;
   /** Null for App Studio spend, and for spend kept after its agent was removed. */
   agentId: string | null;
-  /** Where the spend came from: an agent run, or App Studio's AI. */
-  source: "agent" | "studio";
+  /** Where the spend came from: an agent run, App Studio's AI, or the App Inspector's Claude. */
+  source: "agent" | "studio" | "app_inspector";
   issueId: string | null;
   projectId: string | null;
   goalId: string | null;
@@ -47,6 +47,8 @@ export interface CostSummary {
   runtimeMs: number;
   /** App Studio's AI (its assistant and code suggestions), part of the totals above. */
   studio?: { costCents: number; inputTokens: number; outputTokens: number; calls: number };
+  /** The App Inspector's Claude questions, on the operator's Anthropic key (no agent). */
+  appInspector?: { costCents: number; inputTokens: number; outputTokens: number; calls: number };
   /** Paid calls with no known price: their tokens are counted, their cost is not. */
   unpriced?: { calls: number; tokens: number };
 }

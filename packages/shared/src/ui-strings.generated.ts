@@ -2078,6 +2078,8 @@ export const UI_STRINGS: readonly string[] = [
   "Claude declined to answer this message.",
   "Claude failed while",
   "Claude models with your Anthropic key",
+  "Claude on your Anthropic key ·",
+  "Claude on your Anthropic key · {0} {1}",
   "Claude options",
   "Claude with your Anthropic API key: reads, edits and runs code, on a phone too",
   "Claude · your Anthropic key",

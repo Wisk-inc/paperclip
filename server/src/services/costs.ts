@@ -190,6 +190,7 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
       if (range?.to) runConditions.push(lte(heartbeatRuns.startedAt, range.to));
 
       const studioOnly = sql`${costEvents.source} = 'studio'`;
+      const inspectorOnly = sql`${costEvents.source} = 'app_inspector'`;
       // Paid usage with no known price (an unknown model, a gateway name, a
       // provider without a price list) is counted at $0; say how much there is.
       const unpricedPaid = sql`${costEvents.costStatus} = 'unpriced' and ${costEvents.billingType} <> 'subscription_included'`;
@@ -204,6 +205,10 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
             studioInputTokens: sql<number>`coalesce(sum(case when ${studioOnly} then ${costEvents.inputTokens} + ${costEvents.cachedInputTokens} else 0 end), 0)::double precision`,
             studioOutputTokens: sql<number>`coalesce(sum(case when ${studioOnly} then ${costEvents.outputTokens} else 0 end), 0)::double precision`,
             studioCalls: sql<number>`count(*) filter (where ${studioOnly})::int`,
+            inspectorCents: sql<number>`coalesce(sum(case when ${inspectorOnly} then ${costEvents.costCents} else 0 end), 0)::double precision`,
+            inspectorInputTokens: sql<number>`coalesce(sum(case when ${inspectorOnly} then ${costEvents.inputTokens} + ${costEvents.cachedInputTokens} else 0 end), 0)::double precision`,
+            inspectorOutputTokens: sql<number>`coalesce(sum(case when ${inspectorOnly} then ${costEvents.outputTokens} else 0 end), 0)::double precision`,
+            inspectorCalls: sql<number>`count(*) filter (where ${inspectorOnly})::int`,
             unpricedCalls: sql<number>`count(*) filter (where ${unpricedPaid})::int`,
             unpricedTokens: sql<number>`coalesce(sum(case when ${unpricedPaid} then ${costEvents.inputTokens} + ${costEvents.cachedInputTokens} + ${costEvents.outputTokens} else 0 end), 0)::double precision`,
           })
@@ -239,6 +244,12 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
           inputTokens: Number(costRow?.studioInputTokens ?? 0),
           outputTokens: Number(costRow?.studioOutputTokens ?? 0),
           calls: Number(costRow?.studioCalls ?? 0),
+        },
+        appInspector: {
+          costCents: Number(costRow?.inspectorCents ?? 0),
+          inputTokens: Number(costRow?.inspectorInputTokens ?? 0),
+          outputTokens: Number(costRow?.inspectorOutputTokens ?? 0),
+          calls: Number(costRow?.inspectorCalls ?? 0),
         },
         unpriced: {
           calls: Number(costRow?.unpricedCalls ?? 0),

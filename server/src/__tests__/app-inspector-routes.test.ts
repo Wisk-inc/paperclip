@@ -11,6 +11,16 @@ vi.mock("../home-paths.js", () => ({ resolvePaperclipInstanceRoot: () => state.r
 vi.mock("../services/ai-connections.js", () => ({
   aiConnectionService: () => ({ credentialForProvider: async () => state.key }),
 }));
+const spend = vi.hoisted(() => ({ block: null as null | { reason: string }, events: [] as Array<Record<string, unknown>> }));
+vi.mock("../services/index.js", () => ({
+  heartbeatService: () => ({ cancelBudgetScopeWork: async () => undefined }),
+  budgetService: () => ({ getCompanyInvocationBlock: async () => spend.block }),
+  costService: () => ({
+    createEvent: async (companyId: string, data: Record<string, unknown>) => {
+      spend.events.push({ companyId, ...data });
+    },
+  }),
+}));
 vi.mock("../services/activity-log.js", () => ({ logActivity: vi.fn(async () => undefined) }));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
@@ -71,6 +81,32 @@ describe("App Inspector routes", () => {
     const call = state.create.mock.calls[0]![0];
     expect(call.messages[0].content).toContain('<manifest package="com.example"/>');
     expect(call.messages[0].content).toContain("decoded by apktool");
+  });
+
+  // Claude here runs on the operator's key: it was never stopped by the budget's hard stop,
+  // and never showed in Costs.
+  it("records what Claude used as App Inspector spend, and stops at the budget's hard stop", async () => {
+    spend.events.length = 0;
+    spend.block = null;
+    state.create.mockResolvedValue({
+      model: "claude-opus-5-5",
+      content: [{ type: "text", text: "The app's manifest." }],
+      usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    });
+    const app = await createApp();
+    const explain = () => request(app).post(`/api/companies/${COMPANY}/app-inspector/projects/${PROJECT}/explain`).send({ path: "AndroidManifest.xml" });
+    expect((await explain()).status).toBe(200);
+    expect(spend.events).toHaveLength(1);
+    expect(spend.events[0]).toMatchObject({ companyId: COMPANY, agentId: null, source: "app_inspector", provider: "anthropic", model: "claude-opus-5-5", inputTokens: 1000, outputTokens: 200 });
+    expect(Number(spend.events[0]!.costMicros)).toBeGreaterThan(0);
+
+    spend.block = { reason: "AI is paused: this organization reached its budget limit." };
+    state.create.mockClear();
+    const stopped = await explain();
+    expect(stopped.status).toBe(409);
+    expect(stopped.body.error).toBe("AI is paused: this organization reached its budget limit.");
+    expect(state.create).not.toHaveBeenCalled();
+    spend.block = null;
   });
 
   it("explains decompiled Java too", async () => {

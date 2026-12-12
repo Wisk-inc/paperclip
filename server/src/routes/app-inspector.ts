@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Db } from "@paperclipai/db";
-import type { DeploymentExposure, DeploymentMode } from "@paperclipai/shared";
+import { claudeBilledSpend, type ClaudeApiUsage, type DeploymentExposure, type DeploymentMode } from "@paperclipai/shared";
 import { assertCompanyAccess } from "./authz.js";
 import { conflict, forbidden, notFound, unprocessable } from "../errors.js";
 import { validate } from "../middleware/validate.js";
@@ -10,6 +10,7 @@ import { aiConnectionService } from "../services/ai-connections.js";
 import { getActorInfo } from "./authz.js";
 import { logActivity } from "../services/activity-log.js";
 import { supportsLocalAiLogin } from "../services/local-ai-login-policy.js";
+import { logger } from "../middleware/logger.js";
 import {
   askInspectorChat,
   clearInspectorChat,
@@ -86,6 +87,49 @@ export function appInspectorRoutes(
   const router = Router();
   const connections = aiConnectionService(db);
   const enabled = supportsLocalAiLogin({ deploymentMode: opts.deploymentMode, deploymentExposure: opts.deploymentExposure });
+  // Claude here runs on the operator's Anthropic key, so it counts in Costs
+  // and toward the budget like App Studio's, and stops at the hard stop. The
+  // budget and cost services load on the first Claude question only.
+  let spendServices: Promise<{
+    budgets: ReturnType<typeof import("../services/budgets.js").budgetService>;
+    costs: ReturnType<typeof import("../services/costs.js").costService>;
+  }> | null = null;
+  const spendTracking = () =>
+    (spendServices ??= import("../services/index.js").then(({ budgetService, costService, heartbeatService }) => {
+      const budgetHooks = { cancelWorkForScope: heartbeatService(db).cancelBudgetScopeWork };
+      return { budgets: budgetService(db, budgetHooks), costs: costService(db, budgetHooks) };
+    }));
+
+  async function assertClaudeAllowed(companyId: string) {
+    const block = await (await spendTracking()).budgets.getCompanyInvocationBlock(companyId);
+    if (block) throw conflict(block.reason, { code: "budget_blocked", budgetBlock: block });
+  }
+
+  /** What a Claude answer used, recorded as App Inspector spend (no agent). */
+  async function recordClaudeUsage(companyId: string, model: string, usage: Anthropic.Messages.Usage | undefined) {
+    if (!usage) return;
+    const spend = claudeBilledSpend(model, usage as ClaudeApiUsage);
+    if (!spend.inputTokens && !spend.cachedInputTokens && !spend.outputTokens) return;
+    try {
+      await (await spendTracking()).costs.createEvent(companyId, {
+        agentId: null,
+        source: "app_inspector",
+        provider: "anthropic",
+        biller: "anthropic",
+        billingType: "metered_api",
+        costStatus: spend.costUsd === null ? "unpriced" : "reported",
+        model,
+        inputTokens: spend.inputTokens,
+        cachedInputTokens: spend.cachedInputTokens,
+        outputTokens: spend.outputTokens,
+        costCents: Math.max(0, Math.round((spend.costUsd ?? 0) * 100)),
+        costMicros: spend.costUsd === null ? null : Math.max(0, Math.round(spend.costUsd * 1_000_000)),
+        occurredAt: new Date(),
+      });
+    } catch (error) {
+      logger.warn({ error: error instanceof Error ? error.message : String(error), companyId }, "app inspector Claude usage not recorded");
+    }
+  }
 
   function assertDeviceOperator(req: Request) {
     if (!enabled) throw forbidden("The App Inspector runs on the device Automa runs on, and this instance is hosted for many people.");
@@ -384,6 +428,7 @@ export function appInspectorRoutes(
     if (file.binary) throw unprocessable("That is a binary file; Claude reads text files (Java, smali, XML, JSON).");
     const key = await connections.credentialForProvider(companyId, getActorInfo(req).actorId, "anthropic").catch(() => null);
     if (!key) throw unprocessable("Add an Anthropic API key on the API keys page to use Claude here.");
+    await assertClaudeAllowed(companyId);
     const client = new Anthropic({ apiKey: key, authToken: null, maxRetries: 2 });
     try {
       const message = await client.messages.create({
@@ -398,6 +443,7 @@ export function appInspectorRoutes(
           },
         ],
       });
+      await recordClaudeUsage(companyId, message.model || "claude-opus-5-5", message.usage);
       const answer = message.content.filter((block) => block.type === "text").map((block) => (block as { text: string }).text).join("\n").trim();
       res.json({ explanation: answer || "Claude had nothing to add." });
     } catch (error) {
@@ -431,6 +477,7 @@ export function appInspectorRoutes(
     const actor = getActorInfo(req);
     const model = body.model ?? inspectorChatDefaultModel();
     const key = model === INSPECTOR_CHAT_CLAUDE ? await connections.credentialForProvider(companyId, actor.actorId, "anthropic").catch(() => null) : null;
+    if (model === INSPECTOR_CHAT_CLAUDE) await assertClaudeAllowed(companyId);
     // The question stops (and leaves the free models' queue) when the person goes away.
     const controller = new AbortController();
     res.on("close", () => {
@@ -447,6 +494,7 @@ export function appInspectorRoutes(
         owner: `${actor.actorType}:${actor.actorId}`,
         anthropicKey: key,
         signal: controller.signal,
+        onClaudeUsage: (usedModel, usage) => recordClaudeUsage(companyId, usedModel, usage),
       });
       await logActivity(db, {
         companyId,
