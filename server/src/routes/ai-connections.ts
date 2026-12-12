@@ -156,6 +156,25 @@ export function aiBalanceNote(summary: Pick<AiManagedConnectionSummary, "provide
  * The credit left on an OpenRouter key's account. The only provider here with
  * a balance API; the others show it in their consoles. Fixed URL, no redirects.
  */
+/** OpenRouter would not give the balance; its HTTP status says why. */
+export class OpenRouterCreditsError extends Error {
+  constructor(readonly status: number) {
+    super(`OpenRouter answered ${status}`);
+  }
+}
+
+/**
+ * What the balance card says when OpenRouter gave no balance. A key it
+ * refuses (revoked, or deleted on OpenRouter) was told to "try again", which
+ * never helps; it is told to reconnect the key.
+ */
+export function balanceFailureNote(error: unknown): string {
+  if (error instanceof OpenRouterCreditsError && (error.status === 401 || error.status === 403)) {
+    return "OpenRouter no longer accepts this key. Reconnect it on the API keys page.";
+  }
+  return "OpenRouter didn't report the balance just now. Try again in a moment.";
+}
+
 export async function fetchOpenRouterCredits(key: string, request: typeof fetch = fetch) {
   const response = await request("https://openrouter.ai/api/v1/credits", {
     redirect: "error",
@@ -164,7 +183,7 @@ export async function fetchOpenRouterCredits(key: string, request: typeof fetch 
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(`OpenRouter answered ${response.status}`);
+    throw new OpenRouterCreditsError(response.status);
   }
   const body = (await response.json()) as { data?: { total_credits?: unknown; total_usage?: unknown } };
   const total = Number(body.data?.total_credits);
@@ -287,8 +306,8 @@ export function aiConnectionRoutes(db: Db, options: Parameters<typeof supportsLo
     if (note === null) {
       try {
         ({ remainingUsd, totalCreditsUsd } = await fetchOpenRouterCredits(await service.reveal(companyId, userId, connectionId)));
-      } catch {
-        note = "OpenRouter didn't report the balance just now. Try again in a moment.";
+      } catch (error) {
+        note = balanceFailureNote(error);
       }
     }
     const balance: AiConnectionBalance = {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { aiBalanceNote, fetchOpenRouterCredits } from "../routes/ai-connections.js";
+import { aiBalanceNote, balanceFailureNote, fetchOpenRouterCredits } from "../routes/ai-connections.js";
 
 describe("OpenRouter balance", () => {
   it("reports the credit left from the credits endpoint, with the key only in the header", async () => {
@@ -14,6 +14,21 @@ describe("OpenRouter balance", () => {
   it("fails on a refusal or a reply without numbers", async () => {
     await expect(fetchOpenRouterCredits("k", (async () => new Response("no", { status: 401 })) as unknown as typeof fetch)).rejects.toThrow(/401/);
     await expect(fetchOpenRouterCredits("k", (async () => new Response(JSON.stringify({ data: {} }), { status: 200 })) as unknown as typeof fetch)).rejects.toThrow(/no balance/);
+  });
+});
+
+describe("when OpenRouter gives no balance", () => {
+  // A key OpenRouter refuses was told to "try again", which never helps.
+  it("says to reconnect a key OpenRouter refuses, and to try again otherwise", async () => {
+    for (const status of [401, 403]) {
+      const error = await fetchOpenRouterCredits("k", (async () => new Response("no", { status })) as unknown as typeof fetch).catch((caught: unknown) => caught);
+      expect(balanceFailureNote(error)).toBe("OpenRouter no longer accepts this key. Reconnect it on the API keys page.");
+    }
+    for (const status of [429, 500, 503]) {
+      const error = await fetchOpenRouterCredits("k", (async () => new Response("busy", { status })) as unknown as typeof fetch).catch((caught: unknown) => caught);
+      expect(balanceFailureNote(error)).toMatch(/Try again in a moment/);
+    }
+    expect(balanceFailureNote(new TypeError("fetch failed"))).toMatch(/Try again in a moment/);
   });
 });
 
