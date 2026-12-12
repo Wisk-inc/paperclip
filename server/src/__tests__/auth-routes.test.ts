@@ -1,6 +1,7 @@
 import express from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { assets } from "@paperclipai/db";
 import { errorHandler } from "../middleware/index.js";
 import { authRoutes } from "../routes/auth.js";
 
@@ -32,21 +33,27 @@ function createUpdateChain(row: unknown) {
   };
 }
 
-function createDb(row: Record<string, unknown>) {
+function createDb(row: Record<string, unknown>, assetRows: unknown[] = []) {
   return {
-    select: () => createSelectChain([row]),
+    select: () => ({
+      from(table: unknown) {
+        // Who uploaded a file named as a profile photo.
+        if (table === assets) return { where: () => ({ limit: () => Promise.resolve(assetRows) }) };
+        return createSelectChain([row]).from();
+      },
+    }),
     update: () => createUpdateChain(row),
   } as any;
 }
 
-function createApp(actor: Express.Request["actor"], row: Record<string, unknown>) {
+function createApp(actor: Express.Request["actor"], row: Record<string, unknown>, assetRows: unknown[] = []) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.actor = actor;
     next();
   });
-  app.use("/api/auth", authRoutes(createDb(row)));
+  app.use("/api/auth", authRoutes(createDb(row, assetRows)));
   app.use(errorHandler);
   return app;
 }
@@ -290,7 +297,9 @@ describe.sequential("auth routes", () => {
     });
   });
 
-  it("accepts Paperclip asset paths for avatars", async () => {
+  const PHOTO = "/api/assets/11111111-1111-4111-8111-111111111111/content";
+
+  it("accepts a photo the person uploaded as their avatar", async () => {
     const app = await createApp(
       {
         type: "board",
@@ -298,14 +307,46 @@ describe.sequential("auth routes", () => {
         source: "session",
       },
       baseUser,
+      [{ createdByUserId: "user-1" }],
     );
 
     const res = await request(app)
       .patch("/api/auth/profile")
-      .send({ name: "Jane Example", image: "/api/assets/asset-1/content" });
+      .send({ name: "Jane Example", image: PHOTO });
 
     expect(res.status).toBe(200);
-    expect(res.body.image).toBe("/api/assets/asset-1/content");
+    expect(res.body.image).toBe(PHOTO);
+  });
+
+  // A profile photo is shown to everyone who shares an organization with its
+  // person, so naming another organization's file opened that file to them.
+  it("refuses a file the person did not upload as their avatar", async () => {
+    for (const [image, uploads] of [
+      [PHOTO, [{ createdByUserId: "user-2" }]],
+      [PHOTO, [{ createdByUserId: null }]],
+      [PHOTO, []],
+      ["/api/assets/asset-1/content", []],
+    ] as const) {
+      const app = await createApp({ type: "board", userId: "user-1", source: "session" }, baseUser, [...uploads]);
+      const res = await request(app).patch("/api/auth/profile").send({ name: "Jane Example", image });
+      expect(res.status).toBe(422);
+      expect(res.body.error).toBe("Choose a photo you uploaded yourself.");
+    }
+  });
+
+  it("lets a person keep the photo they have while changing their name", async () => {
+    // Set before photos were checked, or uploaded under an earlier sign-in.
+    const app = await createApp({ type: "board", userId: "user-1", source: "session" }, { ...baseUser, image: PHOTO }, [{ createdByUserId: "local-board" }]);
+    const res = await request(app).patch("/api/auth/profile").send({ name: "Jane Renamed", image: PHOTO });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: "Jane Renamed", image: PHOTO });
+  });
+
+  it("still takes a photo from the web", async () => {
+    const app = await createApp({ type: "board", userId: "user-1", source: "session" }, baseUser);
+    const res = await request(app).patch("/api/auth/profile").send({ name: "Jane Example", image: "https://example.com/new.png" });
+    expect(res.status).toBe(200);
+    expect(res.body.image).toBe("https://example.com/new.png");
   });
 
   it("rejects invalid avatar image references", async () => {

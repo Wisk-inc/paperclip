@@ -117,13 +117,23 @@ function sanitizeSvgBuffer(input: Buffer): Buffer | null {
  * True when the asset is some person's profile photo and the viewer is that
  * person or shares an active organization with them. Only the photo itself
  * is opened up; nothing else in that organization's files.
+ *
+ * The photo must be one the person uploaded themselves (`uploadedBy`): a
+ * profile could name any file, so pointing one's photo at another
+ * organization's file used to open that file to anyone.
  */
-export async function isSharedProfilePhoto(db: Db, req: Request, assetId: string): Promise<boolean> {
+export async function isSharedProfilePhoto(
+  db: Db,
+  req: Request,
+  assetId: string,
+  uploadedBy: string | null | undefined,
+): Promise<boolean> {
   if (req.actor.type !== "board") return false;
+  if (!uploadedBy) return false;
   const owners = await db
     .select({ id: authUsers.id })
     .from(authUsers)
-    .where(eq(authUsers.image, `/api/assets/${assetId}/content`));
+    .where(and(eq(authUsers.id, uploadedBy), eq(authUsers.image, `/api/assets/${assetId}/content`)));
   if (owners.length === 0) return false;
   const viewerId = req.actor.userId ?? null;
   if (viewerId && owners.some((owner) => owner.id === viewerId)) return true;
@@ -402,7 +412,7 @@ export function assetRoutes(db: Db, storage: StorageService) {
     // it was set, but it belongs to the person: anyone who shares an
     // organization with them sees it.
     const asset =
-      found && !hasCompanyAccess(req, found.companyId) && (await isSharedProfilePhoto(db, req, assetId))
+      found && !hasCompanyAccess(req, found.companyId) && (await isSharedProfilePhoto(db, req, assetId, found.createdByUserId))
         ? found
         : await getAccessibleResource(req, res, found, "Asset not found");
     if (!asset) return;

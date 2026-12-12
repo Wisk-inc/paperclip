@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { eq } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { authUsers } from "@paperclipai/db";
+import { assets, authUsers } from "@paperclipai/db";
 import {
   authSessionSchema,
   currentUserProfileSchema,
   updateCurrentUserProfileSchema,
 } from "@paperclipai/shared";
-import { unauthorized } from "../errors.js";
+import { unauthorized, unprocessable } from "../errors.js";
 import { validate } from "../middleware/validate.js";
 import { resolveSentryDsns } from "../sentry-dsn.js";
 
@@ -34,6 +34,10 @@ async function loadCurrentUserProfile(db: Db, userId: string) {
     image: user.image ?? null,
   });
 }
+
+/** A photo from Automa's own files: `/api/assets/<id>/content`. */
+const PROFILE_ASSET_PATH = /^\/api\/assets\/([^/?#]+)\/content(?:[?#].*)?$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function authRoutes(db: Db) {
   const router = Router();
@@ -74,6 +78,29 @@ export function authRoutes(db: Db) {
     }
 
     const patch = updateCurrentUserProfileSchema.parse(req.body);
+    // A photo from Automa's own files must be one this person uploaded: the
+    // photo is shown to everyone who shares an organization with them, so
+    // naming any other file here would open that file to them.
+    // Only a new photo is checked: saving a name sends the current photo back, and a photo
+    // set before this check (or under an earlier sign-in) must not stop that.
+    const assetId = patch.image ? PROFILE_ASSET_PATH.exec(patch.image)?.[1] : undefined;
+    const currentImage = assetId === undefined
+      ? undefined
+      : (await db.select({ image: authUsers.image }).from(authUsers).where(eq(authUsers.id, req.actor.userId)))[0]?.image;
+    if (assetId !== undefined && currentImage !== patch.image) {
+      const uploadedBy = UUID.test(assetId)
+        ? (
+            await db
+              .select({ createdByUserId: assets.createdByUserId })
+              .from(assets)
+              .where(eq(assets.id, assetId))
+              .limit(1)
+          )[0]?.createdByUserId
+        : undefined;
+      if (!uploadedBy || uploadedBy !== req.actor.userId) {
+        throw unprocessable("Choose a photo you uploaded yourself.", { code: "profile_photo_not_yours" });
+      }
+    }
     const now = new Date();
 
     const updated = await db
