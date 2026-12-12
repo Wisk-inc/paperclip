@@ -3,7 +3,7 @@ import express from "express";
 import request from "supertest";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { activityLog, agents, companies, costEvents, createDb, heartbeatRuns } from "@paperclipai/db";
+import { activityLog, agents, companies, companyMemberships, costEvents, createDb, heartbeatRuns } from "@paperclipai/db";
 import { MOAN_MODEL_ID } from "@paperclipai/shared";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { errorHandler } from "../middleware/index.js";
@@ -109,6 +109,7 @@ describeEmbeddedPostgres("free-model usage routes", () => {
     await db.delete(costEvents);
     await db.delete(heartbeatRuns);
     await db.delete(agents);
+    await db.delete(companyMemberships);
     await db.delete(companies);
   });
 
@@ -139,6 +140,12 @@ describeEmbeddedPostgres("free-model usage routes", () => {
     await db.insert(companies).values([
       { id: mine, name: "Mine", issuePrefix: `F${mine.slice(0, 6)}` },
       { id: theirs, name: "Theirs", issuePrefix: `G${theirs.slice(0, 6)}` },
+    ]);
+    // The signed-in owner of each, as company membership is read from the database.
+    await db.insert(companyMemberships).values([
+      { companyId: mine, principalType: "user", principalId: "user-owner", status: "active", membershipRole: "owner" },
+      { companyId: theirs, principalType: "user", principalId: "user-owner", status: "active", membershipRole: "owner" },
+      { companyId: mine, principalType: "user", principalId: "user-viewer", status: "active", membershipRole: "viewer" },
     ]);
     await db.insert(agents).values([
       { id: myAgent, companyId: mine, name: "Writer", role: "engineer", status: "idle", adapterType: "free_models" },
@@ -188,5 +195,20 @@ describeEmbeddedPostgres("free-model usage routes", () => {
     // Another company's count is its own: this reset leaves it alone.
     const other = await request(appAs(member(theirs))).get(`/api/companies/${theirs}/free-models/usage`);
     expect(other.body).toMatchObject({ since: null, replies: 2, images: 0, inputTokens: 7_999, outputTokens: 7_999 });
+  });
+
+  // A token held to one task or one skill test may not read company-wide usage, as on Costs.
+  it("keeps the company's usage from an actor that may not read the company", async () => {
+    const company = randomUUID();
+    const app = express();
+    app.use((req, _res, next) => {
+      req.actor = member(company);
+      next();
+    });
+    app.use("/api", freeModelRoutes({} as never, { canReadCompany: async () => false }));
+    app.use(errorHandler);
+    const res = await request(app).get(`/api/companies/${company}/free-models/usage`);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Free model usage is outside this actor's authorization boundary");
   });
 });

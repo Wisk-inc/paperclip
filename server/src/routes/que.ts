@@ -14,9 +14,10 @@ import {
   type QueOptions,
   type QueScope,
 } from "@paperclipai/shared/que-engine";
-import { badRequest, HttpError, notFound, tooManyRequests } from "../errors.js";
+import { badRequest, forbidden, HttpError, notFound, tooManyRequests } from "../errors.js";
 import { validate } from "../middleware/validate.js";
 import { assertCompanyAccess, getActorInfo } from "./authz.js";
+import { accessService } from "../services/index.js";
 
 interface QueBody {
   model?: string;
@@ -59,9 +60,23 @@ function questionBudget() {
  * conversations belong to the person or agent that started them. Both live
  * in server memory only, like a scratch pad.
  */
-export function queRoutes(_db: Db): Router {
+export function queRoutes(
+  db: Db,
+  deps: { canReadCompany?: (req: Request, companyId: string) => Promise<boolean> } = {},
+): Router {
   const router = Router();
   const budget = questionBudget();
+  // A token held to one task or one skill test (task bridge, skill test, a
+  // low-trust agent) may not use company-wide services: the same decision the
+  // cost and activity routes ask for.
+  const canReadCompany = deps.canReadCompany ?? (async (req: Request, companyId: string) =>
+    (await accessService(db).decide({ actor: req.actor, action: "company_scope:read", resource: { type: "company", companyId } })).allowed);
+  router.use("/companies/:companyId/que", async (req, _res, next) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (!(await canReadCompany(req, companyId))) throw forbidden("Que is outside this actor's authorization boundary");
+    next();
+  });
 
   function who(req: Request): QueScope {
     const companyId = req.params.companyId as string;

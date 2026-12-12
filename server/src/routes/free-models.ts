@@ -1,19 +1,28 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import type { Db } from "@paperclipai/db";
 import type { FreeModelCheckResult, FreeModelHealthMap } from "@paperclipai/shared";
 import { freeModelHealth } from "@paperclipai/shared/puter-ai";
 import { logActivity } from "../services/activity-log.js";
-import { HttpError } from "../errors.js";
+import { accessService } from "../services/index.js";
+import { forbidden, HttpError } from "../errors.js";
 import { checkFreeModels, FREE_MODELS_RESET_ACTION, freeModelUsage, FreeModelsUnreachableError } from "../services/free-models.js";
 import { moanKnowledge } from "../services/moan/index.js";
 import { assertAuthenticated, assertBoard, assertCompanyAccess, assertInstanceAdmin, getActorInfo } from "./authz.js";
 
-export function freeModelRoutes(db: Db): Router {
+export function freeModelRoutes(
+  db: Db,
+  deps: { canReadCompany?: (req: Request, companyId: string) => Promise<boolean> } = {},
+): Router {
   const router = Router();
+  // Company-wide usage, as on Costs: a token held to one task or one skill
+  // test may not read it.
+  const canReadCompany = deps.canReadCompany ?? (async (req: Request, companyId: string) =>
+    (await accessService(db).decide({ actor: req.actor, action: "company_scope:read", resource: { type: "company", companyId } })).allowed);
 
   router.get("/companies/:companyId/free-models/usage", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (!(await canReadCompany(req, companyId))) throw forbidden("Free model usage is outside this actor's authorization boundary");
     res.json(await freeModelUsage(db, companyId));
   });
 

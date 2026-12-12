@@ -38,7 +38,7 @@ function serve(...replies: Response[]) {
   }));
 }
 
-function appAs(userId: string, companyIds = [COMPANY], membershipRole?: string) {
+function appAs(userId: string, companyIds = [COMPANY], membershipRole?: string, canReadCompany: () => Promise<boolean> = async () => true) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -51,7 +51,7 @@ function appAs(userId: string, companyIds = [COMPANY], membershipRole?: string) 
     };
     next();
   });
-  app.use("/api", queRoutes({} as never));
+  app.use("/api", queRoutes({} as never, { canReadCompany }));
   app.use(errorHandler);
   return app;
 }
@@ -64,6 +64,20 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+// A token held to one task or one skill test (task bridge, skill test, a low-trust agent)
+// could still use Que, though it may not use company-wide services.
+describe("Que and the authorization boundary", () => {
+  it("refuses an actor that may not read the company, before anything is asked", async () => {
+    serve();
+    const app = appAs("user-1", [COMPANY], undefined, async () => false);
+    const res = await request(app).post(`/api/companies/${COMPANY}/que/chat`).send({ prompt: "hello", model: "ultra" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Que is outside this actor's authorization boundary");
+    expect(sent).toEqual([]);
+    expect((await request(app).get(`/api/companies/${COMPANY}/que/stats`)).status).toBe(403);
+  });
 });
 
 describe("Que routes", () => {
