@@ -1,5 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { presentsLocalTrustedSecret, presentsLocalTrustedSecretAsBearer } from "./local-trusted-secret.js";
+import {
+  LOCAL_SECRET_STALE_HEADER,
+  presentsLocalTrustedSecret,
+  presentsLocalTrustedSecretAsBearer,
+  presentsStaleLocalRunToken,
+} from "./local-trusted-secret.js";
 import type { Request, RequestHandler } from "express";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
@@ -224,10 +229,14 @@ const publicMcpGatewayProtocolPath = /^\/mcp\/gateways\/gw_[a-f0-9]{32}\/?$/i;
 export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHandler {
   const boardAuth = boardAuthService(db);
   const localSecret = opts.deploymentMode === "local_trusted" ? (opts.localTrustedSecret ?? null) : null;
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     // On a shared loopback (a phone) the operator is whoever holds the secret.
     const localTrust =
       opts.deploymentMode === "local_trusted" && (localSecret === null || presentsLocalTrustedSecret(req.headers, localSecret));
+    // The app's token is from before Automa restarted: its page asks the app for this run's (and tries again).
+    if (!localTrust && localSecret !== null && presentsStaleLocalRunToken(req.headers, localSecret)) {
+      res.setHeader(LOCAL_SECRET_STALE_HEADER, "stale");
+    }
     req.actor = localTrust
       ? {
           type: "board",
@@ -412,7 +421,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         ));
       if (identityRun?.status === "cancelled" && identityRun.contextSnapshot?.conversationMode === true
         && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-        _res.status(403).json({ error: "This conversation turn was cancelled", code: "conversation_turn_cancelled" });
+        res.status(403).json({ error: "This conversation turn was cancelled", code: "conversation_turn_cancelled" });
         return;
       }
       if (identityRun?.activeIdentityContextId && identityRun.status === "running") {

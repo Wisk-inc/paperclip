@@ -1,3 +1,4 @@
+import { automaKeyRecovery } from "@/lib/automa-key-recovery";
 import { getPageVisibility, getVisibilityHeaderValue } from "@/lib/page-visibility";
 import { tenantSessionRecovery } from "@/lib/tenant-session-recovery";
 
@@ -57,6 +58,16 @@ function sleep(ms: number, signal: AbortSignal | null | undefined): Promise<void
  * may have reached the server).
  */
 export async function fetchApi(input: string, init?: RequestInit): Promise<Response> {
+  const response = await fetchReachingServer(input, init);
+  // In the Automa app, refused because the app's token is from before Automa
+  // restarted: once the app has this run's token, the request goes again (it
+  // was refused before anything was done, so a write is safe to send again).
+  const refreshed = automaKeyRecovery.waitIfStale(response);
+  if (refreshed && (await refreshed) && canSendAgain(init?.body)) return fetchReachingServer(input, init);
+  return response;
+}
+
+async function fetchReachingServer(input: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? "GET").toUpperCase();
   const retries = method === "GET" || method === "HEAD" ? READ_RETRY_DELAYS_MS : [];
   for (let attempt = 0; ; attempt += 1) {
@@ -68,6 +79,20 @@ export async function fetchApi(input: string, init?: RequestInit): Promise<Respo
       await sleep(retries[attempt]!, init?.signal);
     }
   }
+}
+
+/** A body fetch can send a second time (a stream is used up by the first). */
+function canSendAgain(body: BodyInit | null | undefined): boolean {
+  return (
+    body === null ||
+    body === undefined ||
+    typeof body === "string" ||
+    body instanceof FormData ||
+    body instanceof URLSearchParams ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body)
+  );
 }
 
 export interface RequestOptions {

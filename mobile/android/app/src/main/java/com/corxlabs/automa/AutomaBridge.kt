@@ -504,7 +504,9 @@ class AutomaBridge(
                 }
             }
             val sessionCookies = runCatching { CookieManager.getInstance().getCookie(reachedUrl) }.getOrNull()
-            val companyCount = ServerConfig.companyCount(reachedUrl, keyForServer, sessionCookies)
+            // This run's token rather than the key itself, from a server that gives one.
+            val cookieKey = keyForServer?.let { key -> origin?.let { ServerConfig.cookieValueFor(it, key) } ?: key }
+            val companyCount = ServerConfig.companyCount(reachedUrl, cookieKey, sessionCookies)
             resolve(
                 callId,
                 JSONObject()

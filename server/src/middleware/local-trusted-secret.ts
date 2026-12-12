@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { LOCAL_SECRET_RUN_TOKEN_PREFIX, localSecretRunId, localSecretRunToken } from "../auth/local-secret-proof.js";
 
 /**
  * The local trusted secret: a lock on `local_trusted` instances that share
@@ -71,9 +72,31 @@ export function presentsLocalTrustedSecretAsBearer(headers: { authorization?: He
   return secretsMatch(bearerToken(headers.authorization), secret);
 }
 
-/** Whether the request carries the secret at all: as the cookie (the app) or as a bearer token. */
-export function presentsLocalTrustedSecret(headers: { cookie?: HeaderValue; authorization?: HeaderValue }, secret: string): boolean {
-  return secretsMatch(cookieValue(headers.cookie, LOCAL_TRUSTED_SECRET_COOKIE), secret) || presentsLocalTrustedSecretAsBearer(headers, secret);
+/**
+ * Whether the request carries the secret at all: as the cookie (the app), or
+ * as a bearer token (the CLI, scripts). The app's cookie holds this run's
+ * token (see localSecretRunToken) from Automa 1.9.23 on, the key itself before.
+ */
+export function presentsLocalTrustedSecret(
+  headers: { cookie?: HeaderValue; authorization?: HeaderValue },
+  secret: string,
+  runId: string = localSecretRunId(),
+): boolean {
+  const cookie = cookieValue(headers.cookie, LOCAL_TRUSTED_SECRET_COOKIE);
+  return secretsMatch(cookie, secret) || secretsMatch(cookie, localSecretRunToken(secret, runId)) || presentsLocalTrustedSecretAsBearer(headers, secret);
+}
+
+/** The header that tells the app's page its run token is from an earlier run of this server. */
+export const LOCAL_SECRET_STALE_HEADER = "x-automa-key";
+
+/**
+ * Whether the app's cookie holds a run token, but not this run's: Automa
+ * restarted since the app took it. The page then asks the app to check the
+ * server again and take this run's token.
+ */
+export function presentsStaleLocalRunToken(headers: { cookie?: HeaderValue }, secret: string, runId: string = localSecretRunId()): boolean {
+  const cookie = cookieValue(headers.cookie, LOCAL_TRUSTED_SECRET_COOKIE);
+  return Boolean(cookie?.startsWith(LOCAL_SECRET_RUN_TOKEN_PREFIX)) && !secretsMatch(cookie, localSecretRunToken(secret, runId));
 }
 
 /**

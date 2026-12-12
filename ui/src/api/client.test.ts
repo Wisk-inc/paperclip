@@ -3,6 +3,7 @@ import {
   createTenantSessionRecoveryCoordinator,
   tenantSessionRecovery,
 } from "@/lib/tenant-session-recovery";
+import { automaKeyRecovery, LOCAL_SECRET_STALE_HEADER } from "@/lib/automa-key-recovery";
 import { __inflightGetCount, api, detachInflightGet, isNetworkError, NETWORK_ERROR_MESSAGE } from "./client";
 
 interface Deferred<T> {
@@ -236,5 +237,38 @@ describe("dropped connections", () => {
     const error = await api.post("/issues", { title: "x" }).catch((caught: unknown) => caught);
     expect(isNetworkError(error)).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// In the Automa app, after Automa restarted, the app's token is from the run before.
+describe("a stale Automa app token", () => {
+  const staleRefusal = () =>
+    ({ ok: false, status: 403, headers: new Headers({ [LOCAL_SECRET_STALE_HEADER]: "stale" }), json: async () => ({ error: "Board access required" }) }) as unknown as Response;
+
+  it("sends a read and a write again, once, after the app has this run's token", async () => {
+    const wait = vi.spyOn(automaKeyRecovery, "waitIfStale").mockImplementation((response) =>
+      (response as Response).headers?.get?.(LOCAL_SECRET_STALE_HEADER) === "stale" ? Promise.resolve(true) : null,
+    );
+    fetchMock.mockResolvedValueOnce(staleRefusal()).mockResolvedValueOnce(jsonResponse(["company"]));
+    await expect(api.get("/companies-after-restart")).resolves.toEqual(["company"]);
+    fetchMock.mockResolvedValueOnce(staleRefusal()).mockResolvedValueOnce(jsonResponse({ id: "issue-1" }));
+    await expect(api.post("/issues-after-restart", { title: "Hello" })).resolves.toEqual({ id: "issue-1" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    // The write went again with the same body.
+    expect(fetchMock.mock.calls[3]![1]).toMatchObject({ method: "POST", body: JSON.stringify({ title: "Hello" }) });
+    // Once per request: the request sent again is not checked again (it goes once more, never in a loop).
+    expect(wait).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the refusal when the app can't get a token, and never asks for other answers", async () => {
+    vi.spyOn(automaKeyRecovery, "waitIfStale").mockImplementation((response) =>
+      (response as Response).headers?.get?.(LOCAL_SECRET_STALE_HEADER) === "stale" ? Promise.resolve(false) : null,
+    );
+    fetchMock.mockResolvedValueOnce(staleRefusal());
+    await expect(api.get("/companies-no-app")).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce(errorResponse({ error: "nope" }, 403));
+    await expect(api.get("/companies-plain-refusal")).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

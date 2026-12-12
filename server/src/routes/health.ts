@@ -1,5 +1,11 @@
 import type { SafeModeReason } from "../safe-mode.js";
-import { LOCAL_SECRET_PROOF_HEADER, LOCAL_SECRET_PROOF_NONCE_HEADER } from "../auth/local-secret-proof.js";
+import {
+  LOCAL_SECRET_PROOF_HEADER,
+  LOCAL_SECRET_PROOF_NONCE_HEADER,
+  LOCAL_SECRET_PROOF_V2_HEADER,
+  LOCAL_SECRET_RUN_HEADER,
+  type LocalSecretChallengeAnswer,
+} from "../auth/local-secret-proof.js";
 import { supportsLocalAiLogin } from "../services/local-ai-login-policy.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Router } from "express";
@@ -139,7 +145,7 @@ export function healthRoutes(
      * Answers the Automa app's challenge (local-secret-proof.ts), so the app
      * sends its key only to this server. Absent when the server has no key.
      */
-    answerLocalSecretChallenge?: (nonceHeader: string | undefined) => string | null;
+    answerLocalSecretChallenge?: (nonceHeader: string | undefined) => LocalSecretChallengeAnswer | null;
     serverInfo?: ServerInfoSnapshot;
     databaseBackupHealth?: InspectDatabaseBackupHealthOptions;
     runtimeEnv?: CloudInstanceEnv;
@@ -274,10 +280,13 @@ export function healthRoutes(
   });
 
   router.get("/", async (req, res) => {
-    const proof = opts.answerLocalSecretChallenge?.(req.get(LOCAL_SECRET_PROOF_NONCE_HEADER));
-    if (proof) {
-      // Each answer is for one challenge; nothing may keep it.
-      res.setHeader(LOCAL_SECRET_PROOF_HEADER, proof);
+    const answer = opts.answerLocalSecretChallenge?.(req.get(LOCAL_SECRET_PROOF_NONCE_HEADER));
+    if (answer) {
+      // Each answer is for one challenge; nothing may keep it. The first one is
+      // for apps from before run tokens; the second also vouches for this run.
+      res.setHeader(LOCAL_SECRET_PROOF_HEADER, answer.proof);
+      res.setHeader(LOCAL_SECRET_PROOF_V2_HEADER, answer.proofV2);
+      res.setHeader(LOCAL_SECRET_RUN_HEADER, answer.runId);
       res.setHeader("Cache-Control", "no-store");
     }
     const actorType = "actor" in req ? req.actor?.type : null;

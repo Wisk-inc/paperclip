@@ -4,12 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 import { actorMiddleware } from "../middleware/auth.js";
 import { boardMutationGuard } from "../middleware/board-mutation-guard.js";
 import {
+  LOCAL_SECRET_STALE_HEADER,
   LOCAL_TRUSTED_SECRET_COOKIE,
   cookieValue,
   originMatchesHost,
   presentsLocalTrustedSecret,
+  presentsStaleLocalRunToken,
   readLocalTrustedSecret,
 } from "../middleware/local-trusted-secret.js";
+import { localSecretRunId, localSecretRunToken } from "../auth/local-secret-proof.js";
 
 const SECRET = "phone-secret-0123456789abcdef";
 
@@ -48,6 +51,29 @@ describe("local trusted secret", () => {
     const app = createApp(SECRET);
     expect((await request(app).get("/actor")).body).toMatchObject({ type: "none" });
     expect((await request(app).get("/actor").set("Cookie", `${LOCAL_TRUSTED_SECRET_COOKIE}=wrong-wrong-wrong-wrong`)).body).toMatchObject({ type: "none" });
+  });
+
+  it("takes this run's token in the app's cookie, never another run's, and says when it is from an earlier run", async () => {
+    const app = createApp(SECRET);
+    const current = localSecretRunToken(SECRET, localSecretRunId());
+    const earlier = localSecretRunToken(SECRET, "00112233445566778899aabbccddeeff");
+    expect(presentsLocalTrustedSecret({ cookie: `${LOCAL_TRUSTED_SECRET_COOKIE}=${current}` }, SECRET)).toBe(true);
+    expect(presentsLocalTrustedSecret({ cookie: `${LOCAL_TRUSTED_SECRET_COOKIE}=${earlier}` }, SECRET)).toBe(false);
+    // A token is never a bearer key: the CLI and scripts send the key itself.
+    expect(presentsLocalTrustedSecret({ authorization: `Bearer ${current}` }, SECRET)).toBe(false);
+    expect(presentsStaleLocalRunToken({ cookie: `${LOCAL_TRUSTED_SECRET_COOKIE}=${earlier}` }, SECRET)).toBe(true);
+    expect(presentsStaleLocalRunToken({ cookie: `${LOCAL_TRUSTED_SECRET_COOKIE}=${current}` }, SECRET)).toBe(false);
+    expect(presentsStaleLocalRunToken({ cookie: `${LOCAL_TRUSTED_SECRET_COOKIE}=${SECRET}` }, SECRET)).toBe(false);
+    expect(presentsStaleLocalRunToken({}, SECRET)).toBe(false);
+
+    const board = await request(app).get("/actor").set("Cookie", `${LOCAL_TRUSTED_SECRET_COOKIE}=${current}`);
+    expect(board.body).toMatchObject({ type: "board", source: "local_implicit" });
+    expect(board.headers[LOCAL_SECRET_STALE_HEADER]).toBeUndefined();
+    const stale = await request(app).get("/actor").set("Cookie", `${LOCAL_TRUSTED_SECRET_COOKIE}=${earlier}`);
+    expect(stale.body).toMatchObject({ type: "none" });
+    expect(stale.headers[LOCAL_SECRET_STALE_HEADER]).toBe("stale");
+    // Without any token (a browser on the phone) there is nothing to refresh.
+    expect((await request(app).get("/actor")).headers[LOCAL_SECRET_STALE_HEADER]).toBeUndefined();
   });
 
   it("trusts the cookie (the app) and the bearer form (the CLI)", async () => {

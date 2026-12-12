@@ -39,6 +39,23 @@ still work, the board does not (`server/src/middleware/local-trusted-secret.ts`,
 `doc/DEPLOYMENT-MODES.md`). The live-events and Studio sockets apply the same
 rule.
 
+**What if another app takes port 3100 while Automa is stopped?** Any app can
+listen there once Automa is gone, and the board page left open keeps making
+requests. Two things keep the key from it. Before the key is used, the app
+sends a random challenge to `/api/health` and only a server holding the key
+can answer it (`server/src/auth/local-secret-proof.ts`, `LocalKeyProof.kt`).
+And from 1.9.23 the app's cookie never holds the key itself: each start of
+Automa picks a random run id, the answer to the challenge also vouches for it
+(`x-automa-run`, `x-automa-proof-v2`), and the cookie holds a token for that
+run (`run1.` + HMAC of the run id under the key). A cookie that reaches
+another program after Automa stopped opens nothing: the next Automa has
+another run and accepts only its own token. After a restart the server marks
+answers to an old token (`x-automa-key: stale`); the board asks the app,
+which checks the server again and hands the page the new token, and the
+board repeats the refused request (`ui/src/lib/automa-key-recovery.ts`). The
+CLI and scripts still send the key itself as a bearer; they never run in the
+app's WebView.
+
 **What if an agent on the phone reads the app key?** Everything Termux runs
 (the server, the database, and every command an agent runs) runs as one
 Android user, and Android puts no wall between one app's processes. So a

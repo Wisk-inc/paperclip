@@ -11,8 +11,6 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Which Automa server this phone talks to, plus the install's stable identity.
@@ -129,8 +127,14 @@ class ServerConfig(context: Context) {
      */
     enum class Proof { PROVEN, NOT_LOCKED, NONE, WRONG, UNREACHABLE }
 
-    /** What [clearKeyFor] found: may the key go to the server, and what it answered. */
-    data class KeyCheck(val cleared: Boolean, val proof: Proof)
+    /**
+     * What [clearKeyFor] found: may the key go to the server, what it answered,
+     * and the run it vouched for (Automa 1.9.23 on; null from older ones).
+     */
+    data class KeyCheck(val cleared: Boolean, val proof: Proof, val runId: String? = null)
+
+    /** How the server answered the challenge, and the run it vouched for (see [proveServer]). */
+    data class ProofResult(val proof: Proof, val runId: String? = null)
 
     /**
      * Checks, before the app key goes anywhere, that the server at [url]
@@ -141,16 +145,16 @@ class ServerConfig(context: Context) {
      */
     fun clearKeyFor(url: String, secret: String): KeyCheck {
         val origin = originOf(Uri.parse(url)) ?: return KeyCheck(false, Proof.UNREACHABLE)
-        if (isKeyCleared(origin, secret)) return KeyCheck(true, Proof.PROVEN)
-        val proof = proveServer(url, secret)
-        val cleared = when (proof) {
+        if (isKeyCleared(origin, secret)) return KeyCheck(true, Proof.PROVEN, runIdFor(origin, secret))
+        val result = proveServer(url, secret)
+        val cleared = when (result.proof) {
             Proof.PROVEN -> true.also { markProven(origin) }
             Proof.NONE -> !hasProven(origin)
             // A server that needs no key never gets it.
             Proof.NOT_LOCKED, Proof.WRONG, Proof.UNREACHABLE -> false
         }
-        if (cleared) clearKey(origin, secret)
-        return KeyCheck(cleared, proof)
+        if (cleared) clearKey(origin, secret, result.runId)
+        return KeyCheck(cleared, result.proof, result.runId)
     }
 
     /** What [verifyKey] found: the key works, the server said no, or the server did not answer. */
@@ -437,6 +441,8 @@ class ServerConfig(context: Context) {
         /** Shared with the server: server/src/auth/local-secret-proof.ts. */
         private const val PROOF_NONCE_HEADER = "x-automa-proof-nonce"
         private const val PROOF_HEADER = "x-automa-proof"
+        private const val PROOF_V2_HEADER = "x-automa-proof-v2"
+        private const val RUN_HEADER = "x-automa-run"
 
         /**
          * Asks the server at [serverUrl] to prove it holds [secret] without
@@ -445,7 +451,7 @@ class ServerConfig(context: Context) {
          * port, so a program on this port can't relay the challenge to the
          * real server elsewhere). Call off the main thread.
          */
-        fun proveServer(serverUrl: String, secret: String): Proof {
+        fun proveServer(serverUrl: String, secret: String): ProofResult {
             val nonce = ByteArray(32).also { SecureRandom().nextBytes(it) }.toHex()
             return try {
                 val connection = URL("$serverUrl/api/health").openConnection() as HttpURLConnection
@@ -457,7 +463,14 @@ class ServerConfig(context: Context) {
                 connection.setRequestProperty("Accept", "application/json")
                 connection.setRequestProperty(PROOF_NONCE_HEADER, nonce)
                 val code = connection.responseCode
-                val answer = connection.getHeaderField(PROOF_HEADER)?.trim()?.lowercase()
+                val judged = LocalKeyProof.judge(
+                    secret,
+                    portOf(serverUrl),
+                    nonce,
+                    v1 = connection.getHeaderField(PROOF_HEADER),
+                    v2 = connection.getHeaderField(PROOF_V2_HEADER),
+                    runId = connection.getHeaderField(RUN_HEADER),
+                )
                 val body = runCatching {
                     (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
@@ -465,28 +478,21 @@ class ServerConfig(context: Context) {
                 when {
                     // No answer: a server without a key (its health says it isn't
                     // locked), or one from before proofs, or not Automa at all.
-                    answer.isNullOrEmpty() -> {
+                    !judged.answered -> {
                         val health = body?.let { runCatching { JSONObject(it) }.getOrNull() }
                         val unlocked = code in 200..299 && health?.has("status") == true && !health.optBoolean("localSecretRequired", false)
-                        if (unlocked) Proof.NOT_LOCKED else Proof.NONE
+                        ProofResult(if (unlocked) Proof.NOT_LOCKED else Proof.NONE)
                     }
-                    MessageDigest.isEqual(
-                        proofFor(secret, portOf(serverUrl), nonce).toByteArray(Charsets.US_ASCII),
-                        answer.toByteArray(Charsets.US_ASCII),
-                    ) -> Proof.PROVEN
-                    else -> Proof.WRONG
+                    judged.valid -> ProofResult(Proof.PROVEN, judged.runId)
+                    else -> ProofResult(Proof.WRONG)
                 }
             } catch (_: Exception) {
-                Proof.UNREACHABLE
+                ProofResult(Proof.UNREACHABLE)
             }
         }
 
-        /** The server's answer to [nonce]: the same HMAC as localSecretProof on the server. */
-        fun proofFor(secret: String, port: Int, nonce: String): String {
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-            return mac.doFinal("automa-local-secret-proof:v1:$port:$nonce".toByteArray(Charsets.UTF_8)).toHex()
-        }
+        /** The server's first answer to [nonce]: the same HMAC as localSecretProof on the server. */
+        fun proofFor(secret: String, port: Int, nonce: String): String = LocalKeyProof.proofV1(secret, port, nonce)
 
         private fun portOf(serverUrl: String): Int {
             val uri = Uri.parse(serverUrl)
@@ -496,19 +502,32 @@ class ServerConfig(context: Context) {
         private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
         /**
-         * Keys cleared for sending in this run, by origin and a hash of the key
-         * (never the key itself). Forgotten when the server goes away, so a
-         * program that takes its port meanwhile must prove itself first.
+         * Keys cleared for sending in this run of the app, by origin and a hash
+         * of the key (never the key itself), with the server run each proof
+         * vouched for ("" for an Automa from before run tokens). Forgotten when
+         * the server goes away, so a program that takes its port meanwhile must
+         * prove itself first.
          */
-        private val clearedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        private val clearedKeys = ConcurrentHashMap<String, String>()
 
         private fun clearanceId(origin: String, secret: String): String =
             origin + "|" + MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8)).toHex()
 
-        fun isKeyCleared(origin: String, secret: String): Boolean = clearanceId(origin, secret) in clearedKeys
+        fun isKeyCleared(origin: String, secret: String): Boolean = clearedKeys.containsKey(clearanceId(origin, secret))
 
-        private fun clearKey(origin: String, secret: String) {
-            clearedKeys.add(clearanceId(origin, secret))
+        /** The server run the cleared key's proof vouched for; null for an older Automa (or no clearance). */
+        fun runIdFor(origin: String, secret: String): String? = clearedKeys[clearanceId(origin, secret)]?.takeIf { it.isNotEmpty() }
+
+        /**
+         * What the app's cookie holds for a cleared key: the token for the
+         * server's run, so the key itself never rides on a request (Automa
+         * 1.9.23 on), or the key for an Automa from before run tokens.
+         */
+        fun cookieValueFor(origin: String, secret: String): String =
+            runIdFor(origin, secret)?.let { LocalKeyProof.runToken(secret, it) } ?: secret
+
+        private fun clearKey(origin: String, secret: String, runId: String?) {
+            clearedKeys[clearanceId(origin, secret)] = runId ?: ""
         }
 
         private fun unclearKey(origin: String, secret: String) {
@@ -516,7 +535,7 @@ class ServerConfig(context: Context) {
         }
 
         fun forgetClearance(origin: String) {
-            clearedKeys.removeAll { it.startsWith("$origin|") }
+            clearedKeys.keys.removeAll { it.startsWith("$origin|") }
         }
 
         /** See [isOtherServiceOnServerHost]; pure, for the given server origin. */

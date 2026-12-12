@@ -1,5 +1,6 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { ApiError, isNetworkError } from "@/api/client";
+import { KEY_REFRESHED_EVENT } from "@/lib/automa-key-recovery";
 
 /**
  * The Automa Android app sends this to the page when its server answers again
@@ -151,6 +152,16 @@ export function startConnectionRecovery(
     if (!stopped && hasFailedQueries()) recover();
   };
 
+  // The app has this run's token now (Automa restarted): what it refused for
+  // want of it (a 401 or 403) is asked again, on screen now and the rest when shown.
+  const refusedForKey = (query: Query) =>
+    query.state.status === "error" && query.state.error instanceof ApiError && (query.state.error.status === 401 || query.state.error.status === 403);
+  const onKeyRefreshed = () => {
+    if (stopped) return;
+    void queryClient.refetchQueries({ predicate: refusedForKey, type: "active" });
+    queryClient.getQueryCache().findAll({ predicate: refusedForKey, type: "inactive" }).forEach((query) => query.invalidate());
+  };
+
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (stopped || event.type !== "updated" || event.action.type !== "error") return;
     if (failedToReachServer(event.query)) schedule();
@@ -161,6 +172,7 @@ export function startConnectionRecovery(
   deps.target.addEventListener("pageshow", checkNow);
   deps.target.addEventListener("visibilitychange", onVisibility);
   deps.target.addEventListener(SERVER_BACK_EVENT, onServerBack);
+  deps.target.addEventListener(KEY_REFRESHED_EVENT, onKeyRefreshed);
   // Failures from before this started (the very first requests) count too.
   if (hasFailedQueries()) schedule();
 
@@ -173,5 +185,6 @@ export function startConnectionRecovery(
     deps.target.removeEventListener("pageshow", checkNow);
     deps.target.removeEventListener("visibilitychange", onVisibility);
     deps.target.removeEventListener(SERVER_BACK_EVENT, onServerBack);
+    deps.target.removeEventListener(KEY_REFRESHED_EVENT, onKeyRefreshed);
   };
 }

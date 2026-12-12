@@ -213,3 +213,41 @@ describe("startConnectionRecovery", () => {
     expect(ctx.state.fetches).toBe(1);
   });
 });
+
+describe("after the Automa app took this run's token", () => {
+  it("asks again what was refused for want of the key, and leaves other failures alone", async () => {
+    const { KEY_REFRESHED_EVENT } = await import("./automa-key-recovery");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let keyed = false;
+    let fetches = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["companies"],
+      queryFn: async () => {
+        fetches += 1;
+        if (!keyed) throw new ApiError("Board access required", 403, null);
+        return ["company"];
+      },
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const target = new EventTarget();
+    const stop = startConnectionRecovery(queryClient, {
+      checkServer: async () => true,
+      setTimer: (callback, ms) => setTimeout(callback, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      target: target as unknown as ConnectionRecoveryDeps["target"],
+      isVisible: () => true,
+    });
+    try {
+      await vi.waitFor(() => expect(observer.getCurrentResult().status).toBe("error"));
+      expect(fetches).toBe(1);
+      keyed = true;
+      target.dispatchEvent(new Event(KEY_REFRESHED_EVENT));
+      await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(["company"]));
+      expect(fetches).toBe(2);
+    } finally {
+      stop();
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+});

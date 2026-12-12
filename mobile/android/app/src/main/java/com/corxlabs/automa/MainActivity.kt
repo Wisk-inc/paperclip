@@ -121,6 +121,14 @@ class MainActivity : ComponentActivity() {
          * stayed until the app was reopened). See ui/src/lib/connection-recovery.ts.
          */
         private const val SERVER_BACK_EVENT = "window.dispatchEvent(new Event('automa:server-back'))"
+        /**
+         * The page's cookie holds this run's token again (Automa restarted, see
+         * [LocalKeyProof]): the board asks again what was refused meanwhile
+         * (ui/src/lib/automa-key-recovery.ts listens for this exact name).
+         */
+        private const val KEY_REFRESHED_EVENT = "window.dispatchEvent(new Event('automa:key-refreshed'))"
+        /** Key recoveries further apart than this are separate (a restart each), not one that keeps failing. */
+        private const val KEY_RECOVERY_WINDOW_MS = 60_000L
         private const val CAMERA_CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
         private const val SERVER_BUNDLE_NAME = "automa-server.tar.xz"
         private const val SERVER_BUNDLE_ASSET = "server/$SERVER_BUNDLE_NAME"
@@ -283,6 +291,8 @@ class MainActivity : ComponentActivity() {
     private var downloadHookInstalled = false
     /** How many times the board reported a missing key since the last successful connect. */
     private var keyRecoveryAttempts = 0
+    /** When the board last asked for the key (see [recoverAppKey]). */
+    private var lastKeyRecoveryAt = 0L
 
     /** A proof of the server's key is on its way (see [proveThenLoad]). */
     private var proving = false
@@ -724,11 +734,19 @@ class MainActivity : ComponentActivity() {
         val origin = ServerConfig.originOf(Uri.parse(url)) ?: return showConnect(null)
         val pending = config.pendingConnect?.takeIf { ServerConfig.originOf(Uri.parse(it.url)) == origin }?.secret
         val candidates = listOfNotNull(pending, config.secretFor(origin)).distinct()
+        // Each restart of Automa makes the page ask once (its token is from the
+        // run before): only asks close together count as one that keeps failing.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastKeyRecoveryAt > KEY_RECOVERY_WINDOW_MS) keyRecoveryAttempts = 0
+        lastKeyRecoveryAt = now
         if (candidates.isEmpty() || keyRecoveryAttempts >= 2) {
             keyRecoveryAttempts = 0
             return showConnect(LOCKED_WITHOUT_KEY)
         }
         keyRecoveryAttempts += 1
+        // The key held may be cleared for the server's run before a restart: it
+        // proves itself again, and the page gets this run's token.
+        ServerConfig.forgetClearance(origin)
         executor.execute {
             // Each key is checked by the server's proof, not by sending it.
             var working: String? = null
@@ -746,7 +764,16 @@ class MainActivity : ComponentActivity() {
                     working != null -> {
                         config.rememberSecret(origin, working)
                         if (working == pending) config.pendingConnect = null
-                        loadServer()
+                        if (onServerPage() && config.serverUrl == url && ServerConfig.runIdFor(origin, working) != null) {
+                            // The board is open (its page asked): it keeps what is
+                            // on screen and asks again what was refused, with this
+                            // run's token, instead of loading over it.
+                            applyServerCookie()
+                            evaluate(KEY_REFRESHED_EVENT)
+                            evaluate(SERVER_BACK_EVENT)
+                        } else {
+                            loadServer()
+                        }
                     }
                     // Automa did not answer the check (restarting, or still
                     // starting): that is no missing key. It is waited for.
@@ -1157,7 +1184,10 @@ class MainActivity : ComponentActivity() {
             // redirect from the provider's site, and a Strict cookie is left off that
             // request, so the callback refused the person. Lax still keeps it off
             // other sites' forms and fetches; only this app's WebView holds it at all.
-            setCookie(origin, "$SECRET_COOKIE=${Uri.encode(secret)}; Path=/; HttpOnly; SameSite=Lax$secure")
+            // The value is the token for the server's run, not the key itself (see
+            // LocalKeyProof): a cookie that reaches another program on this port
+            // after Automa stopped opens nothing.
+            setCookie(origin, "$SECRET_COOKIE=${Uri.encode(ServerConfig.cookieValueFor(origin, secret))}; Path=/; HttpOnly; SameSite=Lax$secure")
             flush()
         }
     }
