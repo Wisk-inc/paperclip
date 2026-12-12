@@ -1003,9 +1003,6 @@ export function stopAssistant(workspaceId: string) {
   running.get(workspaceId)?.abort();
 }
 
-/** Claude models that take the server-side refusal fallback (`fallbacks: "default"`). */
-const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
-
 /** Claude 4.6 and newer think adaptively; older models use a fixed budget. */
 function supportsAdaptiveThinking(model: string) {
   return /^claude-/.test(model) && !/^claude-(?:3|haiku-4|sonnet-4-[05]|opus-4-[015])/.test(model);
@@ -1507,7 +1504,9 @@ async function runAnthropic(input: {
     input_schema: tool.parameters as Anthropic.Beta.BetaTool.InputSchema,
     ...(baseURL ? {} : { eager_input_streaming: true }),
   }));
-  const useFallbacks = FALLBACK_MODELS.has(input.model);
+  // No server-side refusal fallback: the model the person picked answers, or the
+  // turn ends with its refusal. A fallback had Anthropic answer with another
+  // Claude model (and keep using it for a while), which Automa never does.
   // Thinking is shown in the panel as it happens (summarized). Earlier turns'
   // thinking stops matching the conversation when its prompt or tools change
   // between turns (a rename, a team added, an image kept only as a note): the
@@ -1516,7 +1515,7 @@ async function runAnthropic(input: {
   const thinking = supportsAdaptiveThinking(input.model)
     ? ({ type: "adaptive", display: "summarized", ...(baseURL ? {} : { block_binding: { prefix_mismatch_behavior: "drop_block" } }) } as Anthropic.Beta.BetaThinkingConfigParam)
     : null;
-  const betas = [...(useFallbacks ? ["server-side-fallback-2026-07-01"] : []), ...(thinking && !baseURL ? ["thinking-binding-controls-2026-08-01"] : [])];
+  const betas = thinking && !baseURL ? ["thinking-binding-controls-2026-08-01"] : [];
   // High unless the person picked another level the model takes.
   const effort = supportsEffort(input.model) ? thinkingLevelFor("anthropic", input.model, input.thinking) ?? "high" : null;
   let jsonRetries = 0;
@@ -1538,7 +1537,6 @@ async function runAnthropic(input: {
         ...(thinking ? { thinking } : {}),
         ...(effort ? { output_config: { effort } } : {}),
         ...(betas.length ? { betas } : {}),
-        ...(useFallbacks ? { fallbacks: "default" as const } : {}),
       },
       { signal: input.signal },
     );
@@ -1563,10 +1561,10 @@ async function runAnthropic(input: {
       jsonRetries += 1;
       continue;
     }
-    // Keep every block (thinking, fallback markers) exactly as returned.
+    // Keep every block (thinking included) exactly as returned.
     messages.push({ role: "assistant", content: response.content as Anthropic.Beta.BetaContentBlockParam[] });
     await writeJson(historyFile, withoutImages(messages));
-    // Every attempt is billed (a declined one and a fallback model's too).
+    // Every call is billed, a declined one too.
     await input.onUsage({
       provider: "anthropic",
       model: response.model || input.model,

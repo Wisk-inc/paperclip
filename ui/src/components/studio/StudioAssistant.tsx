@@ -45,9 +45,6 @@ import { cn } from "@/lib/utils";
 import { Mascot } from "../mascot/Mascot";
 import { ProgressBar } from "@/components/ui/progress-bar";
 
-/** Claude models where Anthropic retries a declined request on another model. */
-const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
-
 const SUGGESTIONS = [
   "Build a to-do app that saves to a database",
   "Explain how this project works",
@@ -979,9 +976,6 @@ export function StudioAssistant({
           <p className="text-xs text-muted-foreground" data-testid="studio-team-left">
             {leftTeam}
           </p>
-        ) : null}
-        {choice.provider === "anthropic" && FALLBACK_MODELS.has(choice.model) ? (
-          <p className="text-xs text-muted-foreground">Fallbacks are on: if Claude declines a request, Anthropic retries it on another Claude model.</p>
         ) : null}
 
         {showKeyForm ? (

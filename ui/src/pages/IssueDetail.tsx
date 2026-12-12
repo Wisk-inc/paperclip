@@ -12,7 +12,7 @@ import { ChatContextSheet, SlashHelpSheet } from "@/components/agent-chat/ChatCo
 import type { ChatSlashCommand } from "@/components/task-chat/slash-commands";
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { clearLegacyChatMessageRequests } from "@/lib/chat-message-request";
-import { agentChatDraft } from "@/lib/agent-chat-draft";
+import { agentChatDraft, isDraftChatId } from "@/lib/agent-chat-draft";
 import { agentChatDraftKey } from "@/lib/ask-in-chat";
 import { deriveInitials } from "@/components/Identity";
 import { ExecutionBlockerNotice } from "../components/ExecutionBlockerNotice";
@@ -5509,8 +5509,14 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
 
   const conversationAgent = conversation?.agent ?? agents?.find(agent => agent.id === issue?.conversationAgentId);
   // A chat belongs to one person; anyone else sees it read-only (the server refuses their messages and deletes).
+  // A chat that has not started yet (the draft shown before the first message) is the viewer's own:
+  // its placeholder owner ("draft") is no one, and counting it as someone else's locked every new chat.
   const isOthersChat = Boolean(
-    issue?.conversationAgentId && issue.conversationUserId && currentUserId && issue.conversationUserId !== currentUserId,
+    issue?.conversationAgentId &&
+      !isDraftChatId(issue.id) &&
+      issue.conversationUserId &&
+      currentUserId &&
+      issue.conversationUserId !== currentUserId,
   );
   useEffect(() => {
     if (conversationAgent) {

@@ -65,7 +65,7 @@ const queOptions = {
   think: z.enum(QUE_THINK_MODES).optional(),
   /** Reuse an answer to the same question from the last 5 minutes (default true). */
   cache: z.boolean().optional(),
-  /** When the model can't answer today, hand the question to the next free model (default true). */
+  /** Hand the question to the next free model when this one can't answer today (default false: the named model answers or says why). */
   fallback: z.boolean().optional(),
 };
 

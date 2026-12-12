@@ -13,7 +13,7 @@ import { studioThinkingLevels, type StudioAiProvider, type StudioThinkingLevel }
 let server: http.Server;
 let baseUrl = "";
 let root = "";
-const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+const requests: Array<{ url: string; body: Record<string, unknown>; beta: string }> = [];
 
 beforeAll(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "studio-thinking-"));
@@ -23,7 +23,7 @@ beforeAll(async () => {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const body = JSON.parse(raw || "{}") as Record<string, unknown>;
-      requests.push({ url: req.url ?? "", body });
+      requests.push({ url: req.url ?? "", body, beta: String(req.headers["anthropic-beta"] ?? "") });
       if (req.url?.includes("/chat/completions")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({
@@ -87,6 +87,19 @@ async function ask(provider: StudioAiProvider, model: string, thinking?: StudioT
   expect(isAssistantRunning(workspaceId)).toBe(false);
   return requests[0]!.body;
 }
+
+describe("Studio assistant model choice", () => {
+  it("asks exactly the Claude model picked, never with a fallback to another model", async () => {
+    // The refusal fallback (`fallbacks: "default"` and its beta) let Anthropic answer
+    // with another Claude model; the person's pick is the only model asked.
+    for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-1"]) {
+      const body = await ask("anthropic", model);
+      expect(body.model, model).toBe(model);
+      expect(body.fallbacks, model).toBeUndefined();
+      expect(requests.every((request) => !request.beta.includes("server-side-fallback")), model).toBe(true);
+    }
+  });
+});
 
 describe("Studio assistant thinking levels", () => {
   it("lists the levels each provider's model takes", () => {

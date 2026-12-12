@@ -186,12 +186,12 @@ describe("Que answers", () => {
 
   it("asks a busy model again before handing the question over", async () => {
     serve(refusal(429, BUSY), refusal(429, BUSY), stream("ok"));
-    expect(await queChat("hi", { model: "qwen", cache: false })).toMatchObject({ text: "ok", model: QWEN, attempts: 3 });
+    expect(await queChat("hi", { model: "qwen", cache: false, fallback: true })).toMatchObject({ text: "ok", model: QWEN, attempts: 3 });
   });
 
   it("hands the question to the next free model after three busy tries, and says who answered", async () => {
     serve(refusal(429, BUSY), refusal(429, BUSY), refusal(429, BUSY), stream("ok"));
-    const answer = await queChat("hi", { model: "qwen", cache: false });
+    const answer = await queChat("hi", { model: "qwen", cache: false, fallback: true });
     expect(calls.map((call) => call.model)).toEqual([QWEN, QWEN, QWEN, ULTRA]);
     expect(answer).toMatchObject({ text: "ok", model: ULTRA, requestedModel: QWEN, attempts: 4 });
   });
@@ -203,17 +203,27 @@ describe("Que answers", () => {
     };
     await expect(busyUltra()).rejects.toMatchObject({ kind: "busy" });
     serve(refusal(429, BUSY), refusal(429, BUSY), refusal(429, BUSY), stream("ok"));
-    const answer = await queChat("hi", { model: "qwen", cache: false });
+    const answer = await queChat("hi", { model: "qwen", cache: false, fallback: true });
     expect(calls.map((call) => call.model)).toEqual([QWEN, QWEN, QWEN, PUTER_MODELS["nemotron-super"]]);
     expect(answer.model).toBe(PUTER_MODELS["nemotron-super"]);
   });
 
   it("hands over at once from a model at its daily limit, and skips it until the reset", async () => {
     serve(refusal(429, DAILY_LIMIT), stream("Kingston"));
-    expect(await queChat("Capital?", { model: "deepseek", cache: false })).toMatchObject({ text: "Kingston", model: ULTRA, requestedModel: DEEPSEEK });
+    expect(await queChat("Capital?", { model: "deepseek", cache: false, fallback: true })).toMatchObject({ text: "Kingston", model: ULTRA, requestedModel: DEEPSEEK });
     serve(stream("Montego Bay"));
-    expect((await queChat("Second city?", { model: "deepseek", cache: false })).text).toBe("Montego Bay");
+    expect((await queChat("Second city?", { model: "deepseek", cache: false, fallback: true })).text).toBe("Montego Bay");
     expect(calls.map((call) => call.model)).toEqual([ULTRA]);
+  });
+
+  it("never hands a named model's question to another model unless asked to", async () => {
+    // The person or agent named the model: it answers, or the answer says why it can't.
+    serve(refusal(429, DAILY_LIMIT), stream("from another model"));
+    await expect(queChat("hi", { model: "deepseek", cache: false })).rejects.toThrow("DeepSeek V4.1 Flash has used up today's free requests");
+    expect(calls.map((call) => call.model)).toEqual([DEEPSEEK]);
+    serve(refusal(429, BUSY), refusal(429, BUSY), refusal(429, BUSY), refusal(429, BUSY), stream("from another model"));
+    await expect(queChat("hi", { model: "qwen", cache: false })).rejects.toThrow();
+    expect(calls.every((call) => call.model === QWEN)).toBe(true);
   });
 
   it("stays on the model when fallback is off, saying why it can't answer", async () => {
@@ -224,7 +234,7 @@ describe("Que answers", () => {
 
   it("never gives an exact-model call an answer another model gave in its place", async () => {
     serve(refusal(429, DAILY_LIMIT), stream("from Nemotron"));
-    await queChat("Q", { model: "deepseek" });
+    await queChat("Q", { model: "deepseek", fallback: true });
     await expect(queChat("Q", { model: "deepseek", fallback: false })).rejects.toThrow("used up today's free requests");
   });
 
@@ -238,7 +248,7 @@ describe("Que answers", () => {
 
   it("says so when no free model can answer", async () => {
     serve(...Array.from({ length: 8 }, () => refusal(429, BUSY)));
-    await expect(queChat("hi", { model: "qwen", cache: false })).rejects.toThrow("The other free models couldn't answer right now either");
+    await expect(queChat("hi", { model: "qwen", cache: false, fallback: true })).rejects.toThrow("The other free models couldn't answer right now either");
     expect(calls).toHaveLength(8);
   });
 
@@ -278,7 +288,7 @@ describe("Que answers", () => {
     expect(calls).toHaveLength(4);
     expect(alone.message).toBe("The connection to Qwen 3.8 27B kept dropping, so no reply came back. Automa stayed on this model and retried 3 times. Check the connection and send the message again.");
     failing(dropped);
-    const handedOver = await queChat("hi", { model: "qwen", cache: false }).catch((caught: Error) => caught) as Error;
+    const handedOver = await queChat("hi", { model: "qwen", cache: false, fallback: true }).catch((caught: Error) => caught) as Error;
     expect(handedOver.message).not.toContain("fetch failed");
     expect(handedOver.message).toContain("The connection to Qwen 3.8 27B kept dropping");
     expect(handedOver.message).toContain("The other free models couldn't answer right now either");

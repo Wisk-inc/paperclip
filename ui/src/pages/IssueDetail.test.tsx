@@ -1424,6 +1424,38 @@ describe("IssueDetail", () => {
     vi.restoreAllMocks();
   });
 
+  it("lets a signed-in person write in a chat that has not started yet", async () => {
+    // The draft's placeholder owner is "draft": it used to be taken for another member, so every
+    // new chat (a new hire, or one whose chat was deleted) opened read-only and could never start.
+    mockAuthApi.getSession.mockResolvedValue({ session: { id: "paperclip:session:user-1", userId: "user-1" }, user: { id: "user-1", email: "a@example.com", name: "A" } });
+    mockInstanceSettingsApi.getExperimental.mockResolvedValue({ enableAgentChat: true });
+    const agent = createAgent();
+    const ensureIssue = vi.fn();
+    await act(async () => {
+      root.render(<QueryClientProvider client={queryClient}><TaskDetailSurface conversation={{ agent, issue: null, ensureIssue }} /></QueryClientProvider>);
+    });
+    await flushReact();
+    await flushReact();
+    expect(mockAuthApi.getSession).toHaveBeenCalled();
+    const props = mockIssueChatThreadRender.mock.calls.at(-1)?.[0] as { composerDisabledReason?: string | null };
+    expect(props.composerDisabledReason ?? null).toBeNull();
+  });
+
+  it("still shows another member's started chat read-only", async () => {
+    mockAuthApi.getSession.mockResolvedValue({ session: { id: "paperclip:session:user-1", userId: "user-1" }, user: { id: "user-1", email: "a@example.com", name: "A" } });
+    const agent = createAgent();
+    const theirs = createIssue({ conversationAgentId: agent.id, conversationUserId: "user-2", conversationState: "waiting", status: "in_review" });
+    mockInstanceSettingsApi.getExperimental.mockResolvedValue({ enableAgentChat: true });
+    mockIssuesApi.get.mockResolvedValue(theirs);
+    await act(async () => {
+      root.render(<QueryClientProvider client={queryClient}><TaskDetailSurface conversation={{ agent, issue: theirs, ensureIssue: async () => theirs }} /></QueryClientProvider>);
+    });
+    await flushReact();
+    await flushReact();
+    const props = mockIssueChatThreadRender.mock.calls.at(-1)?.[0] as { composerDisabledReason?: string | null };
+    expect(props.composerDisabledReason).toBe("This is another member's chat. You can read it, but only they can write in it.");
+  });
+
   it("keeps an existing conversation on its agent-addressed route", async () => {
     const agent = createAgent();
     const canonical = createIssue({ conversationAgentId: agent.id, conversationUserId: "user-1", conversationState: "waiting", status: "in_review" });

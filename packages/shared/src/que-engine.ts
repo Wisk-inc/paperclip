@@ -72,7 +72,10 @@ export interface QueOptions extends QueScope {
   think?: QueThinkMode;
   /** Reuse an answer to the same question from the last 5 minutes (default true). */
   cache?: boolean;
-  /** When the model can't answer today, hand the question to the next free model (default true). */
+  /**
+   * Hand the question to the next free model when this one can't answer today. Off unless asked
+   * for (`true`): the model the caller named is the model that answers, or the answer says why not.
+   */
   fallback?: boolean;
   signal?: AbortSignal;
 }
@@ -222,12 +225,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * The cache, then the model (asked again while it is busy), then, when it
- * can't answer, the next free model. The answer names the model that gave it.
+ * The cache, then the model (asked again while it is busy), then, only when
+ * the caller asked for a hand-over, the next free model. The answer names the
+ * model that gave it.
  */
 async function ask(messages: PuterMessage[], requested: string, opts: QueOptions): Promise<QueAnswer> {
-  // A safety verdict can't come from a chat model, so the classifier never hands over.
-  const fallback = opts.fallback !== false && requested !== SAFETY_MODEL;
+  // Only an explicit `fallback: true` lets another model answer: a named model is never swapped
+  // quietly. A safety verdict can't come from a chat model, so the classifier never hands over.
+  const fallback = opts.fallback === true && requested !== SAFETY_MODEL;
   const scope = opts.scope ?? "";
   const key = opts.cache === false ? null : cacheKey(scope, requested, messages);
   const hit = key ? cacheGet(key, fallback ? null : requested) : null;
