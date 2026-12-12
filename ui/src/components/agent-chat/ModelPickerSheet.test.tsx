@@ -266,6 +266,41 @@ describe("ModelPickerSheet", () => {
     }, "company-1");
   });
 
+  // Every switch asks the server for the person's own default key (or a shared key by its ids).
+  // Another member's key, or a personal key that is not the default, unlocked the list and then
+  // every switch was refused: "Connect an account and choose your personal default".
+  it("does not unlock models for a key the switch would be refused", async () => {
+    mockAiConnectionsApi.list.mockResolvedValue({
+      currentUserId: "user-1",
+      connections: [
+        { id: "c1", grantId: "g1", companyId: "company-1", provider: "openrouter", method: "api_key", name: "Theirs", ownership: "personal", ownerUserId: "user-2", isDefault: true, status: "connected" },
+        { id: "c2", grantId: "g2", companyId: "company-1", provider: "openrouter", method: "api_key", name: "Spare", ownership: "personal", ownerUserId: "user-1", isDefault: false, status: "connected" },
+      ],
+    });
+    await render(<ModelPickerSheet agent={agent()} open onOpenChange={() => {}} />);
+    await settle(() => expect(row("openrouter/deepseek/deepseek-r1")).not.toBeNull());
+    await settle(() => expect(mockAiConnectionsApi.list).toHaveBeenCalled());
+    expect(document.querySelector('[data-byok-provider="openrouter"]')?.textContent).toContain("Add key");
+    expect(row("openrouter/deepseek/deepseek-r1")?.querySelector('[aria-label="Needs your OpenRouter key"]')).not.toBeNull();
+    await act(async () => row("openrouter/deepseek/deepseek-r1")!.click());
+    expect(mockAgentsApi.update).not.toHaveBeenCalled();
+    expect(mockPushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Add your OpenRouter key first" }));
+  });
+
+  it("binds a company-shared OpenRouter key by its ids, so the switch is accepted", async () => {
+    const shared = { id: "11111111-1111-4111-8111-111111111111", grantId: "22222222-2222-4222-8222-222222222222", companyId: "company-1", provider: "openrouter", method: "api_key", name: "Team", ownership: "shared", isDefault: false, status: "connected" };
+    mockAiConnectionsApi.list.mockResolvedValue({ currentUserId: "user-1", connections: [shared] });
+    await render(<ModelPickerSheet agent={agent()} open onOpenChange={() => {}} />);
+    await settle(() => expect(document.querySelector('[data-byok-provider="openrouter"]')?.textContent).toContain("Connected"));
+    await act(async () => row("openrouter/deepseek/deepseek-r1")!.click());
+    await settle(() => expect(mockAgentsApi.update).toHaveBeenCalled());
+    expect(mockAgentsApi.update).toHaveBeenCalledWith("agent-1", {
+      adapterType: "opencode_local",
+      adapterConfig: { model: "openrouter/deepseek/deepseek-r1" },
+      runtimeConfig: { aiConnection: { provider: "openrouter", method: "api_key", mode: "shared", connectionId: shared.id, grantId: shared.grantId } },
+    }, "company-1");
+  });
+
   it("writes the free usage phrase by phrase, so the on-screen translator shows all of it in the person's language", async () => {
     await render(<ModelPickerSheet agent={agent({ runtimeConfig: { aiConnection: { provider: "anthropic", method: "api_key", mode: "responsible_user" } } })} open onOpenChange={() => {}} />);
     await settle(() => expect(document.querySelector('[data-testid="free-usage"]')?.textContent).toContain("Would have cost"));
@@ -415,6 +450,33 @@ describe("ModelPickerSheet with an Anthropic key", () => {
     }
     expect(mockAgentsApi.update).not.toHaveBeenCalled();
     expect(mockPushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Add your OpenRouter key first" }));
+  });
+
+  it("does not offer Claude's own models for a Claude subscription sign-in, which is not an API key", async () => {
+    mockAiConnectionsApi.list.mockResolvedValue({
+      currentUserId: "user-1",
+      connections: [{ ...ANTHROPIC_KEY.connections[0]!, method: "subscription" }],
+    });
+    await render(<ModelPickerSheet agent={freeAgent()} open onOpenChange={() => {}} />);
+    await settle(() => expect(row("openrouter/anthropic/claude-sonnet-4.5")).not.toBeNull());
+    await settle(() => expect(mockAiConnectionsApi.list).toHaveBeenCalled());
+    expect(ownSection()).toBeNull();
+    expect(keyIcon("openrouter/anthropic/claude-sonnet-4.5")).not.toBeNull();
+  });
+
+  // An agent already on Claude found these rows locked behind an OpenRouter key.
+  it("switches an agent already on Claude to a Claude model from the OpenRouter list in place", async () => {
+    await render(<ModelPickerSheet agent={agent({ runtimeConfig: { heartbeat: { enabled: true } } as Agent["runtimeConfig"] })} open onOpenChange={() => {}} />);
+    await settle(() => expect(row("openrouter/anthropic/claude-opus-4.8:thinking")).not.toBeNull());
+    await settle(() => expect(row("claude-opus-4-8")).not.toBeNull());
+    expect(keyIcon("openrouter/anthropic/claude-opus-4.8:thinking")).toBeNull();
+    // What the Claude runtime does not list still needs the key.
+    expect(keyIcon("openrouter/anthropic/claude-sonnet-5")).not.toBeNull();
+    await act(async () => row("openrouter/anthropic/claude-opus-4.8:thinking")!.click());
+    await settle(() => expect(mockAgentsApi.update).toHaveBeenCalled());
+    // Same runtime, same sign-in: only the model changes.
+    expect(mockAgentsApi.update).toHaveBeenCalledWith("agent-1", { adapterConfig: { model: "claude-opus-4-8" } }, "company-1");
+    expect(mockPushToast).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Add your OpenRouter key first" }));
   });
 
   it("shows no such section without an Anthropic key, or for an agent already on the Claude runtime", async () => {

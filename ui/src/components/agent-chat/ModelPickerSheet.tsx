@@ -1,7 +1,7 @@
 import { useMemo, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Gift, KeyRound, Loader2, Search, Sparkles, Zap } from "lucide-react";
-import { aiConnectionBindingSchema, FREE_IMAGE_MODEL_NONE, FREE_MODELS_ADAPTER_TYPE, MOAN_BLURB, MOAN_MODEL_ID, freeModelOffline, isMoanModel, pairedFreeImageModel, resolveFreeModel, type Agent, type AiProvider, type FreeModelHealthEntry } from "@paperclipai/shared";
+import { aiConnectionBindingSchema, FREE_IMAGE_MODEL_NONE, FREE_MODELS_ADAPTER_TYPE, MOAN_BLURB, MOAN_MODEL_ID, freeModelOffline, isMoanModel, pairedFreeImageModel, resolveFreeModel, type Agent, type FreeModelHealthEntry } from "@paperclipai/shared";
 import { agentsApi, type AdapterModel } from "@/api/agents";
 import { aiConnectionsApi } from "@/api/ai-connections";
 import { freeModelsApi } from "@/api/free-models";
@@ -24,6 +24,7 @@ import { haptic } from "@/lib/haptics";
 import { MODEL_PROVIDERS, NEWEST_MODEL_IDS, modelDisplayName, modelProvider, providerBrand, type ModelProvider } from "@/lib/model-brand";
 import { newestCatalogModelIds, useModelCatalog } from "@/lib/model-catalog";
 import { queryKeys } from "@/lib/queryKeys";
+import { usableAiKeyBinding, usableAiKeyProviders } from "@/lib/usable-ai-key";
 import { Link } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { formatLocale } from "@/i18n/format-locale";
@@ -535,20 +536,29 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
     queryFn: () => aiConnectionsApi.list(companyId, agent.id),
     enabled: open,
   });
-  const connected = useMemo(() => {
-    const providers = new Set<AiProvider>();
-    for (const connection of connections.data?.connections ?? []) {
-      // An account not set up for this agent is listed with a reason; its runs would be refused.
-      if (connection.status === "connected" && !connection.unavailableReason) providers.add(connection.provider);
-    }
-    return providers;
-  }, [connections.data]);
-  const hasOpenRouterKey = connected.has("openrouter");
+  // The binding each switch sends: the person's own default key, or a company-shared one by id.
+  // A key that is listed but not one of those (another member's, a non-default one) unlocks nothing,
+  // since the server would refuse the switch.
+  const openRouterBinding = useMemo(
+    () => usableAiKeyBinding(connections.data?.connections, connections.data?.currentUserId, "openrouter"),
+    [connections.data],
+  );
+  const hasOpenRouterKey = openRouterBinding !== null;
   // A person whose key is Anthropic's own runs Claude with it, on the Claude
   // runtime. The picker knew only "your runtime", "free" and "OpenRouter", so
-  // every Claude model asked such a person for an OpenRouter key.
+  // every Claude model asked such a person for an OpenRouter key. A Claude
+  // subscription sign-in is not an API key and does not count here.
   const runsOnClaude = agent.adapterType === "claude_local";
-  const hasAnthropicKey = connected.has("anthropic");
+  const anthropicBinding = useMemo(
+    () => usableAiKeyBinding(connections.data?.connections, connections.data?.currentUserId, "anthropic", { apiKeyOnly: true }),
+    [connections.data],
+  );
+  const hasAnthropicKey = anthropicBinding !== null;
+  // "Connected" on the keys card means the same: a key the agent's runs can use.
+  const connected = useMemo(
+    () => usableAiKeyProviders(connections.data?.connections, connections.data?.currentUserId),
+    [connections.data],
+  );
   const claudeModels = useQuery({
     queryKey: queryKeys.agents.adapterModels(companyId, "claude_local", null),
     queryFn: () => agentsApi.adapterModels(companyId, "claude_local"),
@@ -559,16 +569,20 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
     () => (hasAnthropicKey && !runsOnClaude ? toEntries(claudeModels.data, "claude", "claude_local") : []),
     [hasAnthropicKey, runsOnClaude, claudeModels.data],
   );
-  /** The Claude model a row of the OpenRouter list names, when the Anthropic key can run it. */
-  const withAnthropicKey = (entry: ModelEntry): ModelEntry | undefined =>
-    entry.source === "openrouter" && entry.provider === "anthropic"
-      ? claudeEntries.find((own) => claudeModelKey(own.id) === claudeModelKey(entry.id))
-      : undefined;
-
   const runtimeEntries = useMemo(
     () => (runsOnOpenRouter || runsFree ? [] : toEntries(runtimeModels.data, "runtime", agent.adapterType)),
     [runsOnOpenRouter, runsFree, runtimeModels.data, agent.adapterType],
   );
+  /**
+   * The Claude model a row of the OpenRouter list names, when the agent can run it without an
+   * OpenRouter key: on the Claude runtime it is already on (switched in place, keeping how it
+   * signs in), or with the person's Anthropic key. An agent already on Claude used to find
+   * these rows locked behind an OpenRouter key.
+   */
+  const withAnthropicKey = (entry: ModelEntry): ModelEntry | undefined =>
+    entry.source === "openrouter" && entry.provider === "anthropic"
+      ? (runsOnClaude ? runtimeEntries : claudeEntries).find((own) => claudeModelKey(own.id) === claudeModelKey(entry.id))
+      : undefined;
   const freeEntries = useMemo(() => toEntries(freeModels.data, "free", FREE_MODELS_ADAPTER_TYPE), [freeModels.data]);
   const freeImageOptions = useMemo(
     () => (freeModels.data ?? []).filter((model) => model.id.startsWith("@cf/")).map((model) => ({ id: model.id, name: modelDisplayName(model.id, model.label).replace(/ · image$/i, "") })),
@@ -623,7 +637,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
         adapterConfig: { model: entry.id },
         runtimeConfig: {
           ...((agent.runtimeConfig as Record<string, unknown> | undefined) ?? {}),
-          aiConnection: { provider: "anthropic", method: "api_key", mode: "responsible_user" },
+          aiConnection: anthropicBinding ?? { provider: "anthropic", method: "api_key", mode: "responsible_user" },
         },
       };
     }
@@ -639,7 +653,7 @@ export function ModelPickerSheet({ agent, open, onOpenChange, initialQuery = "",
       adapterConfig: { model: entry.id },
       runtimeConfig: {
         ...((agent.runtimeConfig as Record<string, unknown> | undefined) ?? {}),
-        aiConnection: { provider: "openrouter", method: "api_key", mode: "responsible_user" },
+        aiConnection: openRouterBinding ?? { provider: "openrouter", method: "api_key", mode: "responsible_user" },
       },
     };
   };

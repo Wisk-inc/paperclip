@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, KeyRound, MessagesSquare, Pin, Search, Sparkles } from "lucide-react";
-import { AGENT_ROLE_LABELS, type AgentRole, type AiProvider, type Agent } from "@paperclipai/shared";
+import { AGENT_ROLE_LABELS, type AgentRole, type Agent } from "@paperclipai/shared";
 import { agentsApi } from "@/api/agents";
 import { getAdapterLabel } from "@/adapters/adapter-display-registry";
 import { aiConnectionsApi } from "@/api/ai-connections";
@@ -28,6 +28,7 @@ import { haptic } from "@/lib/haptics";
 import { modelDisplayName } from "@/lib/model-brand";
 import { queryKeys } from "@/lib/queryKeys";
 import { useRecentAgentChats } from "@/lib/recent-agent-chats";
+import { usableAiKeyProviders } from "@/lib/usable-ai-key";
 import { Link } from "@/lib/router";
 import { agentRouteRef, cn, relativeTime } from "@/lib/utils";
 
@@ -127,13 +128,11 @@ export function Chats() {
     queryFn: () => aiConnectionsApi.list(selectedCompanyId!),
     enabled: !!selectedCompanyId,
   });
-  const connected = useMemo(() => {
-    const providers = new Set<AiProvider>();
-    for (const connection of connections.data?.connections ?? []) {
-      if (connection.status === "connected") providers.add(connection.provider);
-    }
-    return providers;
-  }, [connections.data]);
+  // "Connected" only for a key agents' runs can use: the person's own default or a company-shared one.
+  const connected = useMemo(
+    () => usableAiKeyProviders(connections.data?.connections, connections.data?.currentUserId),
+    [connections.data],
+  );
 
   // A chat starts only with an agent that can take work; a hire still waiting
   // for approval would refuse the first message, so it waits off the list.

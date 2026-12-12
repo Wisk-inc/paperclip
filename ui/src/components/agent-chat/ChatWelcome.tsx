@@ -8,6 +8,7 @@ import { aiProviderForAdapter } from "@/components/ai-connections/AiConnectionFi
 import { insertIntoComposer } from "@/lib/composer-insert";
 import { haptic } from "@/lib/haptics";
 import { queryKeys } from "@/lib/queryKeys";
+import { aiKeyBindingUsable, usableAiKeyProviders } from "@/lib/usable-ai-key";
 import { Link } from "@/lib/router";
 import { cn, relativeTime } from "@/lib/utils";
 import { agentStatusDotClass, agentStatusLabel, EditAgentButton } from "./AgentChatHeader";
@@ -44,11 +45,16 @@ export function ChatWelcome({ agent }: { agent: Agent }) {
     queryKey: ["ai-connections", agent.companyId, agent.id],
     queryFn: () => aiConnectionsApi.list(agent.companyId, agent.id),
   });
-  const savedKeys = BYOK_PROVIDERS.filter(({ provider }) =>
-    (connections.data?.connections ?? []).some((connection) => connection.provider === provider && connection.status === "connected" && !connection.unavailableReason),
-  );
+  // Only a key the agent's runs would be given counts: the person's own default or a company-shared
+  // one. Another member's key, or one that is not the person's default, was shown as "saved" and the
+  // switch it suggested was then refused.
+  const usable = usableAiKeyProviders(connections.data?.connections, connections.data?.currentUserId);
+  const savedKeys = BYOK_PROVIDERS.filter(({ provider }) => usable.has(provider));
   const binding = aiConnectionBindingSchema.safeParse((agent.runtimeConfig as Record<string, unknown> | undefined)?.aiConnection).data;
-  const runsOnKey = binding ? savedKeys.find((key) => key.provider === binding.provider) : undefined;
+  const runsOnKey = binding && aiKeyBindingUsable(binding, connections.data?.connections, connections.data?.currentUserId)
+    ? BYOK_PROVIDERS.find((key) => key.provider === binding.provider)
+    : undefined;
+  const runsOnTeamKey = binding?.mode === "shared";
   const prompts = ROLE_PROMPTS[agent.role as AgentRole] ?? ROLE_PROMPTS.general ?? [];
   const agents = useQuery({
     queryKey: queryKeys.agents.list(agent.companyId),
@@ -131,7 +137,7 @@ export function ChatWelcome({ agent }: { agent: Agent }) {
         <Tip icon={KeyRound}>
           {runsOnKey ? (
             <span data-slot="key-tip" data-state="in-use">
-              <span className="font-medium text-foreground">Running on your {runsOnKey.name} key.</span> Tap the model at the top to pick another model.
+              <span className="font-medium text-foreground">{runsOnTeamKey ? `Running on your team's ${runsOnKey.name} key.` : `Running on your ${runsOnKey.name} key.`}</span> Tap the model at the top to pick another model.
             </span>
           ) : savedKeys.length > 0 ? (
             <span data-slot="key-tip" data-state="saved">

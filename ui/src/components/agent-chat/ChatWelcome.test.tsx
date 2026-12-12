@@ -126,6 +126,41 @@ describe("ChatWelcome and the person's API key", () => {
     expect(tip.textContent).toContain("Running on your Anthropic key.");
   });
 
+  // The model picker's switch asks the server for the person's own default, so another
+  // member's key or a key that is not the default unlocked models whose switch was refused.
+  it("does not count another member's key or a personal key that is not the person's default", async () => {
+    mockConnections.list.mockResolvedValue({
+      currentUserId: "u1",
+      connections: [
+        { ...key("anthropic"), id: "c-theirs", ownerUserId: "u2" },
+        { ...key("openrouter"), isDefault: false, ownerUserId: "u1" },
+      ],
+    });
+    const tip = await tipFor(agentWith("idle"));
+    expect(tip.getAttribute("data-state")).toBe("none");
+  });
+
+  it("counts a company-shared key, and says when the agent runs on it", async () => {
+    const shared = { ...key("anthropic"), id: "11111111-1111-4111-8111-111111111111", grantId: "22222222-2222-4222-8222-222222222222", ownership: "shared", isDefault: false };
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [shared] });
+    expect((await tipFor(agentWith("idle"))).getAttribute("data-state")).toBe("saved");
+    const agent = {
+      ...agentWith("idle"),
+      adapterType: "claude_local",
+      runtimeConfig: { aiConnection: { provider: "anthropic", method: "api_key", mode: "shared", connectionId: shared.id, grantId: shared.grantId } },
+    } as unknown as Agent;
+    const tip = await tipFor(agent);
+    expect(tip.getAttribute("data-state")).toBe("in-use");
+    expect(tip.textContent).toContain("Running on your team's Anthropic key.");
+  });
+
+  it("does not say the agent runs on a key when its saved binding would be refused", async () => {
+    // Bound to the person's default, but the only Anthropic key is another member's.
+    mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [{ ...key("anthropic"), ownerUserId: "u2" }] });
+    const agent = { ...agentWith("idle"), adapterType: "claude_local", runtimeConfig: { aiConnection: { provider: "anthropic", method: "api_key", mode: "responsible_user" } } } as unknown as Agent;
+    expect((await tipFor(agent)).getAttribute("data-state")).toBe("none");
+  });
+
   it("does not count a key that this agent cannot use", async () => {
     mockConnections.list.mockResolvedValue({ currentUserId: "u1", connections: [{ ...key("anthropic"), unavailableReason: "membership_missing" }] });
     const tip = await tipFor(agentWith("idle"));
