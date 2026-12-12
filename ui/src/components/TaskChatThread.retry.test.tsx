@@ -130,4 +130,95 @@ describe("TaskChatThread asking again", () => {
     expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn’t send that", body: "Server unreachable", tone: "error" }));
     expect(retry!.disabled).toBe(false);
   });
+
+  // Retry re-asked the words alone: the model answered without the photo.
+  const photo = {
+    id: "photo-1",
+    companyId: "company",
+    issueId: "issue",
+    issueCommentId: "ask",
+    assetId: "asset-1",
+    provider: "local_disk",
+    objectKey: "k",
+    contentType: "image/png",
+    byteSize: 4,
+    sha256: "x",
+    originalFilename: "boat.png",
+    createdByAgentId: null,
+    createdByUserId: "board",
+    createdAt: new Date("2026-10-28T12:00:00Z"),
+    updatedAt: new Date("2026-10-28T12:00:00Z"),
+    contentPath: "/api/attachments/photo-1/content",
+  };
+
+  /** A loaded file as fetch gives it (jsdom's Blob cannot back a real Response). */
+  const loaded = (blob: Blob) => ({ ok: true, status: 200, blob: async () => blob });
+
+  async function retryWithPhoto() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    flushSync(() =>
+      root!.render(
+        <QueryClientProvider client={client}>
+          <ThemeProvider>
+            <TaskChatThread issueId="issue" comments={comments} attachments={[photo]} onAdd={async () => {}} conversationMode />
+          </ThemeProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    const retry = container.querySelector<HTMLButtonElement>('[data-testid="task-chat-retry"]');
+    expect(retry).not.toBeNull();
+    await act(async () => {
+      retry!.click();
+      // Loading the photo, uploading its copy and sending take a few turns.
+      for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+
+  it("asks again with a copy of the question's photo, since each file belongs to one message", async () => {
+    const fetchMock = vi.fn(async () => loaded(new Blob(["png!"], { type: "image/png" })));
+    vi.stubGlobal("fetch", fetchMock);
+    const upload = vi.spyOn(issuesApi, "uploadAttachment").mockResolvedValue({ ...photo, id: "photo-copy", issueCommentId: null });
+    vi.spyOn(issuesApi, "addComment").mockResolvedValue({} as never);
+    try {
+      await retryWithPhoto();
+      expect(fetchMock).toHaveBeenCalledWith("/api/attachments/photo-1/content", expect.anything());
+      expect(upload).toHaveBeenCalledTimes(1);
+      const [companyId, issueId, file] = upload.mock.calls[0]!;
+      expect([companyId, issueId]).toEqual(["company", "issue"]);
+      expect((file as File).name).toBe("boat.png");
+      expect((file as File).type).toBe("image/png");
+      expect(issuesApi.addComment).toHaveBeenCalledWith("issue", "Draw a fishing boat at sunset", undefined, undefined, ["photo-copy"], expect.any(String));
+      expect(pushToast).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("removes the copy and says so when the question could not be sent again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => loaded(new Blob(["png!"]))));
+    vi.spyOn(issuesApi, "uploadAttachment").mockResolvedValue({ ...photo, id: "photo-copy", issueCommentId: null });
+    vi.spyOn(issuesApi, "addComment").mockRejectedValue(new Error("Server unreachable"));
+    const remove = vi.spyOn(issuesApi, "deleteAttachment").mockResolvedValue({ ok: true });
+    try {
+      await retryWithPhoto();
+      expect(remove).toHaveBeenCalledWith("photo-copy");
+      expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn’t send that", body: "Server unreachable" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not send the words alone when the photo could not be loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, blob: async () => new Blob([]) })));
+    const upload = vi.spyOn(issuesApi, "uploadAttachment");
+    vi.spyOn(issuesApi, "addComment").mockResolvedValue({} as never);
+    try {
+      await retryWithPhoto();
+      expect(upload).not.toHaveBeenCalled();
+      expect(issuesApi.addComment).not.toHaveBeenCalled();
+      expect(pushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn’t send that", body: "Couldn’t load boat.png to send it again (404)" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

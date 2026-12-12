@@ -8,6 +8,7 @@ import type { IssueAttachment } from "@paperclipai/shared";
 import { IssueGalleryContext } from "@/context/IssueGalleryContext";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
+import { insertIntoComposer } from "@/lib/composer-insert";
 import { useLongPress } from "@/lib/use-long-press";
 import { useStreamlinedTaskChatPresentation } from "./presentation-mode";
 import { ChatImage } from "@/components/ChatImage";
@@ -168,7 +169,6 @@ function TaskChatBubbleContent({
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [tapOpen]);
-  const [redrawing, setRedrawing] = useState<string | null>(null);
   // Task attachments share the page gallery; standalone images retain the bubble viewer.
   const openIssueGallery = useContext(IssueGalleryContext);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
@@ -345,9 +345,12 @@ function TaskChatBubbleContent({
               .slice(0, imageRefs.length > 4 ? 3 : 4)
               .map((ref, index) => {
                 // A generated picture carries its prompt as the alt text; a
-                // file name means it was attached, not drawn.
+                // file name means it was attached, not drawn. Only a picture the
+                // agent itself uploaded with this reply counts: any image in a
+                // reply (one copied from a web page, say) offered its alt text.
                 const alt = promptByUrl.get(ref.url.split("?")[0]) ?? "";
-                const prompt = !isHuman && sendMessage && alt && !/\.[a-z0-9]{2,4}$/i.test(alt) ? alt : null;
+                const drawnHere = attachments.some((file) => file.id === ref.id && file.issueCommentId === item.id && Boolean(file.createdByAgentId));
+                const prompt = !isHuman && sendMessage && drawnHere && alt && !/\.[a-z0-9]{2,4}$/i.test(alt) ? alt : null;
                 return (
                   <span key={ref.url} className="relative min-w-0">
                     <button
@@ -374,16 +377,17 @@ function TaskChatBubbleContent({
                         type="button"
                         data-testid="task-chat-draw-again"
                         aria-label="Draw this again"
-                        title="Draw again"
-                        disabled={redrawing === ref.url}
-                        onClick={async () => {
+                        title="Draw again: puts the picture's prompt in the message box"
+                        onClick={() => {
+                          // The prompt was written by the model, so it goes into the
+                          // message box for the person to read and send, never sent as
+                          // them straight away.
                           haptic("tick");
-                          setRedrawing(ref.url);
-                          try { await sendMessage?.(prompt); } finally { setRedrawing(null); }
+                          insertIntoComposer(prompt);
                         }}
                         className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-background/90 text-foreground shadow-sm backdrop-blur transition-colors hover:bg-accent disabled:opacity-60"
                       >
-                        <RefreshCw className={cn("h-3 w-3", redrawing === ref.url && "animate-spin")} aria-hidden />
+                        <RefreshCw className="h-3 w-3" aria-hidden />
                       </button>
                     ) : null}
                   </span>

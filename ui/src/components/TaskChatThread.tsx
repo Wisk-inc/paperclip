@@ -1,6 +1,6 @@
 import { hasWorkspaceRestoreFailure } from "@paperclipai/shared";
 import { workspaceRestoreMarkerDetail } from "@/lib/workspace-restore-marker";
-import type { ActivityEvent } from "@paperclipai/shared";
+import type { ActivityEvent, IssueAttachment } from "@paperclipai/shared";
 import { useProjectCreatedItems } from "@/hooks/useProjectCreatedItems";
 import { skillCreatedItems } from "@/components/task-chat/skill-created-items";
 import { requiresExecutionReconciliation } from "@paperclipai/shared";
@@ -533,6 +533,15 @@ function durableInputLabel(
  * to the tool history. Turns without a reply bubble keep the standalone
  * folded row. flag-OFF remains byte-for-byte IssueChatThread.
  */
+/** A fresh copy of a chat file, unbound, ready to go with a message sent again. */
+async function copyAttachmentForResend(issueId: string, file: IssueAttachment): Promise<IssueAttachment> {
+  const name = file.originalFilename?.trim() || "attachment";
+  const response = await fetch(file.contentPath, { credentials: "same-origin" });
+  if (!response.ok) throw new Error(`Couldn’t load ${name} to send it again (${response.status})`);
+  const blob = await response.blob();
+  return issuesApi.uploadAttachment(file.companyId, issueId, new File([blob], name, { type: file.contentType || blob.type }));
+}
+
 export function TaskChatThread(props: TaskChatThreadProps) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const {
@@ -2607,12 +2616,21 @@ export function TaskChatThread(props: TaskChatThreadProps) {
   // Lets a bubble ask for something as the person (e.g. draw a picture again).
   const toast = useOptionalToastActions();
   const sendChatMessage = useCallback(
-    async (text: string) => {
+    async (text: string, options?: { files?: readonly IssueAttachment[] }) => {
       if (!issueId) return;
+      const copies: string[] = [];
       try {
+        // Each file belongs to the one message it was sent with, so asking again
+        // sends copies of the question's photos and files. Retry used to re-ask
+        // the words alone, and the model answered without the picture.
+        for (const file of options?.files ?? []) {
+          copies.push((await copyAttachmentForResend(issueId, file)).id);
+        }
         // Chat messages carry a client request id so a retry never double-posts.
-        await issuesApi.addComment(issueId, text, undefined, undefined, undefined, crypto.randomUUID());
+        await issuesApi.addComment(issueId, text, undefined, undefined, copies.length ? copies : undefined, crypto.randomUUID());
       } catch (error) {
+        // Copies the message never took are not left behind on the chat.
+        await Promise.allSettled(copies.map((id) => issuesApi.deleteAttachment(id)));
         toast?.pushToast({ title: "Couldn’t send that", body: error instanceof Error ? error.message : String(error), tone: "error" });
       }
     },
@@ -2623,6 +2641,8 @@ export function TaskChatThread(props: TaskChatThreadProps) {
   // while a reply streams, and a renderer tied to it redrew every message.
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const renderMessageActions = useCallback(
     (item: TaskChatMessageItem) => {
       if (item.optimistic) return null;
@@ -2642,7 +2662,9 @@ export function TaskChatThread(props: TaskChatThreadProps) {
       const asked = index > 0
         ? [...thread.slice(0, index)].reverse().find((entry): entry is TaskChatMessageItem => entry.kind === "message" && entry.author === "human")
         : undefined;
-      const onRetry = conversationMode && asked?.text.trim() ? () => sendChatMessage(asked.text) : undefined;
+      const onRetry = conversationMode && asked?.text.trim()
+        ? () => sendChatMessage(asked.text, { files: attachmentsRef.current.filter((file) => file.issueCommentId === asked.id) })
+        : undefined;
       return (
         <span className="tc-hover-actions">
         <TaskChatBubbleActions
