@@ -455,6 +455,16 @@ describe("approval routes idempotent retries", () => {
     expect(mockApprovalService.addComment).not.toHaveBeenCalled();
   });
 
+  it("refuses to open a budget stop by request, which could never be settled", async () => {
+    const app = await createApp();
+    const res = await request(app)
+      .post("/api/companies/company-1/approvals")
+      .send({ type: "budget_override_required", payload: { scopeType: "company" } });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toContain("A budget stop is opened by Automa");
+    expect(mockApprovalService.create).not.toHaveBeenCalled();
+  });
+
   it("refuses to approve, reject or send back a budget stop, which is settled from Costs", async () => {
     mockApprovalService.getById.mockResolvedValue({ id: "approval-b", companyId: "company-1", type: "budget_override_required", status: "pending" });
     const app = await createApp();

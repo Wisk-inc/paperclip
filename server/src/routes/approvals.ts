@@ -234,6 +234,12 @@ export function approvalRoutes(
   router.post("/companies/:companyId/approvals", validate(createApprovalSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    // A budget stop is opened by Automa when a budget is reached, with the
+    // incident it is settled through on Costs. One made here had none: it
+    // could never be approved, rejected or settled, and sat in the inbox.
+    if (req.body.type === "budget_override_required") {
+      throw unprocessable("A budget stop is opened by Automa when a budget is reached; it can't be requested.");
+    }
     if (!(await assertApprovalAccessAllowed(req, res, companyId))) return;
     if (!(await assertApprovalMutationAllowedByRunContext(req, res, companyId))) return;
     const rawIssueIds = req.body.issueIds;
