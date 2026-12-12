@@ -17,6 +17,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chatEndpoints, type Db } from "@paperclipai/db";
+import { inArray } from "drizzle-orm";
 import {
   derivePaperclipViteHmrPort,
   type DeploymentExposure,
@@ -276,6 +277,33 @@ export function shouldServeViteDevHtml(req: ExpressRequest): boolean {
   if (VITE_DEV_ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix)))
     return false;
   return req.accepts(["html"]) === "html";
+}
+
+/**
+ * What a start runs in the background besides the API and the board. In a
+ * safe start (see safe-mode.ts) message deliveries and plugins wait for a
+ * normal start: email and the chat lanes (deliveries, webhooks waiting to be
+ * handled) ran anyway, while only the agent scheduler was held. What arrives
+ * meanwhile stays queued.
+ */
+export function backgroundWorkFor(safeMode: boolean) {
+  return { emailDeliveries: !safeMode, chatLanes: !safeMode, plugins: !safeMode };
+}
+
+/** Chat apps that keep the chat lanes on their quick beat: set up, or being set up. */
+export const LIVE_CHAT_ENDPOINT_STATUSES = ["verifying", "active", "paused", "attention"] as const;
+
+/**
+ * Whether a chat app is live. A draft never finished, or one revoked or
+ * archived, counted too, and kept the lanes on the one-second beat for good.
+ */
+export async function hasLiveChatEndpoints(db: Db): Promise<boolean> {
+  const rows = await db
+    .select({ id: chatEndpoints.id })
+    .from(chatEndpoints)
+    .where(inArray(chatEndpoints.status, [...LIVE_CHAT_ENDPOINT_STATUSES]))
+    .limit(1);
+  return rows.length > 0;
 }
 
 export function shouldEnablePrivateHostnameGuard(opts: {
@@ -1221,7 +1249,8 @@ export async function createApp(
   if (opts.feedbackExportService) {
     void flushPendingFeedbackExports();
   }
-  emailChannels.start();
+  const background = backgroundWorkFor(Boolean(opts.safeMode));
+  if (background.emailDeliveries) emailChannels.start();
   const flushChatPublications = async () => {
     await chatChannels.schedulePendingPublications();
   };
@@ -1252,20 +1281,20 @@ export async function createApp(
   // The lanes run every second only while a chat app is connected; with none
   // they run on a slow beat (see chat-reconciliation-pacer.ts). A committed
   // publication still wakes its lanes at once through the signal above.
+  // Only a chat app that is set up or being set up counts: a draft never
+  // finished, or one revoked or archived, kept the lanes on the one-second
+  // beat for good.
   const chatReconciliationPacer = createChatReconciliationPacer({
-    hasEndpoints: async () =>
-      (await db.select({ id: chatEndpoints.id }).from(chatEndpoints).limit(1))
-        .length > 0,
+    hasEndpoints: () => hasLiveChatEndpoints(db),
     reconcile: () => chatReconciliation.reconcile(),
   });
-  let chatPublicationTimer: ReturnType<typeof setInterval> | null = setInterval(
-    () => {
-      chatReconciliationPacer.tick();
-    },
-    CHAT_PUBLICATION_FLUSH_INTERVAL_MS,
-  );
-  chatPublicationTimer.unref?.();
-  chatReconciliationPacer.tick();
+  let chatPublicationTimer: ReturnType<typeof setInterval> | null = background.chatLanes
+    ? setInterval(() => {
+        chatReconciliationPacer.tick();
+      }, CHAT_PUBLICATION_FLUSH_INTERVAL_MS)
+    : null;
+  chatPublicationTimer?.unref?.();
+  if (background.chatLanes) chatReconciliationPacer.tick();
   // Abandoned chunked-import spool sweep: hourly (plus once at startup),
   // deleting spool dirs whose transfer saw no activity for 24h and cancelling
   // their still-open ledger runs. Same setInterval + unref + shutdown-clear
@@ -1375,7 +1404,7 @@ export async function createApp(
     });
   // A safe start loads no plugins: each runs as its own process, and one may be
   // what stopped the last start. The next normal start loads them.
-  const bundledPluginsStartup = opts.safeMode ? Promise.resolve() : loadPluginsOnStartup();
+  const bundledPluginsStartup = background.plugins ? loadPluginsOnStartup() : Promise.resolve();
   app.locals.bundledPluginsStartup = bundledPluginsStartup;
   // The shutdown hook runs at most once. It caches the in-flight promise, so a
   // second caller (for example the `exit` handler) awaits the same completion

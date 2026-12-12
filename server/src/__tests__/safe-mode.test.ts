@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -119,6 +120,19 @@ describe("safe start settings", () => {
     const safe = loadConfig();
     expect(safe.safeMode).toBe(true);
     expect(safe.heartbeatSchedulerEnabled).toBe(false);
+  });
+
+  it("keeps message deliveries, the chat lanes and plugins for the normal start", async () => {
+    const { backgroundWorkFor } = await import("../app.js");
+    expect(backgroundWorkFor(true)).toEqual({ emailDeliveries: false, chatLanes: false, plugins: false });
+    expect(backgroundWorkFor(false)).toEqual({ emailDeliveries: true, chatLanes: true, plugins: true });
+    // And the server starts each of them only as that says.
+    const source = readFileSync(new URL("../app.ts", import.meta.url), "utf8");
+    expect(source).toContain("if (background.emailDeliveries) emailChannels.start();");
+    expect(source).toContain("let chatPublicationTimer: ReturnType<typeof setInterval> | null = background.chatLanes");
+    expect(source).toContain("if (background.chatLanes) chatReconciliationPacer.tick();");
+    expect(source).toContain("const bundledPluginsStartup = background.plugins ? loadPluginsOnStartup() : Promise.resolve();");
+    expect(source.match(/emailChannels\.start\(\)/g)).toHaveLength(1);
   });
 });
 

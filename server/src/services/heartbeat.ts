@@ -1,4 +1,5 @@
 import { applyWorkspaceRestoreFailure } from "@paperclipai/adapter-utils/workspace-restore-result";
+import { safeModeFromEnv } from "../safe-mode.js";
 import { AUTOMA_ABOUT_FOR_AGENTS, hasWorkspaceRestoreFailure } from "@paperclipai/shared";
 import { externalConversationStateSql, nonIdleSlackIssueCondition } from "./slack-conversation-state.js";
 import { settleSlackConversation } from "./slack-conversation-lifecycle.js";
@@ -9392,7 +9393,11 @@ export function resolveHeartbeatSchedulingSuppression(
 ): {
   suppressed: boolean;
   reason:
-    "worktree_instance" | "database_restore_in_progress" | "task_drain" | null;
+    | "worktree_instance"
+    | "database_restore_in_progress"
+    | "safe_mode"
+    | "task_drain"
+    | null;
 } {
   if (
     isTruthyRuntimeEnvValue(env.PAPERCLIP_IN_WORKTREE) &&
@@ -9405,6 +9410,12 @@ export function resolveHeartbeatSchedulingSuppression(
     isTruthyRuntimeEnvValue(env.PAPERCLIP_RESTORE_IN_PROGRESS)
   ) {
     return { suppressed: true, reason: "database_restore_in_progress" };
+  }
+  // Safe start: agents wait for a normal start. Only the index scheduler was
+  // held, so a route's own wake (a comment, an assignment) still started a
+  // run on a server started this way because it kept stopping.
+  if (safeModeFromEnv(env as NodeJS.ProcessEnv)) {
+    return { suppressed: true, reason: "safe_mode" };
   }
   if (readTaskDrain(new Date()) !== null) {
     return { suppressed: true, reason: "task_drain" };
@@ -26526,9 +26537,12 @@ export function heartbeatService(
     // here dropped the wake permanently — an accepted plan whose
     // continuation wake landed mid-drain left its issue in `todo` with no
     // run and no path until a person noticed.
+    // Safe start holds admission the same way: the wake names real work for
+    // the normal start that follows, so it stays queued.
     if (
       schedulingSuppression.suppressed &&
-      schedulingSuppression.reason !== "task_drain"
+      schedulingSuppression.reason !== "task_drain" &&
+      schedulingSuppression.reason !== "safe_mode"
     ) {
       await writeSkippedHeartbeatRequest("heartbeat.scheduling_suppressed", {
         reason: schedulingSuppression.reason,

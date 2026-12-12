@@ -29,6 +29,11 @@ describe("heartbeat scheduling suppression", () => {
     });
   });
 
+  it("holds agents in safe start (the server kept stopping, or the person asked)", () => {
+    expect(resolveHeartbeatSchedulingSuppression({ PAPERCLIP_SAFE_MODE: "1" })).toEqual({ suppressed: true, reason: "safe_mode" });
+    expect(resolveHeartbeatSchedulingSuppression({ PAPERCLIP_SAFE_MODE: "0" })).toEqual({ suppressed: false, reason: null });
+  });
+
   it("leaves normal live-plane runtimes unsuppressed", () => {
     expect(resolveHeartbeatSchedulingSuppression({})).toEqual({
       suppressed: false,

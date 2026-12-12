@@ -297,6 +297,43 @@ describeEmbeddedPostgres("heartbeat task-drain admission release", () => {
     expect(completedWakeup?.status).toBe("completed");
   }, 20_000);
 
+  it("keeps a wake that arrives in safe start queued, starts no run, and runs it after a normal start", async () => {
+    const { agentId, issueId } = await seedAgentAndIssue();
+    // Started safely (it kept stopping): a comment or an assignment still
+    // reached the routes' own wake path, which started the agent anyway.
+    const safe = heartbeatService(db, { runtimeEnv: { ...process.env, PAPERCLIP_SAFE_MODE: "1" } });
+    await safe.wakeup(agentId, {
+      source: "assignment",
+      triggerDetail: "system",
+      reason: "issue_assigned",
+      payload: { issueId },
+      contextSnapshot: { issueId, wakeReason: "issue_assigned" },
+      requestedByActorType: "system",
+      requestedByActorId: "issue_assignment",
+    });
+    await safe.resumeQueuedRuns();
+    await safe.drainActiveRunExecutions();
+    const wakeup = await db
+      .select({ status: agentWakeupRequests.status, payload: agentWakeupRequests.payload })
+      .from(agentWakeupRequests)
+      .then((rows) => rows[0] ?? null);
+    expect(wakeup?.status).toBe("queued");
+    expect(wakeup?.payload).not.toHaveProperty("heartbeatSkip");
+    const held = await db.select({ id: heartbeatRuns.id, status: heartbeatRuns.status }).from(heartbeatRuns);
+    expect(held.map((run) => run.status)).toEqual(["queued"]);
+
+    // The normal start that follows runs it.
+    const normal = heartbeatService(db, { runtimeEnv: { ...process.env, PAPERCLIP_SAFE_MODE: "" } });
+    await normal.resumeQueuedRuns();
+    await normal.drainActiveRunExecutions();
+    const finished = await db
+      .select({ status: heartbeatRuns.status })
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, held[0]!.id))
+      .then((rows) => rows[0] ?? null);
+    expect(finished?.status).toBe("succeeded");
+  }, 20_000);
+
   // Inject one rollback only after the test starts task drain. Admission also
   // uses transactions, so transaction call numbers do not identify release.
   function withFailingTransactionalUpdate(realDb: typeof db, failingTable: unknown, armed: () => boolean) {
