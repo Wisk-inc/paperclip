@@ -30,6 +30,11 @@ export interface OpenTunnel {
  * Opens a Cloudflare quick tunnel to `http://127.0.0.1:<port>` and resolves
  * with its public https://….trycloudflare.com link. Only that port is
  * exposed, never Automa itself.
+ *
+ * The app is told it is asked for at `127.0.0.1:<port>`, as through the
+ * preview: dev servers refuse a host they don't know (Vite: "Blocked
+ * request. This host is not allowed", and webpack, Angular and Django the
+ * same), so every visitor of the public link got that refusal.
  */
 export function openQuickTunnel(port: number, onExit: (detail: string) => void): Promise<OpenTunnel> {
   const binary = cloudflaredPath();
@@ -37,7 +42,8 @@ export function openQuickTunnel(port: number, onExit: (detail: string) => void):
     return Promise.reject(new Error("cloudflared is not installed on this device. Install it to get a public link."));
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], {
+    const origin = `127.0.0.1:${port}`;
+    const child = spawn(binary, ["tunnel", "--no-autoupdate", "--url", `http://${origin}`, "--http-host-header", origin], {
       env: studioChildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
