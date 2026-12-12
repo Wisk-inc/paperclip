@@ -46,6 +46,13 @@ describe("redactSensitive", () => {
     }
   });
 
+  // Logged with failed requests in production, they let whoever reads the log join an
+  // organization, a Studio project, or receive a member's notifications.
+  it("redacts invite, push and Studio guest tokens", () => {
+    const out = redactSensitive({ inviteToken: "a", invite_token: "b", pushToken: "c", push_token: "d", guestToken: "e", name: "Pixel 8" }) as Record<string, string>;
+    expect(out).toEqual({ inviteToken: "[REDACTED]", invite_token: "[REDACTED]", pushToken: "[REDACTED]", push_token: "[REDACTED]", guestToken: "[REDACTED]", name: "Pixel 8" });
+  });
+
   it("drops provider credential envelopes and redacts provider keys outside them", () => {
     const out = redactSensitive({
       credentials: {

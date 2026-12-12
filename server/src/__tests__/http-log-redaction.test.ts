@@ -363,6 +363,8 @@ describe("HTTP logger redaction", () => {
               "set-cookie": "proxy-secret",
               "x-telegram-bot-api-secret-token":
                 "telegram-webhook-canary-534c28",
+              "x-studio-guest": "studio-guest-canary-81f2",
+              "x-automa-invite-token": "invite-token-canary-07ad",
             },
           },
           (res) => {
@@ -383,7 +385,7 @@ describe("HTTP logger redaction", () => {
 
     const output = chunks.join("");
     expect(output).not.toMatch(
-      /auth-secret|request-secret|proxy-secret|response-secret|telegram-webhook-canary-534c28/,
+      /auth-secret|request-secret|proxy-secret|response-secret|telegram-webhook-canary-534c28|studio-guest-canary-81f2|invite-token-canary-07ad/,
     );
 
     const log = JSON.parse(output.trim()) as {

@@ -68,6 +68,15 @@ const SENSITIVE_KEYS = new Set<string>([
   "webhook_secret",
   "webhooksecret",
   "paperclip_capability",
+  // An invite's token signs a person up into an organization; a device's push
+  // token says where that person's notifications go; a Studio guest token is a
+  // collaborator's way into a project.
+  "invitetoken",
+  "invite_token",
+  "pushtoken",
+  "push_token",
+  "guesttoken",
+  "guest_token",
   // The Claude setup-token login fields. `browserCode` carries the one-time
   // sign-in code and `authorization_code` carries the OAuth code; neither may
   // reach a log line.

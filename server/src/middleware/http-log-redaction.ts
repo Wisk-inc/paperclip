@@ -15,6 +15,10 @@ export const HTTP_LOG_REDACT_PATHS = [
   // Telegram's optional webhook verification header is a reusable bearer
   // secret sent on every provider callback.
   'req.headers["x-telegram-bot-api-secret-token"]',
+  // A Studio collaborator's token (it is their way into the project) and an
+  // invite's token (it signs a person up into an organization).
+  'req.headers["x-studio-guest"]',
+  'req.headers["x-automa-invite-token"]',
   // The structured failure logger adds a sanitized request-body copy under
   // `reqBody`. Keep the standard connector credential envelope covered again
   // at the final serialization boundary in case a future custom serializer
