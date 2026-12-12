@@ -20,9 +20,9 @@
  *   node ui/scripts/extract-ui-strings.mjs           # write the list
  *   node ui/scripts/extract-ui-strings.mjs --check   # fail when it is out of date
  */
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAst } from "vite";
 
 const uiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -342,7 +342,21 @@ ${strings.map((text) => `  ${JSON.stringify(text)},`).join("\n")}
 `;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/**
+ * Whether this file is the script node was asked to run. Compared as URLs of
+ * the real path: `file://${process.argv[1]}` never matched a path with a space,
+ * a non-ASCII letter or a symlink in it (import.meta.url is encoded and
+ * resolved), and the script then did nothing and exited 0.
+ */
+function runAsScript() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (runAsScript()) {
   const strings = extractAll();
   const content = render(strings);
   if (process.argv.includes("--check")) {

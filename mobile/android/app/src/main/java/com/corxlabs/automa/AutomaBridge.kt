@@ -642,7 +642,8 @@ class AutomaBridge(
     @JavascriptInterface
     fun safeStartAutomaInTermux(key: String?, callId: String) {
         if (!onConnectPage(key)) return resolve(callId, error("Not available on this page"))
-        activity.runOnUiThread { activity.runInTermux(MainActivity.TermuxTask.SAFE_START) { reply -> resolve(callId, reply.toString()) } }
+        // A tap: Termux is asked even if it refused before (the person may have fixed its setting since).
+        activity.runOnUiThread { activity.runInTermux(MainActivity.TermuxTask.SAFE_START, force = true) { reply -> resolve(callId, reply.toString()) } }
     }
 
     /**
@@ -656,7 +657,7 @@ class AutomaBridge(
     fun runTroubleshooter(key: String?, callId: String) {
         val phoneBoard = onServerPage(key) && config.serverUrl?.let { ServerConfig.isLoopback(it) } == true
         if (!onConnectPage(key) && !phoneBoard) return resolve(callId, error("Not available on this page"))
-        activity.runOnUiThread { activity.runInTermux(MainActivity.TermuxTask.TROUBLESHOOT) { reply -> resolve(callId, reply.toString()) } }
+        activity.runOnUiThread { activity.runInTermux(MainActivity.TermuxTask.TROUBLESHOOT, force = true) { reply -> resolve(callId, reply.toString()) } }
     }
 
     /** Whether the troubleshooter can run from this page (see [runTroubleshooter]). */

@@ -339,9 +339,12 @@ html[dir="rtl"] b, html[dir="rtl"] strong, html[dir="rtl"] em { unicode-bidi: is
   .wait-bar span::after, .wait-steps li[data-state="active"]::before { animation: none; }
 }
 
-/* While the connect screen's words are swapped into the person's language (i18n.js): a few milliseconds. */
+/* While the connect screen's words are swapped into the person's language (i18n.js): a few milliseconds.
+   See-through, not visibility:hidden, which kept the address field from taking focus (no cursor, no
+   keyboard on a first run in any language but English); taps wait until the words are in. */
 .i18n-pending body {
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 /* Japanese headings break between phrases, not inside a word (WebView/Chrome 119+; ignored before). */
 html:lang(ja) h1, html:lang(ja) h2 { word-break: auto-phrase; }

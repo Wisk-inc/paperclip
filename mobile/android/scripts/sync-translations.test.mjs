@@ -381,3 +381,20 @@ test("the connect screen follows the board's choice, else the phone's languages"
   // A value the app should never send is ignored.
   assert.deepEqual(connectLanguage({ languages: ["it-IT"], saved: "klingon" }), { lang: "it", dir: "ltr" });
 });
+
+test("runs from a folder whose path has a space, a non-ASCII letter and a link in it", async () => {
+  // `file://${process.argv[1]}` never matched such a path: the script did nothing and exited 0.
+  const { mkdtempSync, symlinkSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const holder = mkdtempSync(path.join(tmpdir(), "sync translations "));
+  try {
+    const linked = path.join(holder, "repo ünï");
+    symlinkSync(path.resolve(ANDROID_ROOT, "../.."), linked);
+    const out = execFileSync(process.execPath, [path.join(linked, "mobile/android/scripts/sync-translations.mjs"), "--check"], { encoding: "utf8" });
+    assert.match(out, /App translations up to date/);
+  } finally {
+    rmSync(holder, { recursive: true, force: true });
+  }
+});
+

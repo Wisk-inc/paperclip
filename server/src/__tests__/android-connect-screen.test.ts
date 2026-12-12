@@ -561,6 +561,25 @@ describe("the connect screen waiting for Automa on this phone", () => {
       expect(page.text("error") + page.text("wait-help")).toMatch(/stopped answering while it was starting up|Android may have closed Termux/);
     });
 
+    it("leaves the first step open when Termux could not start Automa, and says when a Safe start is not confirmed yet", async () => {
+      const notSetUp = load(() => SILENT, { startedByRequest: false }, {}, {
+        start: () => ({ ok: false, reason: "not_set_up", error: "Automa isn't set up in Termux yet. Follow \"Run Automa on this phone\" below." }),
+      });
+      await tries(2);
+      expect(notSetUp.stepState("termux")).toBe("active");
+      expect(notSetUp.text("wait-status")).toBe("Waiting for Automa to answer. Start it in Termux if it isn't running.");
+
+      const pending = load(quietThenReady(), {}, { safeStart: { ok: true, pending: true } });
+      await vi.advanceTimersByTimeAsync(20);
+      await tries(3);
+      await vi.advanceTimersByTimeAsync(20);
+      pending.click("phone-safe");
+      await vi.advanceTimersByTimeAsync(20);
+      expect(pending.text("wait-status")).toBe("Asked Termux to start Automa. Waiting for it to answer…");
+      // Not on to "Automa answers" while Termux has not confirmed.
+      expect(pending.stepState("answer")).toBe("todo");
+    });
+
     it("keeps Troubleshoot off while a Safe start runs, as Safe start is off while Troubleshoot runs", async () => {
       // Termux takes a while to stop Automa and start it in safe mode.
       const page = load(quietThenReady(), {}, { safeStartMs: 5_000 });

@@ -1,8 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(packageRoot, "../..");
@@ -206,7 +206,21 @@ export async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/**
+ * Whether this file is the script node was asked to run. Compared as URLs of
+ * the real path: `file://${process.argv[1]}` never matched a path with a space,
+ * a non-ASCII letter or a symlink in it (import.meta.url is encoded and
+ * resolved), and the script then did nothing and exited 0.
+ */
+function runAsScript() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (runAsScript()) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

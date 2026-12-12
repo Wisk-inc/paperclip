@@ -9,9 +9,9 @@
  *   - app/src/main/res/values[-<qualifier>]/startup_steps.xml: the startup steps.
  * `--check` fails when a written file is out of date (CI).
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ANDROID_ROOT = path.resolve(here, "..");
@@ -210,7 +210,21 @@ export function strays() {
   return found;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/**
+ * Whether this file is the script node was asked to run. Compared as URLs of
+ * the real path: `file://${process.argv[1]}` never matched a path with a space,
+ * a non-ASCII letter or a symlink in it (import.meta.url is encoded and
+ * resolved), and the script then did nothing and exited 0.
+ */
+function runAsScript() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (runAsScript()) {
   const check = process.argv.includes("--check");
   const stale = [];
   for (const { file, content } of outputs()) {

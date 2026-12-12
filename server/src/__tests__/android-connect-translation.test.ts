@@ -133,6 +133,16 @@ describe("the connect screen's words", () => {
   });
 });
 
+describe("the connect screen while its words are swapped in", () => {
+  it("stays able to take focus (see-through, not hidden), so the address field gets its cursor and keyboard", () => {
+    const css = fs.readFileSync(path.join(CONNECT, "connect.css"), "utf8");
+    const pending = /\.i18n-pending body\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(pending).toContain("opacity: 0");
+    // visibility:hidden (and display:none) keep a field from taking focus in a browser.
+    expect(pending).not.toMatch(/visibility\s*:\s*hidden|display\s*:\s*none/);
+  });
+});
+
 describe("the connect screen in another language", () => {
   beforeEach(() => {
     vi.useFakeTimers();

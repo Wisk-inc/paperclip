@@ -437,12 +437,15 @@
         setStep("answer", "Termux started Automa. Waiting for it to answer…");
       } else if (reply && reply.reason === "not_allowed") {
         showAllowFix(reply.fix);
-        setStep("answer", "Waiting for Automa. Fix the Termux setting below, or run automa run in Termux.");
+        // Termux did not start it: the first step stays open (it used to be ticked).
+        termuxUnconfirmed = true;
+        setStep("termux", "Waiting for Automa. Fix the Termux setting below, or run automa run in Termux.", true);
       } else {
         var reason = reply && reply.reason;
         setHelp((reply && reply.error) || "Termux didn't start Automa.", reason !== "not_set_up" && reason !== "not_installed");
         if (reason === "not_set_up" || reason === "not_installed") openThisPhone();
-        setStep("answer", "Waiting for Automa to answer. Start it in Termux if it isn't running.");
+        termuxUnconfirmed = true;
+        setStep("termux", "Waiting for Automa to answer. Start it in Termux if it isn't running.", true);
       }
       then();
     }));
@@ -799,7 +802,12 @@
       phoneSafe.disabled = false;
       phoneTroubleshoot.disabled = false;
       toolQuietUntil = Date.now() + TOOL_QUIET_MS;
-      if (reply && reply.ok !== false) {
+      if (reply && reply.ok !== false && reply.pending) {
+        // Termux has not said it did: not "starting in safe mode" yet.
+        termuxUnconfirmed = true;
+        setStep("termux", "Asked Termux to start Automa. Waiting for it to answer…", true);
+      } else if (reply && reply.ok !== false) {
+        termuxUnconfirmed = false;
         setStep("answer", "Automa is starting in safe mode. Waiting for it to answer…", true);
       } else if (reply && reply.reason === "not_allowed") {
         showAllowFix(reply.fix);

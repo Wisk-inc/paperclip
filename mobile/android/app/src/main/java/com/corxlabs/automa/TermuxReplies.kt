@@ -38,3 +38,20 @@ internal object TermuxReplies {
         }
     }
 }
+
+/**
+ * Whether Termux refuses other apps' commands (allow-external-apps off), as
+ * the app remembers it: while it does, the app's own background starts don't
+ * ask again (that only makes Termux show its error report). Remembered on a
+ * refusal; forgotten as soon as Termux answers anything else, since it then
+ * took the command. No answer yet, or Android not letting the request through,
+ * says nothing either way. (Only a person's Try again, Safe start or
+ * Troubleshoot asks while it is remembered.)
+ */
+internal object TermuxRefusal {
+    fun after(remembered: Boolean, reason: String?, fromTermux: Boolean): Boolean = when {
+        reason == "not_allowed" -> true
+        fromTermux -> false
+        else -> remembered
+    }
+}

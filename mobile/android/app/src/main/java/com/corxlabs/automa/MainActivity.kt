@@ -1665,10 +1665,8 @@ class MainActivity : ComponentActivity() {
             if (!finished) {
                 finished = true
                 runCatching { unregisterReceiver(receiver) }
-                when {
-                    reply.optString("reason") == "not_allowed" -> setTermuxRefusedExternalApps(true)
-                    reply.optBoolean("ok") && !reply.optBoolean("pending") -> setTermuxRefusedExternalApps(false)
-                }
+                setTermuxRefusedExternalApps(TermuxRefusal.after(termuxRefusedExternalApps(), reply.optString("reason"), reply.optBoolean("fromTermux")))
+                reply.remove("fromTermux")
                 done(reply)
             }
         }
@@ -1683,25 +1681,7 @@ class MainActivity : ComponentActivity() {
                 val stderr = result?.getString("stderr")?.trim().orEmpty()
                 val exitCode = result?.getInt("exitCode", 0) ?: 0
                 finish(
-                    when {
-                        err != TERMUX_ERRNO_SUCCESS || errmsg.isNotEmpty() -> explainTermuxError(errmsg)
-                        // A Termux server from before 1.9.12 hands these to the server's
-                        // own command line, which does not know them.
-                        task != TermuxTask.START && Regex("unknown command|unknown option", RegexOption.IGNORE_CASE)
-                            .containsMatchIn("$stdout\n$stderr") -> termuxFailure(
-                            "old_server",
-                            "Automa in Termux is older than this app. In the setup screen tap Send to Termux, then run automa update in Termux.",
-                        )
-                        // Whatever it ends with, its line is the answer (an older Automa's `status` ends with 1 while starting).
-                        task == TermuxTask.STATUS -> JSONObject().put("ok", true).put("output", stdout)
-                        // The troubleshooter ends with 1 when it found problems: its report is the answer.
-                        task == TermuxTask.TROUBLESHOOT && stdout.isNotEmpty() -> JSONObject()
-                            .put("ok", true)
-                            .put("output", listOf(stdout, stderr).filter { it.isNotEmpty() }.joinToString("\n"))
-                            .put("problems", exitCode != 0)
-                        exitCode != 0 -> explainTermuxError(stderr.ifEmpty { stdout })
-                        else -> JSONObject().put("ok", true).put("output", stdout)
-                    },
+                    answerOf(task, err, errmsg, stdout, stderr, exitCode).put("fromTermux", true),
                 )
             }
         }
@@ -1722,6 +1702,27 @@ class MainActivity : ComponentActivity() {
         } catch (error: Exception) {
             finish(termuxFailure("blocked", "Android did not let Automa reach Termux. Open Termux and run: automa run"))
         }
+    }
+
+    /** What Termux's answer to [task] says, for the page. */
+    private fun answerOf(task: TermuxTask, err: Int, errmsg: String, stdout: String, stderr: String, exitCode: Int): JSONObject = when {
+        err != TERMUX_ERRNO_SUCCESS || errmsg.isNotEmpty() -> explainTermuxError(errmsg)
+        // A Termux server from before 1.9.12 hands these to the server's
+        // own command line, which does not know them.
+        task != TermuxTask.START && Regex("unknown command|unknown option", RegexOption.IGNORE_CASE)
+            .containsMatchIn("$stdout\n$stderr") -> termuxFailure(
+            "old_server",
+            "Automa in Termux is older than this app. In the setup screen tap Send to Termux, then run automa update in Termux.",
+        )
+        // Whatever it ends with, its line is the answer (an older Automa's `status` ends with 1 while starting).
+        task == TermuxTask.STATUS -> JSONObject().put("ok", true).put("output", stdout)
+        // The troubleshooter ends with 1 when it found problems: its report is the answer.
+        task == TermuxTask.TROUBLESHOOT && stdout.isNotEmpty() -> JSONObject()
+            .put("ok", true)
+            .put("output", listOf(stdout, stderr).filter { it.isNotEmpty() }.joinToString("\n"))
+            .put("problems", exitCode != 0)
+        exitCode != 0 -> explainTermuxError(stderr.ifEmpty { stdout })
+        else -> JSONObject().put("ok", true).put("output", stdout)
     }
 
     /** What Termux's refusal means, and what fixes it, in one sentence. */

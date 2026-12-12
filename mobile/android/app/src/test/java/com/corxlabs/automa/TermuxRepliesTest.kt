@@ -1,6 +1,7 @@
 package com.corxlabs.automa
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
@@ -53,5 +54,17 @@ class TermuxRepliesTest {
         assertTrue(before.action != after.action)
         assertTrue(after.action.startsWith("com.corxlabs.automa.TERMUX_RESULT."))
         assertTrue(after.action.endsWith(".${after.code}"))
+    }
+
+    @Test
+    fun aRefusalIsForgottenAsSoonAsTermuxTakesACommand() {
+        assertTrue(TermuxRefusal.after(remembered = false, reason = "not_allowed", fromTermux = true))
+        // The command ran (even if it failed): Termux takes commands now.
+        assertFalse(TermuxRefusal.after(remembered = true, reason = "not_set_up", fromTermux = true))
+        assertFalse(TermuxRefusal.after(remembered = true, reason = "", fromTermux = true))
+        // No answer yet, or Android blocked the request: nothing learned either way.
+        assertTrue(TermuxRefusal.after(remembered = true, reason = "", fromTermux = false))
+        assertTrue(TermuxRefusal.after(remembered = true, reason = "blocked", fromTermux = false))
+        assertFalse(TermuxRefusal.after(remembered = false, reason = "blocked", fromTermux = false))
     }
 }
