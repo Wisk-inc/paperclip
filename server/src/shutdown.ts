@@ -238,15 +238,21 @@ export async function loadWithoutCoordinatedShutdownSignalHooks<T>(
   return loaded;
 }
 
+/** How long a stop waits for scheduler work already under way. */
+export const SCHEDULER_IDLE_WAIT_MS = 5_000;
+
 export async function coordinateHeartbeatSchedulerShutdown<
   TPreparation extends HotRestartShutdownPreparation,
 >(input: {
   signal: "SIGINT" | "SIGTERM";
   prepareHotRestartShutdown: ((signal: "SIGINT" | "SIGTERM") => Promise<TPreparation>) | null;
   waitForHeartbeatSchedulerIdle: () => Promise<void>;
+  /** The longest wait for scheduler work already under way (default 5 s). */
+  idleWaitMs?: number;
 }): Promise<{
   hotRestart: TPreparation | null;
   preparationError: unknown;
+  /** False when scheduler work was still under way at the limit, and the stop went on without it. */
   waitedForSchedulerIdle: boolean;
 }> {
   let hotRestart: TPreparation | null = null;
@@ -256,7 +262,18 @@ export async function coordinateHeartbeatSchedulerShutdown<
   // Quiesce any callback that was already in flight before querying running
   // rows for the shutdown snapshot, otherwise a late queue claim can create a
   // run that is absent from both the snapshot and the selective drain set.
-  await input.waitForHeartbeatSchedulerIdle();
+  // The wait has a limit: a sweep stuck on the network held the whole stop,
+  // and the launcher killed the server outright at 15 seconds, before runs
+  // were drained or the database closed. A run claimed after the limit is
+  // found by the next start's recovery.
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const idle = await Promise.race([
+    input.waitForHeartbeatSchedulerIdle().then(() => true),
+    new Promise<false>((resolve) => {
+      limit = setTimeout(() => resolve(false), input.idleWaitMs ?? SCHEDULER_IDLE_WAIT_MS);
+      limit.unref?.();
+    }),
+  ]).finally(() => clearTimeout(limit));
 
   if (input.prepareHotRestartShutdown) {
     try {
@@ -269,6 +286,6 @@ export async function coordinateHeartbeatSchedulerShutdown<
   return {
     hotRestart,
     preparationError,
-    waitedForSchedulerIdle: true,
+    waitedForSchedulerIdle: idle,
   };
 }

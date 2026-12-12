@@ -89,6 +89,18 @@ describe("hot-restart path compatibility", () => {
     ).not.toBeNull();
   });
 
+  it("reads a phone's process start time the same way (Node on Android says \"android\")", async () => {
+    await expect(
+      readProcessStartedAt(321, {
+        platform: "android",
+        stat: async (target) => {
+          expect(target).toBe("/proc/321");
+          return { ctimeMs: Date.parse("2026-08-01T02:00:00.000Z") };
+        },
+      }),
+    ).resolves.toBe("2026-08-01T02:00:00.000Z");
+  });
+
   it("reads Linux process start time from proc metadata", async () => {
     await expect(
       readProcessStartedAt(123, {

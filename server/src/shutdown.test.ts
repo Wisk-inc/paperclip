@@ -400,6 +400,23 @@ describe("loadWithoutCoordinatedShutdownSignalHooks", () => {
 });
 
 describe("coordinateHeartbeatSchedulerShutdown", () => {
+  it("stops waiting for scheduler work at the limit, says so, and goes on with the stop", async () => {
+    const started = Date.now();
+    const result = await coordinateHeartbeatSchedulerShutdown({
+      signal: "SIGTERM",
+      prepareHotRestartShutdown: vi.fn(async () => ({ mode: "not_requested" as const, skipDrain: false })),
+      // A sweep stuck on the network: it never finishes.
+      waitForHeartbeatSchedulerIdle: () => new Promise<void>(() => undefined),
+      idleWaitMs: 100,
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result).toEqual({
+      hotRestart: { mode: "not_requested", skipDrain: false },
+      preparationError: null,
+      waitedForSchedulerIdle: false,
+    });
+  });
+
   it("quiesces active scheduler work before capturing a hot-restart snapshot", async () => {
     let snapshotCaptured = false;
     let releaseScheduler!: () => void;

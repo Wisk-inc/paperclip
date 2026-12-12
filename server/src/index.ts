@@ -2144,6 +2144,12 @@ async function startServerWithDatabaseTeardown(
       prepareHotRestartShutdown,
       waitForHeartbeatSchedulerIdle,
     });
+    if (!heartbeatShutdown.waitedForSchedulerIdle) {
+      logger.warn(
+        { signal, inFlight: heartbeatSchedulerInFlight.size },
+        "scheduler work was still running after 5 seconds; stopping without waiting for it",
+      );
+    }
     const skipHeartbeatDrain = heartbeatShutdown.hotRestart?.skipDrain === true;
     const selectiveDrainRunIds = heartbeatShutdown.hotRestart?.drainRunIds ?? null;
     if (skipHeartbeatDrain) {

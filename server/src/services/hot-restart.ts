@@ -188,7 +188,8 @@ export async function readProcessStartedAt(
   const stat = options.stat ?? fs.stat;
   const runCommand = options.runCommand ?? runProcessCommand;
 
-  if (platform === "linux") {
+  // Android (Automa on a phone, where Node says "android") has the same /proc.
+  if (platform === "linux" || platform === "android") {
     const processStat = await stat(`/proc/${pid}`);
     return new Date(processStat.ctimeMs).toISOString();
   }

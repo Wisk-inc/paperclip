@@ -8857,16 +8857,20 @@ export function buildPaperclipTaskMarkdown(input: {
 // A positive liveness check means some process currently owns the PID.
 // On Linux, PIDs can be recycled, so this is a best-effort signal rather
 // than proof that the original child is still alive.
-function isProcessAlive(pid: number | null | undefined) {
+/**
+ * Whether the process a run recorded is still there. Every recorded process
+ * was started by this server, as its own user: a process the server may not
+ * signal (EPERM) is someone else's that got the same number since. That was
+ * counted as alive, and on a phone, where process numbers are few and every
+ * app runs as its own user, a reused number kept a finished run "running".
+ */
+export function isProcessAlive(pid: number | null | undefined) {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0)
     return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "EPERM") return true;
-    if (code === "ESRCH") return false;
+  } catch {
     return false;
   }
 }
