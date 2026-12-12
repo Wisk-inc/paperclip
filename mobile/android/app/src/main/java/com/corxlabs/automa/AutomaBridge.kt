@@ -62,7 +62,14 @@ class AutomaBridge(
     private fun keyOk(key: String?): Boolean =
         key != null && MessageDigest.isEqual(key.toByteArray(Charsets.UTF_8), pageKey.toByteArray(Charsets.UTF_8))
 
-    private fun onServerPage(key: String?): Boolean = keyOk(key) && pageOrigin != null && pageOrigin == config.serverOrigin()
+    /**
+     * The page now shown proved itself for this load, when it is at a keyed
+     * address on this phone (see [PageTrust]); device methods wait for that.
+     */
+    val pageTrust = PageTrust()
+
+    private fun onServerPage(key: String?): Boolean =
+        keyOk(key) && pageOrigin != null && pageOrigin == config.serverOrigin() && pageTrust.await()
     private fun onConnectPage(key: String?): Boolean = keyOk(key) && pageOrigin == MainActivity.ASSETS_ORIGIN
     private fun onAppPage(key: String?): Boolean = onServerPage(key) || onConnectPage(key)
 
@@ -412,8 +419,10 @@ class AutomaBridge(
                         .put("url", it.url)
                         .put("withKey", it.secret != null)
                         // The server this phone already uses: no tap needed, the
-                        // page waits for it and opens Automa by itself.
-                        .put("autoStart", it.url == config.serverUrl)
+                        // page waits for it and opens Automa by itself; unless the
+                        // request brings another key than the one the app keeps,
+                        // which is taken only with a tap.
+                        .put("autoStart", it.url == config.serverUrl && keepsKey(it))
                 } ?: JSONObject.NULL,
             )
             .put("waitFor", if (activity.waitingForServer) config.serverUrl ?: JSONObject.NULL else JSONObject.NULL)
@@ -421,6 +430,12 @@ class AutomaBridge(
             // sends one): the wait leaves starting it to Termux, instead of starting a second one.
             .put("startedByRequest", activity.connectRequestedRecently())
             .toString()
+    }
+
+    /** Whether a connect request leaves the key the app keeps for its server as it is. */
+    private fun keepsKey(request: ServerConfig.PendingConnect): Boolean {
+        val origin = ServerConfig.originOf(Uri.parse(request.url)) ?: return false
+        return KeyHandover.keepsKey(request.secret, config.secretFor(origin))
     }
 
     /**
@@ -466,10 +481,18 @@ class AutomaBridge(
             // A fresh install opens on setup: say so on the success screen.
             val origin = ServerConfig.originOf(Uri.parse(reachedUrl))
             val pending = config.pendingConnect?.takeIf { ServerConfig.originOf(Uri.parse(it.url)) == origin }?.secret
-            // A typed key is the only one tried; otherwise the key Termux handed
-            // over, then the one the app already keeps.
-            val candidates = if (appKey != null) listOf(appKey) else listOfNotNull(pending, origin?.let(config::secretFor)).distinct()
+            // A typed key is the only one tried; otherwise the key the app already
+            // keeps first, then the one handed over (a server that proves the kept
+            // key is the one this phone uses, whatever another app sent).
+            val stored = origin?.let(config::secretFor)
+            val candidates = KeyHandover.connectCandidates(typed = appKey, kept = stored, handedOver = pending)
             var keyForServer: String? = null
+            // An Automa here proved it holds this app's key before: one that now
+            // says it needs none is another program on its port, not a server to open.
+            if (origin != null && KeyHandover.refuseUnlocked(health.locked, appKey, stored, config.hasProven(origin))) {
+                resolve(callId, error(MainActivity.unlockedImpostorMessage(reachedUrl)))
+                return@execute
+            }
             if (health.locked) {
                 // A locked Automa with no key here would show "Connected", then bounce
                 // straight back from the board: say what to do before that.
@@ -521,7 +544,10 @@ class AutomaBridge(
                     .toString(),
             )
             // The page shows its success screen first (see connect.js showConnected).
-            activity.runOnUiThread { activity.finishConnect(reachedUrl, appKey, MainActivity.CONNECTED_SCREEN_MS) }
+            // The key kept is the one the server proved (or the typed one): never a
+            // handed-over key that nothing checked (an Automa that needs no key never
+            // proves one, and keeping it would replace the key that works).
+            activity.runOnUiThread { activity.finishConnect(reachedUrl, keyForServer, MainActivity.CONNECTED_SCREEN_MS) }
         }
     }
 

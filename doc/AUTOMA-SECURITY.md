@@ -56,6 +56,18 @@ board repeats the refused request (`ui/src/lib/automa-key-recovery.ts`). The
 CLI and scripts still send the key itself as a bearer; they never run in the
 app's WebView.
 
+**What if that program pretends to be Automa?** It can claim to need no key,
+or send the app a connect request (as Termux's launcher does) with a key it
+made up, which it can then "prove". So (`KeyHandover.kt`, `PageTrust.kt`):
+an address whose Automa once proved it holds the app's key is never opened
+unlocked (the connect screen says so, and names Forget for a deliberate
+switch, such as a computer linked over ADB); a key another app sends never
+replaces the key the app keeps without a tap, and the kept key is always
+tried first; and at a keyed address on the phone every page load proves the
+server again before the page may use the phone's device methods (shared
+folder, shares, notifications, downloads, Google sign-in), which wait for
+that proof and refuse when it fails.
+
 **What if an agent on the phone reads the app key?** Everything Termux runs
 (the server, the database, and every command an agent runs) runs as one
 Android user, and Android puts no wall between one app's processes. So a

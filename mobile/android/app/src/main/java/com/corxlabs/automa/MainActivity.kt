@@ -186,6 +186,23 @@ class MainActivity : ComponentActivity() {
          * The server at [url] didn't prove it holds the app key (a wrong key,
          * or another program on its port), so the key was not sent.
          */
+        /**
+         * Something at [url] answered that it needs no key, where an Automa
+         * that proved it holds this app's key answered before. Automa on this
+         * phone is always locked, so this is another program on its port
+         * (any app can listen there while Automa is stopped): the app neither
+         * opens its page nor gives it anything. The words stay clear of the
+         * connect screen's "keep waiting" phrases (connect.js), so it says
+         * this instead of waiting on.
+         */
+        fun unlockedImpostorMessage(url: String): String {
+            val uri = Uri.parse(url)
+            val address = if (uri.port != -1) "${uri.host}:${uri.port}" else uri.host ?: url
+            return "Something at $address answers without Automa's lock. Automa on this phone always has one, so the app " +
+                "did not open it or give it its key. Start Automa in Termux (automa run); if another app holds this port, close it first. " +
+                "To use a different Automa at this address on purpose (a computer linked over ADB), tap Forget next to it under Recent, then connect again."
+        }
+
         fun unprovenServerMessage(url: String): String {
             val uri = Uri.parse(url)
             val address = if (uri.port != -1) "${uri.host}:${uri.port}" else uri.host ?: url
@@ -690,30 +707,44 @@ class MainActivity : ComponentActivity() {
             return loadServer()
         }
         config.pendingConnect = ServerConfig.PendingConnect(url, appKey)
-        if (knownServer && appKey != null && origin != null) {
-            // A new key for the server this phone already uses (Termux reinstalled,
-            // or the key never reached the app): taken as soon as Automa accepts
-            // it, with no tap. Not up yet: the connect screen waits for it and
-            // opens Automa by itself, keeping the key for when it answers.
+        val stored = origin?.let(config::secretFor)
+        val handover = appKey?.let { KeyHandover.request(it, stored) }
+        if (knownServer && origin != null && handover == KeyHandover.Request.TAKE_WHEN_PROVEN) {
+            // The server this phone already uses, and the app has no key for it
+            // yet (the key never reached the app): taken as soon as Automa
+            // accepts it, with no tap. Not up yet: the connect screen waits for
+            // it and opens Automa by itself, keeping the key for when it answers.
+            val key = appKey!!
             executor.execute {
                 // Checked by the server's proof: the key goes only to a server that holds it.
-                val accepted = config.keyWorks(url, appKey)
-                // Not taken while Automa is up and the key the app has still
-                // works: the request was stray or forged (any app can send
-                // one), and the person stays on the board.
-                val storedWorks = !accepted && config.secretFor(origin)?.let { config.keyWorks(url, it) } == true
+                val accepted = config.keyWorks(url, key)
                 runOnUiThread {
-                    when {
-                        accepted -> {
-                            config.rememberSecret(origin, appKey)
-                            config.pendingConnect = null
-                            loadServer()
-                        }
-                        storedWorks -> {
-                            config.pendingConnect = null
-                            loadServer()
-                        }
-                        else -> showConnect(null, wait = true)
+                    if (accepted) {
+                        config.rememberSecret(origin, key)
+                        config.pendingConnect = null
+                        loadServer()
+                    } else {
+                        showConnect(null, wait = true)
+                    }
+                }
+            }
+            return
+        }
+        if (knownServer && origin != null && stored != null && handover == KeyHandover.Request.ASK_UNLESS_KEPT_KEY_WORKS) {
+            // Another key than the one the app keeps. Any app can send this, and
+            // a program on Automa's port (while Automa is stopped) can prove a
+            // key it made up as easily as Termux can prove a new one: the key the
+            // app keeps is never replaced without a tap. Still working, the
+            // request was stray or forged and the person stays on the board;
+            // otherwise the connect screen shows the request and waits for a tap.
+            executor.execute {
+                val storedWorks = config.keyWorks(url, stored)
+                runOnUiThread {
+                    if (storedWorks) {
+                        config.pendingConnect = null
+                        loadServer()
+                    } else {
+                        showConnect(null)
                     }
                 }
             }
@@ -733,7 +764,9 @@ class MainActivity : ComponentActivity() {
         val url = config.serverUrl ?: return showConnect(null)
         val origin = ServerConfig.originOf(Uri.parse(url)) ?: return showConnect(null)
         val pending = config.pendingConnect?.takeIf { ServerConfig.originOf(Uri.parse(it.url)) == origin }?.secret
-        val candidates = listOfNotNull(pending, config.secretFor(origin)).distinct()
+        // The key the app keeps; a key another app handed over only while there
+        // is none (the board's own page asked, and that page may not be Automa's).
+        val candidates = KeyHandover.recoveryCandidates(kept = config.secretFor(origin), handedOver = pending)
         // Each restart of Automa makes the page ask once (its token is from the
         // run before): only asks close together count as one that keeps failing.
         val now = SystemClock.elapsedRealtime()
@@ -792,17 +825,17 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The connect screen reached [reachedUrl]: remember it, keep its app key,
-     * and open it after [delayMs], which is how long the page's success screen
-     * stays up (the board takes the rest of the trip, setup first on a fresh install).
+     * The connect screen reached [reachedUrl]: remember it, keep [verifiedKey]
+     * (the app key the server proved it holds, if it is locked), and open it
+     * after [delayMs], which is how long the page's success screen stays up
+     * (the board takes the rest of the trip, setup first on a fresh install).
      */
-    fun finishConnect(reachedUrl: String, appKey: String?, delayMs: Long = 0) {
+    fun finishConnect(reachedUrl: String, verifiedKey: String?, delayMs: Long = 0) {
         val origin = ServerConfig.originOf(Uri.parse(reachedUrl))
         config.remember(reachedUrl)
         if (origin != null) {
             val pending = config.pendingConnect?.takeIf { ServerConfig.originOf(Uri.parse(it.url)) == origin }
-            val secret = appKey ?: pending?.secret
-            if (secret != null) config.rememberSecret(origin, secret)
+            if (verifiedKey != null) config.rememberSecret(origin, verifiedKey)
             if (pending != null) config.pendingConnect = null
         }
         keyRecoveryAttempts = 0
@@ -868,6 +901,12 @@ class MainActivity : ComponentActivity() {
                         proofFailures = 0
                         loadServer()
                     }
+                    // An Automa here proved it holds the key before: one that now
+                    // says it needs none is another program on its port.
+                    check.proof == ServerConfig.Proof.NOT_LOCKED && config.hasProven(origin) -> {
+                        proofFailures = 0
+                        showConnect(unlockedImpostorMessage(url))
+                    }
                     check.proof == ServerConfig.Proof.NOT_LOCKED -> {
                         // It needs no key: the board opens without one.
                         proofFailures = 0
@@ -893,6 +932,47 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> {
                         proofFailures = 0
+                        showConnect(unprovenServerMessage(url))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A page started loading at [uri]. At a keyed address on this phone, any
+     * program can serve a page while Automa is stopped, so the server proves
+     * itself again for this load before the page may use device methods (see
+     * [PageTrust]); one that can't is left for the connect screen, and the
+     * cookie gets the token for the run that proved itself (Automa may have
+     * restarted since the last proof).
+     */
+    private fun proveServerPage(uri: Uri) {
+        val url = config.serverUrl
+        val origin = config.serverOrigin()
+        val secret = origin?.let(config::secretFor)
+        val needsProof = url != null && origin != null && secret != null && ServerConfig.originOf(uri) == origin &&
+            ServerConfig.isLoopback(url) && origin !in unlockedOrigins
+        val load = bridge.pageTrust.begin(needsProof)
+        if (!needsProof) return
+        executor.execute {
+            val check = config.reproveKey(url!!, secret!!)
+            // A server that needs no key and never proved one here: as when it was opened (see proveThenLoad).
+            val unlocked = check.proof == ServerConfig.Proof.NOT_LOCKED && !config.hasProven(origin!!)
+            bridge.pageTrust.settle(load, check.cleared || unlocked)
+            runOnUiThread {
+                if (isDestroyed || config.serverUrl != url) return@runOnUiThread
+                when {
+                    check.cleared -> applyServerCookie()
+                    unlocked -> unlockedOrigins.add(origin!!)
+                    // Not answering for a moment (a restart): the usual checks decide.
+                    check.proof == ServerConfig.Proof.UNREACHABLE -> confirmServerAnswers()
+                    check.proof == ServerConfig.Proof.NOT_LOCKED -> {
+                        serverWentAway()
+                        showConnect(unlockedImpostorMessage(url))
+                    }
+                    else -> {
+                        serverWentAway()
                         showConnect(unprovenServerMessage(url))
                     }
                 }
@@ -1788,6 +1868,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 val uri = Uri.parse(url)
                 bridge.pageOrigin = ServerConfig.originOf(uri)
+                proveServerPage(uri)
                 reloadWhenServerAnswers = false
                 if (config.isServerUrl(uri)) endSignIn()
                 if (!downloadHookInstalled) config.serverOrigin()?.let { installDownloadHook(view, it) }

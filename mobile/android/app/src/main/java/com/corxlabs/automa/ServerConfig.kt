@@ -146,6 +146,17 @@ class ServerConfig(context: Context) {
     fun clearKeyFor(url: String, secret: String): KeyCheck {
         val origin = originOf(Uri.parse(url)) ?: return KeyCheck(false, Proof.UNREACHABLE)
         if (isKeyCleared(origin, secret)) return KeyCheck(true, Proof.PROVEN, runIdFor(origin, secret))
+        return reproveKey(url, secret)
+    }
+
+    /**
+     * As [clearKeyFor], but always asks the server now, never from this run's
+     * clearance: a page load at a keyed address on this phone proves the server
+     * again (see [PageTrust]). A server that fails it loses its clearance.
+     * Call off the main thread.
+     */
+    fun reproveKey(url: String, secret: String): KeyCheck {
+        val origin = originOf(Uri.parse(url)) ?: return KeyCheck(false, Proof.UNREACHABLE)
         val result = proveServer(url, secret)
         val cleared = when (result.proof) {
             Proof.PROVEN -> true.also { markProven(origin) }
@@ -153,7 +164,7 @@ class ServerConfig(context: Context) {
             // A server that needs no key never gets it.
             Proof.NOT_LOCKED, Proof.WRONG, Proof.UNREACHABLE -> false
         }
-        if (cleared) clearKey(origin, secret, result.runId)
+        if (cleared) clearKey(origin, secret, result.runId) else unclearKey(origin, secret)
         return KeyCheck(cleared, result.proof, result.runId)
     }
 
