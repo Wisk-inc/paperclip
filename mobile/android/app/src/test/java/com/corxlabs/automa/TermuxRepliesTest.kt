@@ -44,4 +44,14 @@ class TermuxRepliesTest {
         assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS))
         assertEquals(threads * perThread, actions.size)
     }
+
+    @Test
+    fun aNewAppProcessNeverReusesAnEarlierOnesRequests() {
+        // Two processes of the app, one after the other (Android ended the first while Termux worked).
+        val before = TermuxReplies.Numbers(java.util.Random(1)).next("com.corxlabs.automa")
+        val after = TermuxReplies.Numbers(java.util.Random(2)).next("com.corxlabs.automa")
+        assertTrue(before.action != after.action)
+        assertTrue(after.action.startsWith("com.corxlabs.automa.TERMUX_RESULT."))
+        assertTrue(after.action.endsWith(".${after.code}"))
+    }
 }

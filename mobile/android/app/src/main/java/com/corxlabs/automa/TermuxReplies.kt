@@ -1,5 +1,7 @@
 package com.corxlabs.automa
 
+import java.security.SecureRandom
+import java.util.Random
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -13,13 +15,26 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal object TermuxReplies {
     /** For the whole app process, so a request made after the activity is recreated never reuses a number. */
-    private val next = AtomicInteger()
+    private val numbers = Numbers(SecureRandom())
 
     /** One request: its PendingIntent request code, and the broadcast action its answer comes back on. */
     class Request(val code: Int, val action: String)
 
-    fun newRequest(packageName: String): Request {
-        val code = next.incrementAndGet()
-        return Request(code, "$packageName.TERMUX_RESULT.$code")
+    fun newRequest(packageName: String): Request = numbers.next(packageName)
+
+    /**
+     * The numbers of one app process. Each process starts somewhere new and
+     * names itself in the action: counting from 1 again after Android ended
+     * the app, a new request matched one still waiting in Termux from before
+     * (Android takes them for the same PendingIntent), and took its answer.
+     */
+    class Numbers(random: Random) {
+        private val process = (1..8).map { "0123456789abcdef"[random.nextInt(16)] }.joinToString("")
+        private val next = AtomicInteger(random.nextInt(1 shl 24))
+
+        fun next(packageName: String): Request {
+            val code = next.incrementAndGet()
+            return Request(code, "$packageName.TERMUX_RESULT.$process.$code")
+        }
     }
 }

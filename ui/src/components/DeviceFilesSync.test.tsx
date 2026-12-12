@@ -86,6 +86,31 @@ describe("DeviceFilesSync", () => {
     await act(async () => root.unmount());
   });
 
+  it("lists a folder the app chose without a page asking at once, not at the next refresh", async () => {
+    // A pick that finished after Android ended the app: the app keeps the folder and says so.
+    let folder: Record<string, unknown> | null = null;
+    const bridge = installApp();
+    bridge.getSharedFolder = () => JSON.stringify(folder);
+    (bridge as unknown as { listSharedFolder: (key: string, callId: string) => void }).listSharedFolder = (_key, callId) => {
+      setTimeout(() => (window as any).__automaNative.resolve(callId, JSON.stringify({ name: "Contracts", entries: [{ path: "a.pdf", byteSize: 3 }] })), 0);
+    };
+    localStorage.setItem(`automa.device.${COMPANY}`, "device-1");
+    const root = await mount();
+    expect(deviceFilesApi.reportSharedIndex).not.toHaveBeenCalled();
+    folder = { name: "Contracts", companyId: COMPANY };
+    deviceFilesApi.heartbeat.mockResolvedValue({ device: { id: "device-1", sharedFolderName: null, autoFulfill: false }, pendingRequests: [] });
+    await act(async () => {
+      window.dispatchEvent(new Event("automa:shared-folder"));
+    });
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(deviceFilesApi.reportSharedIndex).toHaveBeenCalledWith("device-1", { sharedFolderName: "Contracts", entries: [{ path: "a.pdf", byteSize: 3 }] });
+    await act(async () => root.unmount());
+  });
+
   it("tells the server to stop listing a folder that belongs to another organization", async () => {
     installApp({ name: "Contracts", companyId: "another-company" });
     localStorage.setItem(`automa.device.${COMPANY}`, "device-1");

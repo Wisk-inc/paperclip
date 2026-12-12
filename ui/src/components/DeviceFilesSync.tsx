@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { CompanyDevice, DeviceFileRequest } from "@paperclipai/shared";
 import { ApiError } from "../api/client";
 import { deviceFilesApi } from "../api/deviceFiles";
-import { automaNative, isAutomaApp } from "../lib/automa-native";
+import { automaNative, isAutomaApp, SHARED_FOLDER_EVENT } from "../lib/automa-native";
 import { queryKeys } from "../lib/queryKeys";
 import { deviceRemovedOnPurpose, storedDeviceId } from "../lib/device-identity";
 import { forgetThisDevice, registerThisDevice, sharedFolderFor, syncPushToken } from "../lib/this-device";
@@ -154,10 +154,18 @@ export function DeviceFilesSync({ companyId }: { companyId: string | null }) {
       }
     };
     document.addEventListener("visibilitychange", onVisible);
+    // The app chose a folder without a page asking (a pick that finished after
+    // Android ended the app): listed for agents now, not at the next refresh.
+    const onFolderChosen = () => {
+      lastIndexAt.current = 0;
+      void tick();
+    };
+    window.addEventListener(SHARED_FOLDER_EVENT, onFolderChosen);
     return () => {
       stopped = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(SHARED_FOLDER_EVENT, onFolderChosen);
     };
   }, [companyId, queryClient]);
 

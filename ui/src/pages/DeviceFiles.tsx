@@ -27,7 +27,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useToastActions } from "../context/ToastContext";
 import { useThisDevice } from "../hooks/useThisDevice";
 import { useUndoableAction } from "../hooks/useUndoableAction";
-import { automaNative, isAutomaApp, type AutomaIncomingShare } from "../lib/automa-native";
+import { automaNative, isAutomaApp, SHARED_FOLDER_EVENT, type AutomaIncomingShare } from "../lib/automa-native";
 import { storedDeviceId } from "../lib/device-identity";
 import { sharedFolderFor } from "../lib/this-device";
 import { haptic } from "../lib/haptics";
@@ -315,6 +315,12 @@ function ThisDevicePanel({
   const { pushToast } = useToastActions();
   // The phone's folder as this organization sees it: shared here, or not at all.
   const [folderVersion, setFolderVersion] = useState(0);
+  // The app chose a folder without this page asking (a pick finished after Android ended the app).
+  useEffect(() => {
+    const reread = () => setFolderVersion((version) => version + 1);
+    window.addEventListener(SHARED_FOLDER_EVENT, reread);
+    return () => window.removeEventListener(SHARED_FOLDER_EVENT, reread);
+  }, []);
   const folder = useMemo(
     () => (inApp ? sharedFolderFor(companyId, device?.sharedFolderName) : null),
     // folderVersion: re-read after a pick or a stop.

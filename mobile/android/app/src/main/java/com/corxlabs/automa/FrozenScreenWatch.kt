@@ -104,8 +104,8 @@ internal class FrozenScreenWatch(context: Context) {
         System.currentTimeMillis(),
     )
 
-    /** The number of the last job the app's own thread ran. */
-    private val ran = AtomicLong(0)
+    /** The watch's jobs on the app's own thread (see [WatchJobs]). */
+    private val jobs = WatchJobs()
 
     @Volatile private var onScreen = false
     @Volatile private var stopped = false
@@ -157,7 +157,6 @@ internal class FrozenScreenWatch(context: Context) {
 
     private fun watch() {
         val looks = Looks()
-        var sent = 0L
         var lookedAt = SystemClock.uptimeMillis()
         while (!stopped) {
             try {
@@ -169,11 +168,11 @@ internal class FrozenScreenWatch(context: Context) {
             val late = now - lookedAt - LOOK_EVERY_MS
             lookedAt = now
             if (!onScreen) {
-                sent = 0L
+                // Only the looks start over: the jobs keep their numbers (see WatchJobs).
                 looks.reset()
                 continue
             }
-            val jobDone = sent == 0L || ran.get() >= sent
+            val jobDone = jobs.done()
             val silentSince = pageSilentSince
             val pageSilentMs = if (pageRule && silentSince != 0L && tappedWhileSilent) now - silentSince else null
             if (looks.look(jobDone, late, pageSilentMs)) {
@@ -182,9 +181,8 @@ internal class FrozenScreenWatch(context: Context) {
             }
             // One job waits at a time: a hung thread is not handed a pile of them.
             if (jobDone) {
-                sent += 1
-                val number = sent
-                main.post { ran.set(number) }
+                val number = jobs.next()
+                main.post { jobs.ran(number) }
             }
         }
     }
@@ -200,4 +198,28 @@ internal class FrozenScreenWatch(context: Context) {
         }
         Process.killProcess(Process.myPid())
     }
+}
+
+/**
+ * The watch's jobs on the app's own thread, one at a time, numbered for good.
+ * The count of jobs sent used to start over when the app left the screen,
+ * while the number of the last job run did not: back on the screen, a job
+ * that never ran looked done until as many had been sent as before, and a
+ * hang right after coming back went unseen for as long.
+ */
+internal class WatchJobs {
+    private var sent = 0L
+    private val lastRan = AtomicLong(0)
+
+    /** The job sent last has run (or none was sent yet). */
+    fun done(): Boolean = sent == 0L || lastRan.get() >= sent
+
+    /** The next job's number. */
+    fun next(): Long {
+        sent += 1
+        return sent
+    }
+
+    /** The app's own thread ran job [number]. */
+    fun ran(number: Long) = lastRan.set(number)
 }

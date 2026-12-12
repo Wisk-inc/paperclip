@@ -121,6 +121,11 @@ class MainActivity : ComponentActivity() {
          * stayed until the app was reopened). See ui/src/lib/connection-recovery.ts.
          */
         private const val SERVER_BACK_EVENT = "window.dispatchEvent(new Event('automa:server-back'))"
+        /** The shared folder changed without the page asking (a pick finished after Android ended the app). */
+        private const val SHARED_FOLDER_EVENT = "window.dispatchEvent(new Event('automa:shared-folder'))"
+        /** A folder pick was open when the screen's state was saved, and for which organization. */
+        private const val KEY_FOLDER_PICK = "automa.folderPick"
+        private const val KEY_FOLDER_COMPANY = "automa.folderPickCompany"
         /**
          * The page's cookie holds this run's token again (Automa restarted, see
          * [LocalKeyProof]): the board asks again what was refused meanwhile
@@ -317,6 +322,10 @@ class MainActivity : ComponentActivity() {
     private var downloadHookInstalled = false
     /** How many times the board reported a missing key since the last successful connect. */
     private var keyRecoveryAttempts = 0
+    /** The page's renderer ending, over and over (see [RendererCrashes]). */
+    private val rendererCrashes = RendererCrashes()
+    /** The renderer ended while the app was away: the page loads when it is back on screen. */
+    private var loadWhenShown = false
     /** When the board last asked for the key (see [recoverAppKey]). */
     private var lastKeyRecoveryAt = 0L
 
@@ -453,13 +462,20 @@ class MainActivity : ComponentActivity() {
     private var cameraPhoto: Pair<File, Uri>? = null
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val callId = pendingFolderCall ?: return@registerForActivityResult
+        val callId = pendingFolderCall
+        // Android ended the app while the picker was open: the page that asked is
+        // gone, but the folder the person picked is kept (it was dropped), and the
+        // board, told, lists it for its organization (DeviceFilesSync).
+        val afterRestart = callId == null && folderPickAfterRestart
+        if (callId == null && !afterRestart) return@registerForActivityResult
+        val company = if (callId != null) pendingFolderCompany else restoredFolderCompany
         pendingFolderCall = null
-        val company = pendingFolderCompany
         pendingFolderCompany = null
+        folderPickAfterRestart = false
+        restoredFolderCompany = null
         val origin = config.serverOrigin()
         if (uri == null) {
-            bridge.resolve(callId, JSONObject().put("ok", false).put("error", "No folder was chosen").toString())
+            callId?.let { bridge.resolve(it, JSONObject().put("ok", false).put("error", "No folder was chosen").toString()) }
             return@registerForActivityResult
         }
         executor.execute {
@@ -469,9 +485,13 @@ class MainActivity : ComponentActivity() {
             } catch (error: SecurityException) {
                 JSONObject().put("ok", false).put("error", "Android did not grant access to that folder").toString()
             }
-            bridge.resolve(callId, reply)
+            if (callId != null) bridge.resolve(callId, reply) else runOnUiThread { evaluate(SHARED_FOLDER_EVENT) }
         }
     }
+
+    /** A folder pick was open when Android ended the app (see [folderPicker]). */
+    private var folderPickAfterRestart = false
+    private var restoredFolderCompany: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -484,6 +504,10 @@ class MainActivity : ComponentActivity() {
         config = ServerConfig(this)
         sharedFolder = SharedFolder(this)
         incoming = IncomingShares(this)
+        if (savedInstanceState?.getBoolean(KEY_FOLDER_PICK) == true) {
+            folderPickAfterRestart = true
+            restoredFolderCompany = savedInstanceState.getString(KEY_FOLDER_COMPANY)
+        }
         assetLoader = WebViewAssetLoader.Builder()
             .setDomain(ASSETS_HOST)
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -567,6 +591,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         webView.saveState(outState)
+        // The folder picker is open: its answer may come to a rebuilt screen.
+        if (pendingFolderCall != null || folderPickAfterRestart) {
+            outState.putBoolean(KEY_FOLDER_PICK, true)
+            outState.putString(KEY_FOLDER_COMPANY, pendingFolderCompany ?: restoredFolderCompany)
+        }
     }
 
     override fun onStart() {
@@ -597,6 +626,12 @@ class MainActivity : ComponentActivity() {
         onScreen = true
         frozenWatch.onScreen(true)
         webView.onResume()
+        // The renderer ended while the app was away: the page loads now that it is seen.
+        if (loadWhenShown) {
+            loadWhenShown = false
+            loadServer()
+            return
+        }
         // A sheet left waiting on this phone's server picks its checks up again,
         // and a board whose server went away while the app was away is checked
         // (it hears the moment the server answers, see SERVER_BACK_EVENT).
@@ -1021,6 +1056,11 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    /** Loads the server's page now, or, while the app is away, once it is back on screen (a page loaded unseen only costs memory). */
+    private fun loadWhenOnScreen() {
+        if (onScreen) loadServer() else loadWhenShown = true
+    }
+
     /** This phone's Automa stopped answering: before its key goes out again, it proves itself again. */
     private fun serverWentAway() {
         val origin = config.serverOrigin() ?: return
@@ -1042,19 +1082,26 @@ class MainActivity : ComponentActivity() {
         if (isDestroyed) return
         val url = config.serverUrl ?: return showConnect(null)
         if (keyAwaitsProof(url)) return proveThenLoad(url)
+        val current = webView.url?.let(Uri::parse)
+        val plan = RetryPlan.decide(
+            wasStarting = offlineOverlay?.reason == ConnectionOverlay.Reason.STARTING,
+            onServerPage = current != null && config.isServerUrl(current),
+            mainFrameFailures = mainFrameFailures,
+        )
+        // Automa is still starting: the sheet stays (it says what Automa is doing),
+        // and the page is not loaded again before Automa can answer it.
+        if (plan == RetryPlan.ASK_KEEP_SHEET) return confirmServerAnswers()
         hideOffline()
         installPageKey()
         applyServerCookie()
-        val current = webView.url?.let(Uri::parse)
-        when {
+        when (plan) {
             // The page itself is fine (only the network went away): it
             // reconnects on its own, so a reload would just lose what was typed.
             // The server is still asked: if it doesn't answer, the sheet comes
             // back instead of Try now only hiding it.
-            current != null && config.isServerUrl(current) &&
-                (mainFrameFailures == 0 || offlineOverlay?.reason == ConnectionOverlay.Reason.STARTING) -> confirmServerAnswers()
-            current != null && config.isServerUrl(current) -> webView.reload()
-            else -> webView.loadUrl(lastPageUrl() ?: url)
+            RetryPlan.ASK, RetryPlan.ASK_KEEP_SHEET -> confirmServerAnswers()
+            RetryPlan.RELOAD -> webView.reload()
+            RetryPlan.OPEN -> webView.loadUrl(lastPageUrl() ?: url)
         }
     }
 
@@ -1972,7 +2019,18 @@ class MainActivity : ComponentActivity() {
                 root.removeView(webView)
                 webView.destroy()
                 installWebView()
-                loadServer()
+                when (rendererCrashes.ended(SystemClock.elapsedRealtime())) {
+                    RendererCrashes.Next.RELOAD_PAGE -> loadWhenOnScreen()
+                    // Again within a minute: the page the person was on may be the cause.
+                    RendererCrashes.Next.START_PAGE -> {
+                        config.lastPath = null
+                        loadWhenOnScreen()
+                    }
+                    RendererCrashes.Next.CONNECT_SCREEN -> {
+                        config.lastPath = null
+                        showConnect(null)
+                    }
+                }
                 return true
             }
         }

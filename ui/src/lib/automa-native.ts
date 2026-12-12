@@ -145,6 +145,13 @@ declare global {
  * mobile/android/scripts/sync-translations.test.mjs keeps this list and the
  * app's code in step.
  */
+/**
+ * The Automa app sends this when the phone's shared folder changed without
+ * the page asking: a pick that finished after Android ended the app (the
+ * page that asked was gone). MainActivity dispatches it by this exact name.
+ */
+export const SHARED_FOLDER_EVENT = "automa:shared-folder";
+
 export const NATIVE_ERRORS = [
   "Not available on this page",
   "Pick an organization first",
