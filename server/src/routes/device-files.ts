@@ -326,8 +326,14 @@ export function deviceFileRoutes(
     if (req.body.autoFulfill === true && !existing.sharedFolderName) {
       throw badRequest("Share a folder from this device before turning on auto-send");
     }
-    const updated = await svc.updateDevice(existing.id, req.body);
     const actor = getActorInfo(req);
+    // A device's push token says where its person's notifications go (their
+    // approvals, their chats). Only the person who added the device sets it;
+    // another member may only clear it.
+    if (req.body.pushToken && existing.registeredByUserId && existing.registeredByUserId !== actor.actorId) {
+      throw forbidden("Only the person who added this device can change where its notifications go.");
+    }
+    const updated = await svc.updateDevice(existing.id, req.body);
     await logActivity(db, {
       companyId: existing.companyId,
       actorType: actor.actorType,

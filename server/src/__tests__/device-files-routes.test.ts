@@ -309,4 +309,29 @@ describeEmbeddedPostgres("device file routes", () => {
     await board.delete(`/api/devices/${device.body.id}`).expect(200);
     await expect(svc.listPushTargets(s.companyId, null)).resolves.toEqual([]);
   });
+
+  // Any member could point another member's device at their own phone and get that person's
+  // notifications (approvals, chats).
+  it("lets only the person who added a device change where its notifications go", async () => {
+    const s = await seed();
+    const svc = deviceFileService(ctx.db);
+    const owner = s.app(s.board);
+    const member = s.app({ type: "board", userId: "user-2", source: "session", isInstanceAdmin: false, companyIds: [s.companyId] } as Actor);
+    const device = await owner
+      .post(`/api/companies/${s.companyId}/devices`)
+      .send({ name: "Pixel 8", platform: "android", clientKey: "android-push-key-2", pushToken: "fcm-owner" })
+      .expect(201);
+
+    const taken = await member.patch(`/api/devices/${device.body.id}`).send({ pushToken: "fcm-someone-else" });
+    expect(taken.status).toBe(403);
+    expect(taken.body.error).toBe("Only the person who added this device can change where its notifications go.");
+    await expect(svc.listPushTargets(s.companyId, device.body.id)).resolves.toEqual([{ deviceId: device.body.id, token: "fcm-owner" }]);
+
+    // Renaming it, or turning its notifications off, is still anyone's to do.
+    await member.patch(`/api/devices/${device.body.id}`).send({ name: "Office Pixel" }).expect(200);
+    await member.patch(`/api/devices/${device.body.id}`).send({ pushToken: null }).expect(200);
+    await expect(svc.listPushTargets(s.companyId, device.body.id)).resolves.toEqual([]);
+    await owner.patch(`/api/devices/${device.body.id}`).send({ pushToken: "fcm-owner-new" }).expect(200);
+    await expect(svc.listPushTargets(s.companyId, device.body.id)).resolves.toEqual([{ deviceId: device.body.id, token: "fcm-owner-new" }]);
+  });
 });
