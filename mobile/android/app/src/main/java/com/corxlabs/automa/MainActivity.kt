@@ -253,8 +253,15 @@ class MainActivity : ComponentActivity() {
   }
   // Sent in 512 KB pieces: one base64 string of a large export ran the app
   // out of memory.
+  // A file that can't be read from here (one a sandboxed App Studio preview
+  // made, at blob:null/...) used to fail without a word: the app says so.
   function save(href, name) {
-    saveNow(href, name).catch(function () {});
+    saveNow(href, name).catch(function () {
+      try {
+        var native = window.AutomaNative;
+        if (native && native.downloadFailed) native.downloadFailed(window.__automaKey || '', name || 'download');
+      } catch (ignored) {}
+    });
   }
   async function saveNow(href, name) {
     var native = window.AutomaNative;
@@ -1942,7 +1949,11 @@ class MainActivity : ComponentActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
-                if (url.scheme == "https" && url.host == ASSETS_HOST) return false
+                // The app's own pages: only from one another (see AppPages); a server's
+                // page can't open the connect screen with words of its own.
+                if (url.scheme == "https" && url.host == ASSETS_HOST) {
+                    return !AppPages.allowsNavigation(view.url?.let { Uri.parse(it).host }, url.host, ASSETS_HOST)
+                }
                 if (config.isServerUrl(url)) return false
                 // A connector's sign-in returns to the server, which knows the person only
                 // by this app's cookie: it runs here, and the provider's pages stay here
@@ -1964,6 +1975,8 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 val uri = Uri.parse(url)
                 bridge.pageOrigin = ServerConfig.originOf(uri)
+                // A new page: what the old one was downloading in pieces can't be finished.
+                bridge.dropPendingDownloads()
                 proveServerPage(uri)
                 reloadWhenServerAnswers = false
                 if (config.isServerUrl(uri)) endSignIn()
@@ -2090,7 +2103,7 @@ class MainActivity : ComponentActivity() {
                 )
                 url.startsWith("data:") -> executor.execute { reportDownload(Downloads.saveDataUrl(this, url, filename)) }
                 config.isServerUrl(Uri.parse(url)) -> executor.execute {
-                    reportDownload(Downloads.fetch(this, url, userAgent, contentDisposition, mimeType))
+                    reportDownload(Downloads.fetch(this, url, userAgent, contentDisposition, mimeType, config.serverOrigin()))
                 }
                 else -> openExternal(Uri.parse(url))
             }

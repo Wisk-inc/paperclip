@@ -263,6 +263,16 @@ class AutomaBridge(
 
     private val pendingDownloads = java.util.concurrent.ConcurrentHashMap<String, PendingDownload>()
 
+    init {
+        // Parts a page left (it went away mid-download, or the app was ended): up to 2 GiB each.
+        executor.execute { Downloads.sweepParts(java.io.File(activity.cacheDir, "downloads")) }
+    }
+
+    /** A new page started: downloads the old one was sending can't finish, and their parts go. */
+    fun dropPendingDownloads() {
+        for (id in pendingDownloads.keys.toList()) pendingDownloads.remove(id)?.file?.delete()
+    }
+
     @JavascriptInterface
     fun beginDownload(key: String?, filename: String, mimeType: String): String {
         if (!onServerPage(key)) return ""
@@ -276,7 +286,11 @@ class AutomaBridge(
 
     @JavascriptInterface
     fun appendDownload(key: String?, id: String, base64: String): Boolean {
-        if (!onServerPage(key)) return false
+        if (!onServerPage(key)) {
+            // Its page is gone (or this is another page): the part goes rather than stay behind.
+            if (keyOk(key)) pendingDownloads.remove(id)?.file?.delete()
+            return false
+        }
         val pending = pendingDownloads[id] ?: return false
         val bytes = runCatching { android.util.Base64.decode(base64, android.util.Base64.DEFAULT) }.getOrNull()
         if (bytes == null || pending.bytes + bytes.size > MAX_DOWNLOAD_BYTES) {
@@ -294,7 +308,10 @@ class AutomaBridge(
 
     @JavascriptInterface
     fun finishDownload(key: String?, id: String) {
-        if (!onServerPage(key)) return
+        if (!onServerPage(key)) {
+            if (keyOk(key)) pendingDownloads.remove(id)?.file?.delete()
+            return
+        }
         val pending = pendingDownloads.remove(id) ?: return
         executor.execute {
             try {
@@ -303,6 +320,18 @@ class AutomaBridge(
                 pending.file.delete()
             }
         }
+    }
+
+    /**
+     * The page could not read a file it was saving (one a sandboxed App Studio
+     * preview made, at blob:null/...): the person is told it was not saved,
+     * instead of nothing happening.
+     */
+    @JavascriptInterface
+    fun downloadFailed(key: String?, filename: String?) {
+        if (!keyOk(key)) return
+        val name = filename?.replace(Regex("[\\u0000-\\u001f]"), " ")?.trim()?.take(200)?.ifBlank { null } ?: "download"
+        activity.reportDownload(Downloads.Result(false, name, false))
     }
 
     @JavascriptInterface

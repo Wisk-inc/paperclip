@@ -263,15 +263,35 @@ class ServerConfig(context: Context) {
             return origin + path
         }
 
+        /**
+         * A host on a private network (or this phone): plain HTTP is fine there.
+         * An IPv4 address is exactly four numbers (10.0.0.1.attacker.example was
+         * read as 10.0.0.1, the names dropped); an IPv6 one counts when it is
+         * loopback, unique local (fc00::/7) or link-local (fe80::/10).
+         */
         fun looksPrivate(host: String): Boolean {
-            val h = host.lowercase()
+            val h = host.lowercase().removePrefix("[").removeSuffix("]")
             if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".ts.net") || h.endsWith(".internal")) return true
-            val parts = h.split('.').mapNotNull { it.toIntOrNull() }
-            if (parts.size != 4) return false
+            if (':' in h) return privateIpv6(h)
+            val labels = h.split('.')
+            if (labels.size != 4 || labels.any { it.isEmpty() || it.length > 3 || !it.all(Char::isDigit) }) return false
+            val parts = labels.map { it.toInt() }
+            if (parts.any { it > 255 }) return false
             return parts[0] == 10 || parts[0] == 127 ||
                 (parts[0] == 192 && parts[1] == 168) ||
                 (parts[0] == 172 && parts[1] in 16..31) ||
                 (parts[0] == 100 && parts[1] in 64..127)
+        }
+
+        private fun privateIpv6(h: String): Boolean {
+            val address = h.substringBefore('%')
+            if (!address.all { it.isDigit() || it in 'a'..'f' || it == ':' || it == '.' }) return false
+            // Loopback: ::1 however it is written.
+            val groups = address.split(':')
+            if (groups.lastOrNull()?.trimStart('0') == "1" && groups.dropLast(1).all { it.isEmpty() || it.all { c -> c == '0' } }) return true
+            val first = groups.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+            val word = first.toIntOrNull(16) ?: return false
+            return (word and 0xfe00) == 0xfc00 || (word and 0xffc0) == 0xfe80
         }
 
         /**
@@ -455,6 +475,8 @@ class ServerConfig(context: Context) {
             val connection = URL("$serverUrl/api/companies").openConnection() as HttpURLConnection
             connection.connectTimeout = 8950
             connection.readTimeout = 8300
+            // A hand-set Cookie header goes along wherever a redirect points: none is followed.
+            connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             // The board's own sign-in (cookies the WebView holds), plus the app key for a locked Automa.
             val cookies = listOfNotNull(

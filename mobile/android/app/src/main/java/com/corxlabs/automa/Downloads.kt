@@ -42,11 +42,14 @@ object Downloads {
 
     private fun clean(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim().take(200).ifBlank { "download" }
 
-    /** HTTP(S) download with the page's cookies. Call off the main thread. */
-    fun fetch(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?): Result {
+    /**
+     * HTTP(S) download with the page's cookies, sent only to [cookieOrigin]
+     * (the server's own address). Call off the main thread.
+     */
+    fun fetch(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, cookieOrigin: String?): Result {
         var filename = filenameFor(url, contentDisposition, mimeType)
         return try {
-            val connection = connect(URL(url), userAgent)
+            val connection = connect(URL(url), userAgent, cookieOrigin)
             if (connection.responseCode !in 200..299) {
                 connection.disconnect()
                 return Result(false, filename, false)
@@ -68,14 +71,19 @@ object Downloads {
      * a redirect to any site, which must never get this server's session or
      * app key.
      */
-    private fun connect(start: URL, userAgent: String?): HttpURLConnection {
+    private fun connect(start: URL, userAgent: String?, cookieOrigin: String?): HttpURLConnection {
         var target = start
         repeat(MAX_REDIRECTS + 1) {
             val connection = target.openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 17250
             connection.readTimeout = 71000
-            CookieManager.getInstance().getCookie(target.toString())?.let { connection.setRequestProperty("Cookie", it) }
+            // Cookies ignore ports: the WebView's for 127.0.0.1 (the app's token
+            // among them) would also go to a redirect to 127.0.0.1:5173, a Studio
+            // preview's app. Only a hop to the server's own address gets them.
+            if (sendsCookies(target.toString(), cookieOrigin)) {
+                CookieManager.getInstance().getCookie(target.toString())?.let { connection.setRequestProperty("Cookie", it) }
+            }
             userAgent?.let { connection.setRequestProperty("User-Agent", it) }
             val code = connection.responseCode
             val location = connection.getHeaderField("Location")
@@ -85,6 +93,29 @@ object Downloads {
             if (target.protocol != "http" && target.protocol != "https") throw IOException("Redirect to ${target.protocol} refused")
         }
         throw IOException("Too many redirects")
+    }
+
+    /** Deletes the parts of page downloads left in [dir] (see AutomaBridge.beginDownload). */
+    fun sweepParts(dir: java.io.File): Int {
+        var gone = 0
+        dir.listFiles()?.forEach { file -> if (file.isFile && file.name.endsWith(".part") && file.delete()) gone += 1 }
+        return gone
+    }
+
+    /**
+     * Whether a request to [url] carries the WebView's cookies: only to the
+     * server's own address (scheme, host and port, a default port left out as
+     * in [ServerConfig.originOf]).
+     */
+    fun sendsCookies(url: String, cookieOrigin: String?): Boolean {
+        if (cookieOrigin == null) return false
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val defaultPort = if (scheme == "https") 443 else 80
+        val port = if (uri.port == -1 || uri.port == defaultPort) "" else ":${uri.port}"
+        return "$scheme://$host$port" == cookieOrigin
     }
 
     fun saveBase64(context: Context, filename: String, mimeType: String?, base64: String): Result {
