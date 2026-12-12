@@ -689,14 +689,19 @@ export function studioRoutes(
     const result = await restoreCheckpoint(workspace.companyId, workspace.id, String(req.params.checkpointId), await ownerName(req.actor.userId));
     studioHub.broadcast(workspace.id, { type: "checkpoint:restored", checkpoint: result.restored });
     studioHub.broadcast(workspace.id, { type: "tree:changed" });
-    // Files no checkpoint can hold stayed as they are: said in the answer and in the console.
-    const shown = result.leftAsIs.slice(0, 5).join(", ");
-    const more = result.leftAsIs.length > 5 ? `, and ${result.leftAsIs.length - 5} more` : "";
-    const notice = result.leftAsIs.length
-      ? `Left as ${result.leftAsIs.length === 1 ? "it is, because it is" : "they are, because they are"} too large for a checkpoint: ${shown}${more}.`
-      : null;
+    // What no checkpoint can hold stayed as it is: said in the answer and in the console.
+    const listed = (paths: string[]) => `${paths.slice(0, 5).join(", ")}${paths.length > 5 ? `, and ${paths.length - 5} more` : ""}`;
+    const sentences = [
+      result.leftAsIs.length
+        ? `Left as ${result.leftAsIs.length === 1 ? "it is, because it is" : "they are, because they are"} too large for a checkpoint: ${listed(result.leftAsIs)}.`
+        : null,
+      result.linksLeft.length
+        ? `${result.linksLeft.length === 1 ? "A link stays" : "Links stay"} as ${result.linksLeft.length === 1 ? "it is" : "they are"}, since a checkpoint doesn't hold links: ${listed(result.linksLeft)}.`
+        : null,
+    ].filter(Boolean);
+    const notice = sentences.length ? sentences.join(" ") : null;
     if (notice) studioRuntime(workspace.id).append("system", `Went back to “${result.restored.label}”. ${notice}`);
-    await log(req, workspace, "studio.checkpoint_restored", { checkpointId: result.restored.id, label: result.restored.label, leftAsIs: result.leftAsIs.length });
+    await log(req, workspace, "studio.checkpoint_restored", { checkpointId: result.restored.id, label: result.restored.label, leftAsIs: result.leftAsIs.length, linksLeft: result.linksLeft.length });
     res.json({ ...result, notice });
   });
 

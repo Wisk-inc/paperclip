@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -489,6 +489,32 @@ describe("Studio checkpoints and zips", () => {
     await expect(readFile(path.join(files, "packages", "web", "new.js"))).rejects.toThrow();
     expect((await stat(path.join(files, "assets", "intro.mp4"))).size).toBe(big);
     expect(await readFile(path.join(files, "packages", "web", "node_modules", "dep", "index.js"), "utf8")).toBe("dep");
+  });
+
+  it("leaves the project's links as they are, says so, and writes nothing through them", async () => {
+    const { createCheckpoint, restoreCheckpoint } = await import("../services/studio/checkpoints.js");
+    const { studioWorkspaceDirs } = await import("../services/studio/files.js");
+    const files = studioWorkspaceDirs(companyId, workspaceId).files;
+    const outside = path.join(dir, "outside");
+    await mkdir(path.join(files, "data"), { recursive: true });
+    await mkdir(outside, { recursive: true });
+    await writeFile(path.join(files, "app.py"), "v1");
+    await writeFile(path.join(files, "data", "notes.txt"), "v1 notes");
+    const first = await createCheckpoint(companyId, workspaceId, { label: "v1", kind: "manual", by: "me" });
+    // Since then: a link to a file, and the data folder replaced by a link to a folder elsewhere.
+    await symlink("app.py", path.join(files, "main.py"));
+    await rm(path.join(files, "data"), { recursive: true });
+    await symlink(outside, path.join(files, "data"));
+    await writeFile(path.join(files, "app.py"), "v2");
+
+    const result = await restoreCheckpoint(companyId, workspaceId, first.id, "me");
+    expect(await readlink(path.join(files, "main.py"))).toBe("app.py");
+    expect(await readlink(path.join(files, "data"))).toBe(outside);
+    expect(result.linksLeft).toEqual(["data", "main.py"]);
+    expect(result.leftAsIs).toEqual([]);
+    // The checkpoint's data/notes.txt was not written through the link into the folder elsewhere.
+    await expect(readFile(path.join(outside, "notes.txt"))).rejects.toThrow();
+    expect(await readFile(path.join(files, "app.py"), "utf8")).toBe("v1");
   });
 
   it("leaves a file that outgrew the snapshot limit as it is, and says so, instead of replacing it with the old small copy", async () => {

@@ -118,16 +118,22 @@ async function copyInto(sourceRoot: string, destRoot: string, files: Array<{ rel
 
 /**
  * Empties the project for a restore, except what no checkpoint holds:
- * dependency and cache folders at any depth, and the `keep` files (each one
- * found is added to `kept`). Returns whether anything is left in the folder.
+ * dependency and cache folders at any depth, the `keep` files (each one
+ * found is added to `kept`) and links (added to `links`). Returns whether
+ * anything is left in the folder.
  */
-async function clearForRestore(root: string, relative: string, keep: ReadonlySet<string>, kept: string[] = []): Promise<boolean> {
+async function clearForRestore(root: string, relative: string, keep: ReadonlySet<string>, kept: string[] = [], links: string[] = []): Promise<boolean> {
   const entries = await fs.readdir(relative ? path.join(root, relative) : root, { withFileTypes: true }).catch(() => []);
   let left = false;
   for (const entry of entries) {
     const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
-    if (entry.isDirectory() && (SKIPPED.has(entry.name) || (await clearForRestore(root, childRelative, keep, kept)))) left = true;
-    else if (entry.isFile() && keep.has(childRelative)) {
+    if (entry.isDirectory() && (SKIPPED.has(entry.name) || (await clearForRestore(root, childRelative, keep, kept, links)))) left = true;
+    else if (entry.isSymbolicLink()) {
+      // A link is never in a checkpoint, so removing it lost it for good. It
+      // stays as it is, and nothing is written through it.
+      left = true;
+      links.push(childRelative);
+    } else if (entry.isFile() && keep.has(childRelative)) {
       left = true;
       kept.push(childRelative);
     } else await fs.rm(path.join(root, childRelative), { recursive: true, force: true });
@@ -204,12 +210,14 @@ export async function restoreCheckpoint(companyId: string, workspaceId: string, 
   const safetyLeftOut = new Set(await readLeftOut(dirs.base, safety.id));
   const keep = new Set([...(await readLeftOut(dirs.base, checkpointId)), ...safetyLeftOut]);
   const leftAsIs: string[] = [];
-  await clearForRestore(dirs.files, "", keep, leftAsIs);
+  const linksLeft: string[] = [];
+  await clearForRestore(dirs.files, "", keep, leftAsIs, linksLeft);
   await fs.mkdir(dirs.files, { recursive: true });
-  // Nothing is written over (or under) a file that stayed.
-  const stays = (relative: string) => safetyLeftOut.has(relative) || leftAsIs.some((kept) => relative === kept || relative.startsWith(`${kept}/`));
+  // Nothing is written over (or under, or through) a file or link that stayed.
+  const stays = (relative: string) =>
+    safetyLeftOut.has(relative) || [...leftAsIs, ...linksLeft].some((kept) => relative === kept || relative.startsWith(`${kept}/`));
   await copyInto(snapshot, dirs.files, files.filter((file) => !stays(file.relative)), false);
-  return { restored: target, safety, leftAsIs: leftAsIs.sort() };
+  return { restored: target, safety, leftAsIs: leftAsIs.sort(), linksLeft: linksLeft.sort() };
 }
 
 export async function deleteCheckpoint(companyId: string, workspaceId: string, checkpointId: string) {

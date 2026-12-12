@@ -103,7 +103,7 @@ export const studioApi = {
   checkpoints: (id: string) => api.get<{ checkpoints: StudioCheckpoint[] }>(`${ws(id)}/checkpoints`, { cache: "no-store" }),
   saveCheckpoint: (id: string, label?: string | null) => api.post<{ checkpoint: StudioCheckpoint }>(`${ws(id)}/checkpoints`, { label: label ?? null }),
   restoreCheckpoint: (id: string, checkpointId: string) =>
-    api.post<{ restored: StudioCheckpoint; safety: StudioCheckpoint; leftAsIs?: string[]; notice?: string | null }>(
+    api.post<{ restored: StudioCheckpoint; safety: StudioCheckpoint; leftAsIs?: string[]; linksLeft?: string[]; notice?: string | null }>(
       `${ws(id)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`,
       {},
     ),

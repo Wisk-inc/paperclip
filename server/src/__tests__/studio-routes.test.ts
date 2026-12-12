@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ReadStream } from "node:fs";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import net, { type AddressInfo } from "node:net";
 import os from "node:os";
@@ -400,6 +400,19 @@ describe("Studio checkpoints", () => {
     expect((await stat(projectFile("data.db"))).size).toBe(big);
     expect(runner.studioRuntime(WORKSPACE.id).consoleTail(3)).toContain("data.db");
     await rm(projectFile("data.db"), { force: true });
+  });
+
+  it("says a link stayed as it was, and why, apart from large files", async () => {
+    const app = createApp(BOARD);
+    await writeFile(projectFile("readme.md"), "v1");
+    const saved = await request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/checkpoints`).send({ label: "before the link" });
+    await symlink("readme.md", projectFile("README"));
+    const restored = await request(app).post(`/api/studio/workspaces/${WORKSPACE.id}/checkpoints/${saved.body.checkpoint.id}/restore`).send({});
+    expect(restored.status).toBe(200);
+    expect(restored.body.linksLeft).toEqual(["README"]);
+    expect(restored.body.notice).toBe("A link stays as it is, since a checkpoint doesn't hold links: README.");
+    await rm(projectFile("README"), { force: true });
+    await rm(projectFile("readme.md"), { force: true });
   });
 });
 
