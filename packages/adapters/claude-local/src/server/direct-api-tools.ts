@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AdapterExecutionContext } from "@paperclipai/adapter-utils";
 import { asString, buildPaperclipEnv, parseObject, sanitizeInheritedPaperclipEnv } from "@paperclipai/adapter-utils/server-utils";
@@ -24,6 +25,8 @@ const MAX_READ_LINES = 2_000;
 const MAX_TOOL_OUTPUT_CHARS = 30_500;
 const MAX_LINE_CHARS = 2_000;
 const DEFAULT_COMMAND_TIMEOUT_SEC = 120;
+/** After a command's shell exits, how long output still on its way is waited for. */
+const OUTPUT_DRAIN_MS = 300;
 const MAX_COMMAND_TIMEOUT_SEC = 600;
 const MAX_SEARCH_RESULTS = 200;
 const MAX_GLOB_RESULTS = 300;
@@ -398,12 +401,26 @@ async function bashTool(runtime: DirectToolRuntime, input: Record<string, unknow
       resolve(outcome);
     };
     child.on("error", (error) => finish(fail(`Could not run the command: ${error.message}`)));
-    child.on("close", (code, signal) => {
+    const report = (code: number | null, signal: NodeJS.Signals | null) => {
+      clearTimeout(drainTimer);
       const body = clipOutput(output.trimEnd()) || "(no output)";
       if (timedOut) return finish(fail(`Stopped after ${timeoutSec} seconds.\n${body}`));
       if (runtime.signal?.aborted) return finish(fail(`Stopped.\n${body}`));
       finish({ content: `Exit code ${code ?? signal ?? "unknown"}\n${body}`, isError: code !== 0 });
+    };
+    // The command is done when its shell exits. A process it left running in
+    // another session (setsid, a daemon) can hold the output open long after,
+    // and waiting for the output to close let the command outlive its timeout
+    // and Stop. Output still on its way gets a moment, then the pipes close.
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
+    child.on("exit", (code, signal) => {
+      drainTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        report(code, signal);
+      }, OUTPUT_DRAIN_MS);
     });
+    child.on("close", (code, signal) => report(code, signal));
   });
 }
 
@@ -459,12 +476,80 @@ function relativeSlashPath(root: string, file: string): string {
   return path.relative(root, file).split(path.sep).join("/");
 }
 
+/**
+ * Matches the model's pattern against lines, off the server's own thread.
+ * Run on it, a pattern that backtracks without end (^(a+)+$ on a long line)
+ * froze the whole server, and Stop could not interrupt it: the worker is
+ * ended instead when the search runs out of time or is stopped.
+ */
+const GREP_WORKER_SOURCE = `
+const { parentPort, workerData } = require("node:worker_threads");
+const regex = new RegExp(workerData.pattern, workerData.flags);
+parentPort.on("message", (lines) => {
+  const found = [];
+  for (let index = 0; index < lines.length; index += 1) if (regex.test(lines[index])) found.push(index);
+  parentPort.postMessage(found);
+});
+`;
+/** The longest a whole search may take. */
+const GREP_TIME_LIMIT_MS = 10_000;
+/** Lines are searched up to this many characters (a minified file is one long line). */
+const MAX_SEARCH_LINE_CHARS = 10_000;
+
+class GrepStopped extends Error {}
+
+function grepMatcher(pattern: string, flags: string, deadline: number, signal?: AbortSignal) {
+  const worker = new Worker(GREP_WORKER_SOURCE, { eval: true, workerData: { pattern, flags } });
+  worker.unref();
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    void worker.terminate();
+  };
+  return {
+    end,
+    /** The indexes of the lines that match, or GrepStopped when time runs out or Stop is pressed. */
+    match(lines: string[]): Promise<number[]> {
+      return new Promise<number[]>((resolve, reject) => {
+        const stop = (reason: string) => {
+          cleanup();
+          end();
+          reject(new GrepStopped(reason));
+        };
+        const timer = setTimeout(() => stop("time"), Math.max(0, deadline - Date.now()));
+        const onAbort = () => stop("stopped");
+        const onMessage = (found: number[]) => {
+          cleanup();
+          resolve(found);
+        };
+        const onError = (error: Error) => {
+          cleanup();
+          end();
+          reject(error);
+        };
+        function cleanup() {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          worker.off("message", onMessage);
+          worker.off("error", onError);
+        }
+        if (signal?.aborted) return stop("stopped");
+        signal?.addEventListener("abort", onAbort, { once: true });
+        worker.once("message", onMessage);
+        worker.once("error", onError);
+        worker.postMessage(lines);
+      });
+    },
+  };
+}
+
 async function grepTool(runtime: DirectToolRuntime, input: Record<string, unknown>): Promise<DirectToolOutcome> {
   const pattern = str(input, "pattern");
   if (!pattern) return fail("pattern is required.");
-  let regex: RegExp;
+  const flags = input.case_insensitive === true ? "i" : "";
   try {
-    regex = new RegExp(pattern, input.case_insensitive === true ? "i" : "");
+    new RegExp(pattern, flags);
   } catch (error) {
     return fail(`That is not a valid regular expression: ${(error as Error).message}`);
   }
@@ -478,25 +563,35 @@ async function grepTool(runtime: DirectToolRuntime, input: Record<string, unknow
   } catch (error) {
     return fail(`Could not search ${target}: ${(error as Error).message}`);
   }
-  outer: for await (const file of files) {
-    const relative = relativeSlashPath(runtime.cwd, file);
-    if (globRegex && !globRegex.test(relative) && !globRegex.test(path.basename(file))) continue;
-    if (await isAutomaPrivatePath(runtime, file)) continue;
-    let bytes: Buffer;
-    try {
-      const stat = await fs.stat(file);
-      if (stat.size > MAX_SEARCH_FILE_BYTES) continue;
-      bytes = await fs.readFile(file);
-    } catch {
-      continue;
+  const matcher = grepMatcher(pattern, flags, Date.now() + GREP_TIME_LIMIT_MS, runtime.signal);
+  try {
+    outer: for await (const file of files) {
+      const relative = relativeSlashPath(runtime.cwd, file);
+      if (globRegex && !globRegex.test(relative) && !globRegex.test(path.basename(file))) continue;
+      if (await isAutomaPrivatePath(runtime, file)) continue;
+      let bytes: Buffer;
+      try {
+        const stat = await fs.stat(file);
+        if (stat.size > MAX_SEARCH_FILE_BYTES) continue;
+        bytes = await fs.readFile(file);
+      } catch {
+        continue;
+      }
+      if (looksBinary(bytes)) continue;
+      const lines = bytes.toString("utf8").split("\n").map((line) => line.slice(0, MAX_SEARCH_LINE_CHARS));
+      for (const index of await matcher.match(lines)) {
+        matches.push(`${relative}:${index + 1}: ${lines[index]!.slice(0, 300)}`);
+        if (matches.length >= MAX_SEARCH_RESULTS) break outer;
+      }
     }
-    if (looksBinary(bytes)) continue;
-    const lines = bytes.toString("utf8").split("\n");
-    for (let index = 0; index < lines.length; index += 1) {
-      if (!regex.test(lines[index]!)) continue;
-      matches.push(`${relative}:${index + 1}: ${lines[index]!.slice(0, 300)}`);
-      if (matches.length >= MAX_SEARCH_RESULTS) break outer;
-    }
+  } catch (error) {
+    if (!(error instanceof GrepStopped)) return fail(`Could not search: ${(error as Error).message}`);
+    if (error.message === "stopped") return fail("Stopped.");
+    return fail(
+      `The search took over ${GREP_TIME_LIMIT_MS / 1000} seconds and was stopped. A pattern with nested repeats (like (a+)+) can take forever on some lines: simplify it, or search a smaller folder.${matches.length ? `\nFound before it stopped:\n${matches.join("\n")}` : ""}`,
+    );
+  } finally {
+    matcher.end();
   }
   if (matches.length === 0) return { content: "No matches.", isError: false };
   const more = matches.length >= MAX_SEARCH_RESULTS ? `\n(Stopped at ${MAX_SEARCH_RESULTS} matches; narrow the search.)` : "";

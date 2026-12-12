@@ -242,6 +242,45 @@ describe("direct API tools", () => {
     expect((await runDirectTool(rt, "Automa", { method: "GET", path: "/etc/passwd" })).isError).toBe(true);
   });
 
+  // A process left running in another session held the output open: the tool waited for it,
+  // past its timeout and Stop.
+  it("finishes when the command's shell exits, though a process it left behind holds the output", async () => {
+    const { rt } = await runtime();
+    let started = Date.now();
+    const done = await runDirectTool(rt, "Bash", { command: "setsid sleep 30 & echo started", timeout: 20 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(done.content).toContain("Exit code 0");
+    expect(done.content).toContain("started");
+
+    const controller = new AbortController();
+    const stoppable = { ...rt, signal: controller.signal };
+    started = Date.now();
+    setTimeout(() => controller.abort(), 500);
+    const stopped = await runDirectTool(stoppable, "Bash", { command: "setsid sleep 30 & echo started; sleep 30", timeout: 60 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(stopped.content).toContain("Stopped.");
+  }, 20_000);
+
+  // The pattern ran on the server's own thread: one that backtracks without end froze the server.
+  it("searches off the server's thread, so a runaway pattern is stopped and the server keeps going", async () => {
+    const { cwd, rt } = await runtime();
+    await fs.writeFile(path.join(cwd, "a.txt"), `${"a".repeat(40)}b\nplain line\n`);
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 50);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 600);
+    const started = Date.now();
+    const stopped = await runDirectTool({ ...rt, signal: controller.signal }, "Grep", { pattern: "^(a+)+$" });
+    clearInterval(timer);
+    const took = Date.now() - started;
+    expect(stopped.content).toBe("Stopped.");
+    expect(took).toBeLessThan(3_000);
+    // The server's own timers kept running meanwhile.
+    expect(ticks).toBeGreaterThanOrEqual(Math.floor(took / 50) - 3);
+    // An ordinary search still works.
+    expect((await runDirectTool(rt, "Grep", { pattern: "plain" })).content).toBe("a.txt:2: plain line");
+  }, 20_000);
+
   it("matches globs and clips long output at both ends", () => {
     expect(globToRegExp("**/*.ts").test("a/b/c.ts")).toBe(true);
     expect(globToRegExp("**/*.ts").test("c.ts")).toBe(true);
