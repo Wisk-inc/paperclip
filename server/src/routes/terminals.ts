@@ -4,7 +4,7 @@ import type { Db } from "@paperclipai/db";
 import type { DeploymentExposure, DeploymentMode } from "@paperclipai/shared";
 import { TERMINAL_LANGUAGE_PATTERN, isTerminalToolId } from "@paperclipai/shared";
 import { assertCompanyAccess } from "./authz.js";
-import { forbidden, unprocessable } from "../errors.js";
+import { conflict, forbidden, unprocessable } from "../errors.js";
 import { validate } from "../middleware/validate.js";
 import { logActivity } from "../services/activity-log.js";
 import { supportsLocalAiLogin } from "../services/local-ai-login-policy.js";
@@ -16,6 +16,7 @@ import {
   listTerminalSessions,
   startTerminalSession,
   stopTerminalSession,
+  TerminalSetupRunningError,
 } from "../services/terminals/sessions.js";
 
 const startSchema = z.object({
@@ -108,6 +109,9 @@ export function terminalsRoutes(
       });
       res.status(201).json({ session });
     } catch (error) {
+      if (error instanceof TerminalSetupRunningError) {
+        throw conflict(error.message, { code: "terminal_setup_running", sessionId: error.sessionId });
+      }
       throw unprocessable(error instanceof Error ? error.message : "Could not open the terminal");
     }
   });
@@ -116,7 +120,20 @@ export function terminalsRoutes(
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
     assertDeviceOperator(req);
-    const stopped = stopTerminalSession(companyId, z.string().uuid().parse(req.params.id));
+    const id = z.string().uuid().parse(req.params.id);
+    const stopped = stopTerminalSession(companyId, id);
+    // Opening is in the activity log; stopping is too.
+    if (stopped) {
+      await logActivity(db, {
+        companyId,
+        actorType: "user",
+        actorId: req.actor.userId ?? "local-board",
+        action: "terminal.stopped",
+        entityType: "terminal_session",
+        entityId: id,
+        details: {},
+      });
+    }
     res.json({ ok: stopped });
   });
 

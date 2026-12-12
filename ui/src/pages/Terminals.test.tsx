@@ -83,6 +83,32 @@ afterEach(() => {
 });
 
 describe("Terminals page", () => {
+  it("waits on a setup already running, and opens it when one is asked for again", async () => {
+    const setup = { id: "setup-1", companyId: "company-1", toolId: "setup", mode: "setup", title: "Set up Linux", cwd: "/", status: "running", exitCode: null, createdAt: "2026-11-02T00:00:00.000Z", agentId: null };
+    api.status.mockResolvedValue({ kind: "phone", linuxReady: false, relayReady: true, tools: tools() });
+    // This page loaded before another page started the setup.
+    api.sessions.mockResolvedValueOnce({ sessions: [] }).mockResolvedValue({ sessions: [setup] });
+    const { ApiError } = await import("@/api/client");
+    api.start.mockRejectedValue(new ApiError("Set up Linux is still running.", 409, { error: "Set up Linux is still running.", details: { code: "terminal_setup_running", sessionId: "setup-1" } }));
+    await render();
+    const button = () => host.querySelector<HTMLButtonElement>("[data-testid=terminals-setup-start]");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(async () => button()!.click());
+    // The server's answer opens the one running…
+    await vi.waitFor(() => expect(host.querySelector("[data-testid=terminal-view]")).not.toBeNull());
+    expect(api.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Set up now waiting while a setup or install runs", async () => {
+    const install = { id: "install-1", companyId: "company-1", toolId: "codex", mode: "install", title: "Install Codex", cwd: "/", status: "running", exitCode: null, createdAt: "2026-11-02T00:00:00.000Z", agentId: null };
+    api.status.mockResolvedValue({ kind: "phone", linuxReady: false, relayReady: true, tools: tools() });
+    api.sessions.mockResolvedValue({ sessions: [install] });
+    await render();
+    const button = () => host.querySelector<HTMLButtonElement>("[data-testid=terminals-setup-start]");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+    expect(button()!.textContent).toContain("Setting up…");
+  });
+
   it("offers models released after this Automa in Gemini CLI's list, from the catalog the server keeps", async () => {
     const created = Math.floor(Date.now() / 1000) - 5 * 86_400;
     catalogApi.get.mockResolvedValue({

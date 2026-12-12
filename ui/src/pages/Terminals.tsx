@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CircleStop, Loader2, Play, SquareTerminal, Wrench } from "lucide-react";
 import { freeModelOffline, TERMINAL_TOOLS, type FreeModelHealthMap, type TerminalSessionSummary, type TerminalToolId, type TerminalToolInfo } from "@paperclipai/shared";
 import { freeModelsApi } from "@/api/free-models";
+import { ApiError } from "@/api/client";
 import { terminalsApi } from "@/api/terminals";
 import { FreeModelCheck, freeModelHealthOf } from "@/components/FreeModelCheck";
 import { TerminalView } from "@/components/terminals/TerminalView";
@@ -219,9 +220,33 @@ export function Terminals() {
     },
     onError: (error) => {
       haptic("warning");
+      // A setup or install is already running on this device: open that one.
+      const details = error instanceof ApiError ? (error.body as { details?: { code?: string; sessionId?: string | null } } | null)?.details : null;
+      if (details?.code === "terminal_setup_running") {
+        pushToast({ title: "Already setting up", body: error instanceof Error ? error.message : String(error), tone: "info" });
+        const id = details.sessionId;
+        if (!id) return;
+        const known = (sessions.data?.sessions ?? []).find((session) => session.id === id);
+        if (known) {
+          setOpen(known);
+          return;
+        }
+        // Started from another page: this one's list hasn't caught up.
+        void terminalsApi
+          .sessions(companyId!)
+          .then((result) => {
+            client.setQueryData(["terminals", "sessions", companyId], result);
+            const found = result.sessions.find((session) => session.id === id);
+            if (found) setOpen(found);
+          })
+          .catch(() => undefined);
+        return;
+      }
       pushToast({ title: "Couldn't open the terminal", body: error instanceof Error ? error.message : String(error), tone: "error" });
     },
   });
+  // A setup or install running (one at a time on the device).
+  const settingUp = running.some((session) => session.mode === "setup" || session.mode === "install");
 
   // What is installed changes inside a terminal (Install, Set up now): look again on the way out.
   const refreshStatus = () => void client.invalidateQueries({ queryKey: ["terminals", "status", companyId] });
@@ -230,6 +255,10 @@ export function Terminals() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["terminals", "sessions", companyId] });
       refreshStatus();
+    },
+    onError: (error) => {
+      haptic("warning");
+      pushToast({ title: "Couldn't stop the terminal", body: error instanceof Error ? error.message : String(error), tone: "error" });
     },
   });
   // A tool installing in a terminal left in the background: when its program
@@ -369,8 +398,8 @@ export function Terminals() {
                 downloads a few hundred MB, once.
               </p>
               <div>
-                <Button size="sm" onClick={() => start.mutate({ toolId: "claude", mode: "setup" })} disabled={start.isPending} data-testid="terminals-setup-start">
-                  {start.isPending ? <Loader2 className="animate-spin" /> : <Play />} Set up now
+                <Button size="sm" onClick={() => start.mutate({ toolId: "claude", mode: "setup" })} disabled={start.isPending || settingUp} data-testid="terminals-setup-start">
+                  {start.isPending || settingUp ? <Loader2 className="animate-spin" /> : <Play />} {settingUp ? "Setting up…" : "Set up now"}
                 </Button>
               </div>
             </div>

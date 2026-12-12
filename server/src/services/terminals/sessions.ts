@@ -120,10 +120,36 @@ export function terminalRelayEnv(extra?: Record<string, string>): NodeJS.Process
   return env;
 }
 
+/** A setup or install is already running on this device. */
+export class TerminalSetupRunningError extends Error {
+  constructor(
+    message: string,
+    /** The running one, when the asker may open it (the same organization). */
+    readonly sessionId: string | null,
+  ) {
+    super(message);
+  }
+}
+
 export function startTerminalSession(input: StartTerminalInput): TerminalSession {
   const running = [...sessions.values()].filter((session) => session.companyId === input.companyId && session.status === "running");
   if (running.length >= MAX_SESSIONS_PER_COMPANY) {
     throw new Error("Too many terminals are open. Close one first.");
+  }
+  // One setup or install at a time on the device (the Debian layer is the
+  // device's): a second one deleted the Debian layer the first was still
+  // unpacking, as a partial install to start over.
+  if (input.mode === "setup" || input.mode === "install") {
+    const busy = [...sessions.values()].find((session) => session.status === "running" && (session.mode === "setup" || session.mode === "install"));
+    if (busy) {
+      const mine = busy.companyId === input.companyId;
+      throw new TerminalSetupRunningError(
+        mine
+          ? `${busy.title} is still running. It is open, so you can follow it; start the next one when it is done.`
+          : "Another organization on this device is setting up or installing in the Linux layer. Wait for it to finish, then try again.",
+        mine ? busy.id : null,
+      );
+    }
   }
   const { argv, toolId } = resolveCommand(input);
   if (argv.length === 0) throw new Error("Nothing to run for this terminal.");

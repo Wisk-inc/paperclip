@@ -384,7 +384,34 @@ install_tool() {
   say "Done. Open $tool from the Terminals screen."
 }
 
+# One setup or install at a time on this device: a second one, seeing the
+# first one's Debian half unpacked, deleted it to start over. The lock is a
+# link whose target is the holder's process id (made in one step, so two
+# can't both take it); a holder that is gone leaves a stale lock, taken over.
+LOCK="${TMPDIR:-/tmp}/automa-linux-setup.lock"
+take_lock() {
+  local holder tries=0
+  while ! ln -s "$$" "$LOCK" 2>/dev/null; do
+    holder="$(readlink "$LOCK" 2>/dev/null || true)"
+    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+      warn "Another Linux setup or install is running on this device (process $holder). Wait for it to finish, then try again."
+      exit 3
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -gt 5 ]; then
+      warn "Could not take the setup lock ($LOCK). Remove it if no setup is running, then try again."
+      exit 3
+    fi
+    # Gone: take it over, unless someone else did meanwhile.
+    [ "$(readlink "$LOCK" 2>/dev/null || true)" = "$holder" ] && rm -f "$LOCK"
+  done
+  trap 'rm -f "$LOCK"' EXIT
+}
+
 action="${1:-}"
+case "$action" in
+  setup|install) take_lock ;;
+esac
 case "$action" in
   setup) ensure_linux ;;
   install) install_tool "${2:?usage: linux-setup.sh install <tool>}" ;;
