@@ -16,7 +16,7 @@ vi.mock("../services/studio/hub.js", () => ({
 
 const require = createRequire(import.meta.url);
 const WebSocket = require("ws") as new (url: string, opts?: { headers?: Record<string, string> }) => {
-  once(event: "open" | "unexpected-response" | "error", listener: (...args: unknown[]) => void): void;
+  once(event: "open" | "unexpected-response" | "error" | "close", listener: (...args: unknown[]) => void): void;
   close(): void;
 };
 
@@ -67,6 +67,37 @@ const signedIn = async () => ({ user: { id: "user-7" } }) as never;
 // The owner side of a Studio project runs code on the server's computer, so its live socket
 // follows the routes: the computer's operator or an instance admin, never a plain member.
 describe("Studio owner socket", () => {
+  it("is closed once its person is no longer an instance admin, or signed out", async () => {
+    const { setupStudioWebSocketServer } = await import("../realtime/studio-ws.js");
+    for (const end of ["demoted", "signed out"] as const) {
+      const admins = ["role-1"];
+      let session: { user: { id: string } } | null = { user: { id: "user-7" } };
+      server = createServer();
+      setupStudioWebSocketServer(server, dbWith(admins) as never, {
+        deploymentMode: "authenticated",
+        deploymentExposure: "private",
+        resolveSessionFromHeaders: async () => session as never,
+        ownerRecheckMs: 50,
+      });
+      await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", () => resolve()));
+      const { port } = server.address() as AddressInfo;
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/api/studio/workspaces/${WORKSPACE.id}/ws`, { headers: { Origin: `http://127.0.0.1:${port}` } });
+      await new Promise((resolve) => socket.once("open", resolve));
+      let accessEnded = false;
+      const closed = new Promise<{ code: number; afterAccessEnded: boolean }>((resolve) =>
+        socket.once("close", (code) => resolve({ code: code as number, afterAccessEnded: accessEnded })),
+      );
+      // Still allowed: it stays open across a few checks.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      accessEnded = true;
+      if (end === "demoted") admins.length = 0;
+      else session = null;
+      expect(await closed).toEqual({ code: 4003, afterAccessEnded: true });
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      server = null;
+    }
+  });
+
   it("refuses a signed-in member who is not an instance admin", async () => {
     expect(await connect({ deploymentMode: "authenticated", deploymentExposure: "private", resolveSessionFromHeaders: signedIn }, [])).toBe(404);
     expect(joined).toEqual([]);

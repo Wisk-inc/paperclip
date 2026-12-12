@@ -70,6 +70,8 @@ export function setupStudioWebSocketServer(
     deploymentExposure?: DeploymentExposure;
     localTrustedSecret?: string | null;
     resolveSessionFromHeaders?: (headers: Headers) => Promise<BetterAuthSessionResult | null>;
+    /** How often an owner's open socket is checked again (default 30 s). */
+    ownerRecheckMs?: number;
   },
 ) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
@@ -90,7 +92,32 @@ export function setupStudioWebSocketServer(
     }
   }, 30_000);
   pingInterval.unref?.();
-  wss.on("close", () => clearInterval(pingInterval));
+
+  // An owner's socket was checked only when it opened: signed out, or no
+  // longer an instance admin, it kept getting the project's typing, files and
+  // console for as long as it stayed open. Each is checked again on a beat
+  // with what it opened with, and closed once that no longer lets it in.
+  const ownerChecks = new Map<WsSocket, () => Promise<boolean>>();
+  const recheckOwners = setInterval(() => {
+    for (const [socket, stillOwner] of ownerChecks) {
+      void stillOwner()
+        .catch(() => false)
+        .then((allowed) => {
+          if (allowed || !ownerChecks.has(socket)) return;
+          ownerChecks.delete(socket);
+          try {
+            socket.close(4003, "access ended");
+          } catch {
+            socket.terminate();
+          }
+        });
+    }
+  }, opts.ownerRecheckMs ?? 30_000);
+  recheckOwners.unref?.();
+  wss.on("close", () => {
+    clearInterval(pingInterval);
+    clearInterval(recheckOwners);
+  });
 
   /** The signed-in board user allowed into this project, or null. */
   async function ownerFor(req: IncomingMessage): Promise<{ userId: string; name: string } | null> {
@@ -174,6 +201,8 @@ export function setupStudioWebSocketServer(
       // Missing and other-company apps get the same answer, so ids can't be probed.
       if (!workspace || !owner) return reject(socket, "404 Not Found");
       accept(req, socket, head, (ws) => {
+        ownerChecks.set(ws, async () => (await ownerFor(req))?.userId === owner.userId && (await svc.get(workspace.id).catch(() => null)) !== null);
+        ws.on("close", () => ownerChecks.delete(ws));
         studioHub.join({
           workspaceId: workspace.id,
           socket: ws,
