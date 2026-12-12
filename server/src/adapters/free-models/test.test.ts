@@ -18,11 +18,22 @@ beforeEach(() => resetFreeModelHealth());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("free models connection test", () => {
+  it("asks the agent's own model, exactly, not the default one", async () => {
+    const fetchMock = serve(() => new Response(JSON.stringify({ success: true, result: { message: { content: "OK" } } }), { status: 200 }));
+    const chosen = "google/gemma-4-31b-it:free";
+    const result = await testEnvironment({ ...ctx, config: { model: chosen } });
+    expect(result.status).toBe("pass");
+    expect(result.checks[0]!.message).toBe("Gemma 4 31B answered.");
+    const asked = String(fetchMock.mock.calls[0]![1]!.body);
+    expect(asked).toContain(chosen);
+    expect(asked).not.toContain("nemotron");
+  });
+
   it("passes when the default model answers", async () => {
     serve(() => new Response(JSON.stringify({ success: true, result: { message: { content: "OK" } } }), { status: 200 }));
     const result = await testEnvironment(ctx);
     expect(result.status).toBe("pass");
-    expect(result.checks).toEqual([{ code: "free_models_reachable", level: "info", message: "The free models answered." }]);
+    expect(result.checks).toEqual([{ code: "free_models_reachable", level: "info", message: "Nemotron 3 Ultra 550B answered." }]);
   });
 
   it("warns in plain words when the default model is at its daily limit, and says to pick another model", async () => {
@@ -32,7 +43,7 @@ describe("free models connection test", () => {
     // The service answered, so this is not a failed connection.
     expect(result.status).toBe("warn");
     const [check] = result.checks;
-    expect(check).toMatchObject({ code: "free_models_default_model_unavailable", level: "warn" });
+    expect(check).toMatchObject({ code: "free_models_model_unavailable", level: "warn" });
     // The allowance most free models share: said as that, with the models that still answer.
     expect(check!.message).toContain("Nemotron 3 Ultra 550B can't answer for now");
     expect(check!.message).toContain("one daily allowance of free requests");
