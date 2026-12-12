@@ -66,3 +66,27 @@ describe("Studio hub memory limits", () => {
     expect(many[24]!.closed?.code).toBe(4009);
   });
 });
+
+describe("Studio change requests on the socket", () => {
+  it("go to the owner and to the collaborator who made them, not to the other collaborators", () => {
+    const workspaceId = randomUUID();
+    const received = (socket: ReturnType<typeof fakeSocket>) => socket.sent;
+    const owner = fakeSocket(false);
+    const author = fakeSocket(false);
+    const other = fakeSocket(false);
+    studioHub.join({ workspaceId, socket: owner as never, collaboratorId: null, participant: { id: "owner", name: "Owner", role: "owner", color: "#111111" } });
+    studioHub.join({ workspaceId, socket: author as never, collaboratorId: "author-1", participant: guest("author-1") });
+    studioHub.join({ workspaceId, socket: other as never, collaboratorId: "other-2", participant: guest("other-2") });
+    const before = { owner: received(owner), author: received(author), other: received(other) };
+    const sent = studioHub.sendToOwnersAndGuest(workspaceId, "author-1", {
+      type: "change:new",
+      changeRequest: { id: "c1", collaboratorId: "author-1", files: [{ path: "secret-plan.md", before: null, after: "x" }] } as never,
+    });
+    expect(sent).toBe(2);
+    expect(received(owner)).toBeGreaterThan(before.owner);
+    expect(received(author)).toBeGreaterThan(before.author);
+    expect(received(other)).toBe(before.other);
+    // A change from no collaborator (none left) reaches the owner alone.
+    expect(studioHub.sendToOwnersAndGuest(workspaceId, null, { type: "change:resolved", changeRequest: { id: "c2" } as never })).toBe(1);
+  });
+});

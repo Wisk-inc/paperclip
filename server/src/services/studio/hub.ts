@@ -131,6 +131,22 @@ class StudioHub {
     return sent;
   }
 
+  /**
+   * Sends to the owner's pages and to one collaborator's (a change request's
+   * author). Change requests went to every guest, so each collaborator saw
+   * the others' proposed files and how the owner answered them.
+   */
+  sendToOwnersAndGuest(workspaceId: string, collaboratorId: string | null, event: StudioServerEvent): number {
+    const payload = JSON.stringify(event);
+    let sent = 0;
+    for (const client of this.rooms.get(workspaceId) ?? []) {
+      const mine = collaboratorId !== null && client.collaboratorId === collaboratorId;
+      if (client.participant.role !== "owner" && !mine) continue;
+      if (this.deliver(client, payload)) sent += 1;
+    }
+    return sent;
+  }
+
   /** True while the owner has this project on screen somewhere: then a finished reply needs no phone notification. */
   ownerWatching(workspaceId: string): boolean {
     for (const client of this.rooms.get(workspaceId) ?? []) {

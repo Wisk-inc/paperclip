@@ -1058,7 +1058,7 @@ export function studioRoutes(
       throw error;
     }
     for (const file of files) await broadcastFile(workspace, file.path, actor(req));
-    studioHub.broadcast(workspace.id, { type: "change:resolved", changeRequest: resolved });
+    studioHub.sendToOwnersAndGuest(workspace.id, resolved.collaboratorId, { type: "change:resolved", changeRequest: resolved });
     await log(req, workspace, "studio.change_accepted", { changeRequestId: row.id, author: row.authorName, files: files.map((file) => file.path) });
     res.json({ changeRequest: resolved });
   });
@@ -1066,7 +1066,7 @@ export function studioRoutes(
   router.post("/studio/workspaces/:id/changes/:changeId/reject", async (req, res) => {
     const workspace = await workspaceFor(req);
     const resolved = await svc.resolveChangeRequest(workspace.id, String(req.params.changeId), "rejected", req.actor.userId ?? null);
-    studioHub.broadcast(workspace.id, { type: "change:resolved", changeRequest: resolved });
+    studioHub.sendToOwnersAndGuest(workspace.id, resolved.collaboratorId, { type: "change:resolved", changeRequest: resolved });
     await log(req, workspace, "studio.change_rejected", { changeRequestId: resolved.id, author: resolved.authorName });
     res.json({ changeRequest: resolved });
   });
@@ -1525,7 +1525,7 @@ export function studioPublicRoutes(db: Db) {
       message: req.body.message,
       files,
     });
-    studioHub.broadcast(guest.workspace.id, { type: "change:new", changeRequest });
+    studioHub.sendToOwnersAndGuest(guest.workspace.id, guest.collaborator.id, { type: "change:new", changeRequest });
     res.status(201).json({ changeRequest });
   });
 
