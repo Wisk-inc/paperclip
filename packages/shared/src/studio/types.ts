@@ -94,6 +94,8 @@ export interface StudioToolchainStatus {
    * when the installed one is older. Installing again brings it.
    */
   update?: string | null;
+  /** This server is installing it right now (one install at a time: a second waits for it). */
+  installing?: boolean;
 }
 
 export interface StudioParticipant {

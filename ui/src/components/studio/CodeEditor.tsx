@@ -4,7 +4,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { bracketMatching, foldGutter, indentOnInput, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -221,16 +221,25 @@ export function CodeEditor({ path, value, onChange, readOnly = false, onSave, pl
     });
   }, [suggestionsOn]);
 
-  // Someone else's save, a live draft, or a reload: replace the text but keep
-  // the cursor where it was (clamped to the new length).
+  // Someone else's save, a live draft, or a reload: only the part that differs is
+  // replaced, so the cursor stays where it was, and it stays out of the undo history.
+  // Undo takes back the person's own edits only: it used to take back the AI's or a
+  // teammate's change, and the next autosave wrote that over theirs.
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
     if (current === value) return;
-    const head = Math.min(view.state.selection.main.head, value.length);
+    const shorter = Math.min(current.length, value.length);
+    let start = 0;
+    while (start < shorter && current.charCodeAt(start) === value.charCodeAt(start)) start += 1;
+    let end = 0;
+    while (end < shorter - start && current.charCodeAt(current.length - 1 - end) === value.charCodeAt(value.length - 1 - end)) end += 1;
     applyingRef.current = true;
-    view.dispatch({ changes: { from: 0, to: current.length, insert: value }, selection: { anchor: head } });
+    view.dispatch({
+      changes: { from: start, to: current.length - end, insert: value.slice(start, value.length - end) },
+      annotations: Transaction.addToHistory.of(false),
+    });
     applyingRef.current = false;
   }, [value]);
 

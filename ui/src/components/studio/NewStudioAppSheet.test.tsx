@@ -127,4 +127,31 @@ describe("NewStudioAppSheet", () => {
       container.remove();
     }
   });
+  it("stays busy while an app is being made, also after the sheet is closed and opened again, and makes it once", async () => {
+    let finish: () => void = () => undefined;
+    const onCreate = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const draw = (open: boolean) =>
+      act(async () => root.render(<NewStudioAppSheet open={open} onOpenChange={vi.fn()} catalog={undefined} startWith="github" onCreate={onCreate} />));
+    const create = () => document.body.querySelector<HTMLButtonElement>('[data-testid="studio-create-app"]')!;
+    try {
+      await draw(true);
+      await type("Repository link", "https://github.com/owner/repo");
+      await type("App name", "My copy");
+      await act(async () => create().click());
+      expect(create().disabled).toBe(true);
+      await draw(false);
+      await draw(true);
+      expect(create().disabled).toBe(true);
+      await act(async () => create().form!.requestSubmit());
+      expect(onCreate).toHaveBeenCalledTimes(1);
+      await act(async () => finish());
+      expect(create().disabled).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

@@ -31,6 +31,7 @@ const mockStudioApi = vi.hoisted(() => ({
   shareInfo: vi.fn(),
   askAssistant: vi.fn(),
   complete: vi.fn(),
+  acceptChange: vi.fn(),
   archiveUrl: vi.fn(() => "/archive.zip"),
   downloadUrl: vi.fn(() => "/download"),
   rawUrl: vi.fn(() => "/raw"),
@@ -1135,6 +1136,120 @@ describe("StudioWorkspace", () => {
       await draw();
       await showSide("team");
       expect(mockPanes.team).toMatchObject({ shareEnabled: true, shareCode: "ABCD2345", share: null });
+    });
+  });
+  describe("from the deep scan", () => {
+    const team = () => mockPanes.team as unknown as { onAccept: (id: string, files?: string[], options?: unknown) => Promise<unknown> };
+    const assistantRunning = () => (mockPanes.assistant as unknown as { running: boolean }).running;
+
+    it("keeps edits not saved yet when a collaborator's change is accepted, and offers the choice", async () => {
+      mockStudioApi.acceptChange.mockResolvedValue({ changeRequest: { id: "c1" } });
+      await draw();
+      expect(editor().dataset.path).toBe("app.js");
+      await type("my unsaved work");
+      // The accepted change rewrote app.js on the server.
+      serverHas("// app.js from the collaborator", "v9");
+      await showSide("team");
+      await act(async () => void (await team().onAccept("c1", undefined, undefined)));
+      await settle();
+      expect(editor().value).toBe("my unsaved work");
+      expect(conflictShown()).toBe(true);
+      expect(saveState()).not.toBe("Saved");
+    });
+
+    it("a transcript read answered after the reply finished leaves it finished, with its whole text", async () => {
+      await draw();
+      await showSide("ai");
+      const at = "2026-10-01T00:01:00.000Z";
+      const user = { id: "u1", role: "user", text: "Build it", steps: [], provider: "free", model: "m", error: null, createdAt: at };
+      const working = { id: "a1", role: "assistant", text: "", steps: [], provider: "free", model: "m", error: null, createdAt: at };
+      await act(async () => socketEvents.handler!({ type: "assistant", turn: user, done: true }));
+      await act(async () => socketEvents.handler!({ type: "assistant", turn: working, done: false }));
+      expect(assistantRunning()).toBe(true);
+      let answer: (value: unknown) => void = () => undefined;
+      mockStudioApi.assistant.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      let detailAnswer: (value: unknown) => void = () => undefined;
+      mockStudioApi.get.mockImplementation(() => new Promise((resolve) => (detailAnswer = resolve)));
+      await reconnect();
+      // The reply finishes over the live socket before the reads answer.
+      await act(async () => socketEvents.handler!({ type: "assistant", turn: { ...working, text: "Done!" }, done: true }));
+      expect(assistantRunning()).toBe(false);
+      await act(async () => answer({ turns: [user, working], running: true }));
+      await act(async () => detailAnswer({ workspace, run: null, assistantRunning: true, participants: [], toolchain: null }));
+      await settle();
+      expect(assistantRunning()).toBe(false);
+      expect(mockPanes.assistant!.turns.at(-1)?.text).toBe("Done!");
+    });
+
+    it("closes a file a command moved away instead of writing it back", async () => {
+      await draw();
+      expect(tabs()).toContain("app.js*");
+      mockStudioApi.tree.mockResolvedValue({ tree: [{ name: "lib", path: "lib", type: "folder", children: [file("lib/app.js")] }, file("other.js")] });
+      mockStudioApi.readFile.mockImplementation(async (_id: string, path: string) => {
+        if (path === "app.js") throw new ApiError("File not found", 404, null);
+        return { path, content: `// ${path}`, version: "v1", size: 10 };
+      });
+      await act(async () => socketEvents.handler!({ type: "tree:changed" }));
+      await settle();
+      expect(tabs()).not.toContain("app.js*");
+      await wait(900);
+      expect(mockStudioApi.writeFile).not.toHaveBeenCalled();
+    });
+
+    it("asks before saving edits to a file that was deleted meanwhile, and saves it again only when told", async () => {
+      await draw();
+      mockStudioApi.writeFile.mockRejectedValueOnce(
+        new ApiError("This file was deleted or moved since you opened it", 409, { error: "gone", details: { code: "studio_file_gone" } }),
+      );
+      await type("edits made after it was deleted");
+      await wait(900);
+      await settle();
+      expect(container.textContent).toContain("This file was deleted or moved while you were editing.");
+      expect(editor().value).toBe("edits made after it was deleted");
+      const again = [...container.querySelectorAll("button")].find((button) => button.textContent === "Save it here again")!;
+      await act(async () => again.click());
+      await settle();
+      expect(mockStudioApi.writeFile).toHaveBeenLastCalledWith("ws-1", { path: "app.js", content: "edits made after it was deleted", baseVersion: null });
+    });
+
+    it("says once why a save was refused, and does not keep sending a refused one", async () => {
+      await draw();
+      mockStudioApi.writeFile.mockRejectedValue(new ApiError("The file is too large", 413, null));
+      await type("a very large edit");
+      await wait(900);
+      await settle();
+      expect(saveState()).toBe("Not saved");
+      expect(mockPushToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't save app.js", body: expect.stringContaining("The file is too large") }));
+      await wait(2000);
+      await settle();
+      expect(mockStudioApi.writeFile).toHaveBeenCalledTimes(1);
+      expect(mockPushToast.mock.calls.filter(([toast]) => (toast as { title: string }).title === "Couldn't save app.js")).toHaveLength(1);
+    });
+
+    it("sends the last text at once when the page is left while a save is on its way", async () => {
+      heldSaves();
+      await draw();
+      await type("first");
+      await wait(900);
+      expect(mockStudioApi.writeFile).toHaveBeenCalledTimes(1);
+      await type("first and the rest");
+      await act(async () => window.dispatchEvent(new Event("pagehide")));
+      await settle();
+      const sent = mockFetch.mock.calls.map(([, init]) => JSON.parse((init as { body: string }).body) as { content: string; baseVersion: string | null });
+      expect(sent).toEqual([{ path: "app.js", content: "first and the rest", baseVersion: null }]);
+    });
+
+    it("shows an install the server is running, started anywhere, and follows it", async () => {
+      mockStudioApi.get.mockResolvedValue({
+        workspace,
+        run: null,
+        assistantRunning: false,
+        participants: [],
+        toolchain: { languageId: "node", requires: "node", available: false, installCommand: "pkg install nodejs", note: null, platform: "termux", installing: true },
+      });
+      await draw();
+      await showSide("console");
+      expect(container.querySelector('[data-testid="studio-toolchain-installing"]')).not.toBeNull();
     });
   });
 });

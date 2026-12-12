@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { CircleAlert, CircleCheck, FileCode2, Globe, LoaderCircle, Search, Sparkles, SquareTerminal } from "lucide-react";
 import { searchStudioLanguages, type StudioLanguageCategory, type StudioToolchainStatus } from "@paperclipai/shared";
 import type { StudioCatalog, StudioCatalogLanguage } from "@/api/studio";
@@ -124,10 +124,13 @@ export function NewStudioAppSheet({ open, onOpenChange, catalog, startWith = nul
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Whether an app is being made: it outlasts closing and opening the sheet again (that used
+  // to say it was not, and a second tap made the same app twice).
+  const creating = useRef(false);
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setBusy(false);
+    setBusy(creating.current);
     if (startWith === "github") setMode("git");
     else if (startWith) {
       setMode("new");
@@ -154,6 +157,8 @@ export function NewStudioAppSheet({ open, onOpenChange, catalog, startWith = nul
     if (!name.trim()) return setError("Give your app a name.");
     if (mode === "new" && !selected) return setError("Pick a language.");
     if (mode === "git" && !/^https:\/\//.test(gitUrl.trim())) return setError("Paste an https:// link to a Git repository.");
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -172,6 +177,7 @@ export function NewStudioAppSheet({ open, onOpenChange, catalog, startWith = nul
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Couldn't create the app");
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   };

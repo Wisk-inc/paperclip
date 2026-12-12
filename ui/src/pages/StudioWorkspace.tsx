@@ -64,6 +64,7 @@ import {
   StudioEditorTabs,
   existingTabs,
   isAtOrUnder,
+  treeHasFile,
   movedPath,
   neighbourTab,
   readRememberedTabs,
@@ -248,6 +249,12 @@ export function StudioWorkspace() {
   // True once the conversation has arrived from the server, in the same draw as its turns.
   const [turnsLoaded, setTurnsLoaded] = useState(false);
   // When each turn that came live (sent from here, or over the socket) first showed here.
+  // When the live socket last spoke of the run, of the assistant, and of each turn: a read
+  // asked for before that is older than what the screen shows, and never takes its place (a
+  // read that came back after a reply finished put it back to "running", with its text cut short).
+  const liveRunAt = useRef(0);
+  const liveAssistantAt = useRef(0);
+  const liveTurnAt = useRef(new Map<string, number>());
   const turnArrivals = useRef(new Map<string, number>());
   const noteTurnArrival = useCallback((turnId: string) => {
     if (!turnArrivals.current.has(turnId)) turnArrivals.current.set(turnId, Date.now());
@@ -257,6 +264,9 @@ export function StudioWorkspace() {
   const [fileLoading, setFileLoading] = useState(false);
   // The save state is drawn from the state; handlers that run before the next draw read the ref.
   const [saveState, drawSaveState] = useState<SaveState>("saved");
+  // The open file was deleted or moved while it had edits not saved yet: its save was refused,
+  // and the person picks between closing it and saving it where it was.
+  const [goneFile, setGoneFile] = useState<string | null>(null);
   const saveStateRef = useRef<SaveState>("saved");
   const setSaveState = useCallback((next: SaveState) => {
     saveStateRef.current = next;
@@ -278,7 +288,7 @@ export function StudioWorkspace() {
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState<"run" | "stop" | null>(null);
   // Installing a language takes minutes and Run can be tapped meanwhile, so it has its own state.
-  const [installing, setInstalling] = useState(false);
+  const [installingHere, setInstalling] = useState(false);
   const [initialPrompt, setInitialPrompt] = useState<string | null>(() => {
     const state = location.state as { prompt?: string } | null;
     return state?.prompt ?? null;
@@ -311,6 +321,10 @@ export function StudioWorkspace() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The save on its way to the server, if any: the next one waits for it.
   const savingRef = useRef<Promise<boolean> | null>(null);
+  // The last save failed in a way asking again won't fix (a 4xx other than 408/429): not retried by itself.
+  const saveRefused = useRef(false);
+  // Why saving failed was said; not again until a save goes through.
+  const saveExplained = useRef(false);
   // What the person's own save in flight (or the one just finished) wrote, and the versions
   // their saves returned: the server announces every save to everyone, the saver included.
   const ownSave = useRef<{ path: string; content: string } | null>(null);
@@ -321,8 +335,14 @@ export function StudioWorkspace() {
   // ── Data ──────────────────────────────────────────────────────────────
   const detail = useQuery({
     queryKey: queryKeys.studio.detail(workspaceId),
-    queryFn: () => studioApi.get(workspaceId),
+    // `askedAt`: a read asked for before the live socket's newest word on the run is older than the screen.
+    queryFn: async () => {
+      const askedAt = Date.now();
+      return { ...(await studioApi.get(workspaceId)), askedAt };
+    },
     enabled: !!workspaceId,
+    // While the server installs this project's language (started elsewhere), it is asked now and then until it is done.
+    refetchInterval: (query) => (query.state.data?.toolchain?.installing ? 5000 : false),
   });
   const workspace = detail.data?.workspace ?? null;
   // Read by the socket handler when a reply finishes out of sight.
@@ -419,8 +439,9 @@ export function StudioWorkspace() {
 
   useEffect(() => {
     if (detail.data) {
-      setRun(detail.data.run);
-      setAssistantRunning(detail.data.assistantRunning);
+      const { askedAt } = detail.data;
+      if (askedAt >= liveRunAt.current) setRun(detail.data.run);
+      if (askedAt >= liveAssistantAt.current) setAssistantRunning(detail.data.assistantRunning);
       setParticipants((current) => (current.length ? current : detail.data!.participants));
     }
   }, [detail.data]);
@@ -428,9 +449,13 @@ export function StudioWorkspace() {
   useEffect(() => {
     if (assistant.data) {
       const { turns: serverTurns, askedAt } = assistant.data;
-      setTurns((current) => mergeTurns(current, serverTurns, (turnId) => (turnArrivals.current.get(turnId) ?? 0) >= askedAt));
+      setTurns((current) => {
+        const merged = mergeTurns(current, serverTurns, (turnId) => (turnArrivals.current.get(turnId) ?? 0) >= askedAt);
+        // A turn the socket updated after this read was asked for keeps what the socket said.
+        return merged.map((turn) => ((liveTurnAt.current.get(turn.id) ?? 0) >= askedAt ? current.find((item) => item.id === turn.id) ?? turn : turn));
+      });
       setTurnsLoaded(true);
-      setAssistantRunning(assistant.data.running);
+      if (askedAt >= liveAssistantAt.current) setAssistantRunning(assistant.data.running);
     }
   }, [assistant.data]);
 
@@ -631,15 +656,20 @@ export function StudioWorkspace() {
           break;
         case "assistant:cleared":
           turnArrivals.current.clear();
+          liveTurnAt.current.clear();
+          liveAssistantAt.current = Date.now();
           setTurns([]);
           setAssistantRunning(false);
           void queryClient.invalidateQueries({ queryKey: queryKeys.studio.assistant(workspaceId) });
           break;
         case "run":
+          liveRunAt.current = Date.now();
           setRun(event.state);
           break;
         case "assistant":
           noteTurnArrival(event.turn.id);
+          liveTurnAt.current.set(event.turn.id, Date.now());
+          if (event.turn.role === "assistant") liveAssistantAt.current = Date.now();
           setTurns((current) => upsertTurn(current, event.turn));
           if (event.turn.role === "assistant") {
             setAssistantRunning(!event.done);
@@ -692,13 +722,19 @@ export function StudioWorkspace() {
    */
   const save = useCallback(
     async (options: { force?: boolean; leaving?: boolean } = {}): Promise<boolean> => {
-      while (savingRef.current) await savingRef.current;
+      // Leaving: the page can be gone before a save already on its way answers, so the last text
+      // goes out at once (it used to wait for that answer, and was then never sent).
+      const inFlight = savingRef.current;
+      if (!options.leaving) while (savingRef.current) await savingRef.current;
       const current = fileRef.current;
       if (!current || current.binary || current.content === current.savedContent) return true;
+      if (options.leaving && inFlight && ownSave.current?.path === current.path && ownSave.current.content === current.content) return true;
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = null;
       const content = current.content;
-      const input = { path: current.path, content, baseVersion: options.force ? null : current.version };
+      // Sent beside a save of the person's own still on its way, it can't name the version that
+      // save makes: the person's newest text is what they left with.
+      const input = { path: current.path, content, baseVersion: options.force || (options.leaving && inFlight) ? null : current.version };
       ownSave.current = { path: current.path, content };
       setSaveState("saving");
       const attempt = (async () => {
@@ -723,6 +759,21 @@ export function StudioWorkspace() {
           // Refused: nothing was written. Any other failure may have reached the server (only
           // the answer was lost), so its text still counts as the person's own if it shows up there.
           if (refused) ownSave.current = null;
+          const code = refused ? (error.body as { details?: { code?: string } } | null)?.details?.code : undefined;
+          if (code === "studio_file_gone") setGoneFile(current.path);
+          // A refusal that asking again won't change (too large, not allowed, a bad path) is not
+          // tried again by itself; a lost connection, a busy server or a time-out is (see below).
+          const status = error instanceof ApiError ? error.status : null;
+          saveRefused.current = !refused && status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+          if (!refused && !saveExplained.current) {
+            // Said once, until a save goes through again: "Not saved" alone never said why.
+            saveExplained.current = true;
+            pushToast({
+              title: `Couldn't save ${current.path}`,
+              body: saveRefused.current ? `${errorText(error)}. Your edits are still here.` : `${errorText(error)}. Trying again…`,
+              tone: "error",
+            });
+          }
           // A conflict waits for the person's choice; any other failure is tried again (see below).
           setSaveState(refused ? "conflict" : "error");
           return false;
@@ -733,7 +784,7 @@ export function StudioWorkspace() {
       savingRef.current = attempt;
       return attempt;
     },
-    [putFile, send, setSaveState, workspaceId],
+    [putFile, pushToast, send, setSaveState, workspaceId],
   );
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -744,8 +795,12 @@ export function StudioWorkspace() {
   // connection is back. The socket coming back does the same (below).
   const saveFailures = useRef(0);
   useEffect(() => {
-    if (saveState === "saved") saveFailures.current = 0;
-    if (saveState !== "error") return;
+    if (saveState === "saved") {
+      saveFailures.current = 0;
+      saveRefused.current = false;
+      saveExplained.current = false;
+    }
+    if (saveState !== "error" || saveRefused.current) return;
     const delay = SAVE_RETRY_DELAYS_MS[Math.min(saveFailures.current, SAVE_RETRY_DELAYS_MS.length - 1)]!;
     saveFailures.current += 1;
     const retry = () => void save();
@@ -933,7 +988,12 @@ export function StudioWorkspace() {
     changeTabs((tabs) =>
       existingTabs(tabs, nodes, (tab) => tab === fileRef.current?.path || Boolean(move && (isAtOrUnder(tab, move.from) || isAtOrUnder(tab, move.to)))),
     );
-  }, [tree.data, changeTabs]);
+    // The open file is gone from the tree (a command deleted or moved it): it is read again, and
+    // closes as a deleted file does. One with edits not saved yet stays: its save is refused
+    // (the server no longer brings a deleted file back) and the person is asked.
+    const open = fileRef.current;
+    if (open && !move && !treeHasFile(nodes, open.path) && open.content === open.savedContent) void refreshOpenFile({ quiet: true });
+  }, [tree.data, changeTabs, refreshOpenFile]);
 
   // Open the entry file (or the first file) once the tree arrives.
   const openedFirst = useRef(false);
@@ -979,6 +1039,18 @@ export function StudioWorkspace() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void save(), SAVE_DELAY_MS);
   };
+
+  // Edits that could not be saved (the server refused them, or they changed elsewhere meanwhile)
+  // are asked about before the page closes, as a browser asks: they used to go with it.
+  useEffect(() => {
+    if (saveState !== "error" && saveState !== "conflict") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saveState]);
 
   // Leaving inside the autosave's pause (the back arrow, closing the tab, opening another
   // page in it) sends the last edit instead of dropping it; so does leaving after a save that failed.
@@ -1039,6 +1111,8 @@ export function StudioWorkspace() {
 
   // ── Running ───────────────────────────────────────────────────────────
   const toolchain = detail.data?.toolchain ?? null;
+  // Installing, here or anywhere on this server (another page, another person): one install at a time.
+  const installing = installingHere || Boolean(toolchain?.installing);
   const missingToolchain = toolchain && !toolchain.available ? toolchain : null;
   // Installed, and this Automa came with a newer one (IMY): offered, never forced on a run.
   const updatableToolchain = toolchain && toolchain.available && toolchain.update ? toolchain : null;
@@ -1094,6 +1168,8 @@ export function StudioWorkspace() {
       }
     } catch (error) {
       pushToast({ title: "Couldn't install it here", body: errorText(error), tone: "error" });
+      // Another install was running: what the server now says shows (and follows it to the end).
+      void queryClient.invalidateQueries({ queryKey: queryKeys.studio.detail(workspaceId) });
     } finally {
       setInstalling(false);
     }
@@ -1255,7 +1331,31 @@ export function StudioWorkspace() {
             : undefined
         }
       />
-      {saveState === "conflict" ? (
+      {saveState === "conflict" && file && goneFile === file.path ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-sm">
+          <TriangleAlert className="size-4 shrink-0 text-destructive" />
+          <span className="min-w-0 flex-1">This file was deleted or moved while you were editing.</span>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              setGoneFile(null);
+              closeDeleted(file.path);
+            }}
+          >
+            Close it
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => {
+              setGoneFile(null);
+              void save({ force: true });
+            }}
+          >
+            Save it here again
+          </Button>
+        </div>
+      ) : saveState === "conflict" ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-sm">
           <TriangleAlert className="size-4 shrink-0 text-destructive" />
           <span className="min-w-0 flex-1">This file changed somewhere else while you were editing.</span>
@@ -1580,7 +1680,9 @@ export function StudioWorkspace() {
           await studioApi.acceptChange(workspaceId, changeId, files, options);
           haptic("success");
           await queryClient.invalidateQueries({ queryKey: queryKeys.studio.changes(workspaceId) });
-          if (fileRef.current) await reloadFromServer();
+          // Read the way any change is: edits not saved yet are offered as a choice, never thrown away
+          // (the open file used to be replaced, unsaved edits and all, and shown as "Saved").
+          if (fileRef.current) await refreshOpenFile();
           return "accepted";
         } catch (error) {
           // Files changed since the collaborator started: the review asks before replacing them.

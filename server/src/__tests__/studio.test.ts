@@ -21,7 +21,15 @@ import {
 } from "../services/studio/files.js";
 import { detectStudioLanguage, nameIsClaimed, normalizeShareCode, studioService, validateGitUrl } from "../services/studio/service.js";
 import { studioChildEnv } from "../services/studio/runner.js";
-import { clearToolchainCache, installCommandFor, installExecCommandFor, shippedUpdateFor, toolchainStatus, userBinDir } from "../services/studio/toolchains.js";
+import {
+  asTheToolchainInstall,
+  clearToolchainCache,
+  installCommandFor,
+  installExecCommandFor,
+  shippedUpdateFor,
+  toolchainStatus,
+  userBinDir,
+} from "../services/studio/toolchains.js";
 import { bundledImyVersion } from "../services/terminals/registry.js";
 
 // `git clone` without a network: the files a test sets here appear as the cloned repository. Everything else runs as it is.
@@ -126,6 +134,20 @@ describe("Studio files", () => {
     expect(read.version).toBe(first.version);
     await writeStudioFile(root, "main.py", 'print("b")\n', read.version);
     await expect(writeStudioFile(root, "main.py", 'print("c")\n', read.version)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("refuses a save made from the copy of a file that was deleted or moved since, instead of bringing it back", async () => {
+    const opened = await writeStudioFile(root, "app.js", "console.log(1);\n");
+    await mkdir(path.join(root, "lib"), { recursive: true });
+    await import("node:fs/promises").then((fs) => fs.rename(path.join(root, "app.js"), path.join(root, "lib", "app.js")));
+    await expect(writeStudioFile(root, "app.js", "console.log(2);\n", opened.version)).rejects.toMatchObject({
+      status: 409,
+      details: { code: "studio_file_gone" },
+    });
+    await expect(stat(path.join(root, "app.js"))).rejects.toThrow();
+    // Saved again on purpose (no version named), it is written where it was.
+    await writeStudioFile(root, "app.js", "console.log(2);\n", null);
+    expect(await readFile(path.join(root, "app.js"), "utf8")).toBe("console.log(2);\n");
   });
 
   it("accepts only one of two saves made from the same version at the same moment", async () => {
@@ -372,6 +394,24 @@ describe("IMY in Studio", () => {
     expect(detectStudioLanguage(["main.imy"])).toBe("imy");
     expect(detectStudioLanguage(["notes.imy", "helper.py", "README.md"])).toBe("imy");
     expect(detectStudioLanguage(["main.py"])).toBe("python");
+  });
+
+  it("is installed once at a time on a server: a second install is refused while one runs, and the status says so", async () => {
+    const python = STUDIO_LANGUAGES.find((language) => language.id === "python")!;
+    let finish: () => void = () => undefined;
+    const first = asTheToolchainInstall(imy(), () => new Promise<string>((resolve) => (finish = () => resolve("done"))));
+    expect(toolchainStatus(imy()).installing).toBe(true);
+    expect(toolchainStatus(python).installing).toBe(false);
+    await expect(asTheToolchainInstall(imy(), async () => "again")).rejects.toMatchObject({ status: 409, details: { code: "studio_install_running" } });
+    // Another language waits too: apt, pkg and pip each hold one lock.
+    await expect(asTheToolchainInstall(python, async () => "python")).rejects.toMatchObject({ status: 409 });
+    finish();
+    await expect(first).resolves.toBe("done");
+    expect(toolchainStatus(imy()).installing).toBe(false);
+    await expect(asTheToolchainInstall(python, async () => "python")).resolves.toBe("python");
+    // An install that fails lets the next one go.
+    await expect(asTheToolchainInstall(python, async () => Promise.reject(new Error("no network")))).rejects.toThrow("no network");
+    await expect(asTheToolchainInstall(python, async () => "after")).resolves.toBe("after");
   });
 
   it("is installed by Automa's own installer on every kind of host, never by a package manager", () => {

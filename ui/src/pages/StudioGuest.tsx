@@ -227,16 +227,32 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
   const lastDraftAt = useRef(0);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // What went wrong last (a file that would not open, a list that would not load), said once.
+  const [problem, setProblem] = useState<string | null>(null);
   const handleAuthError = useCallback(
     (error: unknown) => {
       if (error instanceof ApiError && error.status === 401) onEnded("Your invite ended. Ask the owner for a new code.");
     },
     [onEnded],
   );
+  /** An invite that ended ends the visit; anything else is said (it used to be swallowed). */
+  const showError = useCallback(
+    (what: string) => (error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) return handleAuthError(error);
+      setProblem(`${what}: ${errorText(error)}`);
+    },
+    [handleAuthError],
+  );
 
   const refreshTree = useCallback(() => {
-    void studioGuestApi.tree(token).then((result) => setTree(result.tree)).catch(handleAuthError);
-  }, [handleAuthError, token]);
+    void studioGuestApi
+      .tree(token)
+      .then((result) => {
+        setTree(result.tree);
+        setProblem(null);
+      })
+      .catch(showError("Couldn't load the files"));
+  }, [showError, token]);
 
   /** Everything the page shows that the socket only sends changes for. */
   const loadProject = useCallback(() => {
@@ -288,11 +304,12 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
           setFile({ path: loaded.path, saved: loaded.content, binary: loaded.content === null, version: loaded.version });
         }
         setPane("code");
+        setProblem(null);
       } catch (error) {
-        handleAuthError(error);
+        showError(`Couldn't open ${path}`)(error);
       }
     },
-    [edits, handleAuthError, token],
+    [edits, showError, token],
   );
 
   const handleEvent = useCallback(
@@ -386,6 +403,25 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
     loadProject();
     rereadOpenFile();
   }, [loadProject, rereadOpenFile, socketStatus]);
+
+  // An invite that ended while you were away: the server turns the socket away before it
+  // opens, so the reads above never run, and the page said "reconnecting…" for good. While
+  // the socket can't connect, the invite is asked about now and then; a 401 ends the visit.
+  useEffect(() => {
+    if (socketStatus !== "closed") return;
+    let cancelled = false;
+    const ask = () => {
+      void studioGuestApi.workspace(token).catch((error: unknown) => {
+        if (!cancelled) handleAuthError(error);
+      });
+    };
+    ask();
+    const timer = setInterval(ask, 15_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [handleAuthError, socketStatus, token]);
 
   // What you see: your edit, else the owner's live typing, else the saved file.
   const ownerDraft = file ? Object.values(drafts).find((draft) => draft.path === file.path && draft.by.role === "owner") ?? null : null;
@@ -550,6 +586,11 @@ function GuestWorkspace({ session, onEnded }: { session: StudioGuestSession; onE
             You're {session.collaborator.displayName}
             {socketStatus !== "open" ? " · reconnecting…" : ""}
           </p>
+          {problem ? (
+            <p className="truncate text-xs text-destructive" role="alert">
+              {problem}
+            </p>
+          ) : null}
         </div>
         <div className="flex -space-x-1.5" aria-label="People here">
           {participants.slice(0, 5).map((participant) => (

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { STUDIO_LANGUAGES, type StudioLanguage, type StudioToolchainStatus } from "@paperclipai/shared";
+import { conflict } from "../../errors.js";
 import { setupScriptArgv } from "../terminals/linux-layer.js";
 import { bundledImyVersion } from "../terminals/registry.js";
 import { imyUpdateAvailable } from "../terminals/status.js";
@@ -104,6 +105,37 @@ export function shippedUpdateFor(language: StudioLanguage): string | null {
   }
 }
 
+/**
+ * The toolchain install running on this server, if any. One at a time: apt, pkg and pip
+ * each hold a lock of their own, and two installs at once (a second tap, another page,
+ * another project) failed on it or broke each other's packages. Only the page that
+ * started one knew of it before.
+ */
+let installRunning: { languageId: string; since: number } | null = null;
+
+export function toolchainInstallRunning() {
+  return installRunning;
+}
+
+/** Runs `install` as the server's one toolchain install; refuses (409) while another runs. */
+export async function asTheToolchainInstall<T>(language: StudioLanguage, install: () => Promise<T>): Promise<T> {
+  if (installRunning) {
+    const other = STUDIO_LANGUAGES.find((item) => item.id === installRunning?.languageId);
+    throw conflict(
+      other && other.id !== language.id
+        ? `Automa is installing ${other.requires ?? other.name} right now. Try again when it has finished.`
+        : `Automa is already installing ${language.requires ?? language.name}. Its progress shows in the console.`,
+      { code: "studio_install_running", languageId: installRunning.languageId },
+    );
+  }
+  installRunning = { languageId: language.id, since: Date.now() };
+  try {
+    return await install();
+  } finally {
+    installRunning = null;
+  }
+}
+
 export function toolchainStatus(language: StudioLanguage): StudioToolchainStatus {
   const platform = studioHostPlatform();
   const available = !language.requires || findOnPath(language.requires, [userBinDir()]) !== null;
@@ -115,6 +147,7 @@ export function toolchainStatus(language: StudioLanguage): StudioToolchainStatus
     note: language.install.note ?? null,
     platform,
     update: available ? shippedUpdateFor(language) : null,
+    installing: installRunning?.languageId === language.id,
   };
 }
 

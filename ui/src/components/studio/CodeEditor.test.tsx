@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodeEditor, type EditorCursor } from "./CodeEditor";
 
@@ -73,5 +74,30 @@ describe("CodeEditor", () => {
     await draw("one");
     expect(onCursor).toHaveBeenLastCalledWith({ line: 1, column: 4, selected: 0 });
     expect(onChange).not.toHaveBeenCalled();
+  });
+  it("takes back only the person's own edit on Undo, never a change that came from outside", async () => {
+    const onChange = vi.fn();
+    let view: EditorView | null = null;
+    const draw = (value: string) =>
+      act(async () => root.render(<CodeEditor path="app.js" value={value} onChange={onChange} onReady={(editor) => (view = editor)} />));
+    await draw("mine\n");
+    // The person types, and it saves.
+    await act(async () => (view as unknown as EditorView).dispatch({ changes: { from: 4, insert: " v2" }, userEvent: "input.type" }));
+    await draw("mine v2\n");
+    // The AI or a teammate changes the file; the page takes in the server's copy.
+    await draw("mine v2\nconsole.log(1);\n");
+    onChange.mockClear();
+    await act(async () => void undo(view as unknown as EditorView));
+    // Undo takes back " v2" (the person's own) and keeps the line from outside.
+    expect(onChange).toHaveBeenLastCalledWith("mine\nconsole.log(1);\n");
+  });
+
+  it("keeps the cursor where it was when text above it changes from outside", async () => {
+    let view: EditorView | null = null;
+    const draw = (value: string) => act(async () => root.render(<CodeEditor path="app.js" value={value} onChange={vi.fn()} onReady={(editor) => (view = editor)} />));
+    await draw("one\ntwo\nthree\n");
+    await act(async () => (view as unknown as EditorView).dispatch({ selection: { anchor: 9 } }));
+    await draw("zero\none\ntwo\nthree\n");
+    expect((view as unknown as EditorView).state.selection.main.head).toBe(14);
   });
 });

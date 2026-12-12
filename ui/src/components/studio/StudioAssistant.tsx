@@ -844,10 +844,20 @@ export function StudioAssistant({
     }
   };
 
+  // Set the moment a message starts on its way, before `sending` is drawn: two presses in a row send one.
+  const sendingNow = useRef(false);
   const send = async (text: string) => {
+    // The same guards as the Send button, for every way of sending (Ctrl/Cmd+Enter went around
+    // them: a second message while one was on its way, or while a reply was still running).
+    if (sendingNow.current || sending || running || !connected) return;
     const trimmed = text.trim();
     if (!trimmed && attachments.length === 0) return;
-    if (!(await ask(trimmed, choice, attachments.map((item) => item.input)))) return;
+    sendingNow.current = true;
+    try {
+      if (!(await ask(trimmed, choice, attachments.map((item) => item.input)))) return;
+    } finally {
+      sendingNow.current = false;
+    }
     setMessage("");
     for (const item of attachments) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     setAttachments([]);

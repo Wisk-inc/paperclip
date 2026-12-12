@@ -199,9 +199,11 @@ describe("StudioGuest", () => {
       server.files["index.html"] = "<h1>changed while away</h1>\n";
     });
 
-    for (const call of [mockGuestApi.workspace, mockGuestApi.tree, mockGuestApi.console, mockGuestApi.messages, mockGuestApi.changes]) {
+    for (const call of [mockGuestApi.tree, mockGuestApi.console, mockGuestApi.messages, mockGuestApi.changes]) {
       expect(call).toHaveBeenCalledTimes(2);
     }
+    // Once more while the socket was down: whether the invite still holds.
+    expect(mockGuestApi.workspace).toHaveBeenCalledTimes(3);
     expect(row("new-page.html")).not.toBeNull();
     expect(container.querySelector('[data-testid="chat"]')!.textContent).toContain("It is running now, have a look!");
     expect(editor()!.value).toBe("<h1>changed while away</h1>\n");
@@ -278,6 +280,25 @@ describe("StudioGuest", () => {
     });
     expect(container.textContent).toContain("You left the project");
     expect(container.textContent).toContain("Your invite ended. Ask the owner for a new code.");
+  });
+
+  it("ends the visit when the invite ran out and the socket can no longer connect at all", async () => {
+    serverState();
+    await openAsGuest();
+    // The server turns the socket away (it never opens again), so nothing is read on a reconnect.
+    mockGuestApi.workspace.mockRejectedValue(new ApiError("Your invite ended or the code is wrong. Ask for a new code.", 401, null));
+    await setSocket("closed");
+    expect(container.textContent).toContain("Your invite ended. Ask the owner for a new code.");
+  });
+
+  it("says why a file would not open instead of doing nothing", async () => {
+    const state = serverState();
+    await openAsGuest();
+    mockGuestApi.readFile.mockRejectedValue(new ApiError("The server is restarting", 503, null));
+    state.tree = [INDEX];
+    await act(async () => row("index.html")!.click());
+    await settle();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Couldn't open index.html: The server is restarting");
   });
 
   it("makes a folder for your new files when you tap New folder", async () => {

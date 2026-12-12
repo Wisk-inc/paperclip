@@ -218,6 +218,12 @@ export async function writeStudioFile(root: string, relative: string, content: s
   const target = await resolveInside(root, relative);
   return withFileLock(target, async () => {
     if (baseVersion) {
+      const gone = !(await fs.stat(target).then((stat) => stat.isFile(), () => false));
+      if (gone) {
+        // Deleted or moved since it was opened (by a command, the assistant, a teammate): a save made
+        // from the old copy used to bring it back where it was.
+        throw conflict("This file was deleted or moved since you opened it", { code: "studio_file_gone", version: null, content: null });
+      }
       const current = await readStudioFile(root, relative).catch(() => null);
       if (current && current.version !== baseVersion) {
         throw conflict("This file changed since you opened it", { code: "studio_file_changed", version: current.version, content: current.content });

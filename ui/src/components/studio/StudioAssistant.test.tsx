@@ -600,4 +600,23 @@ describe("StudioAssistant", () => {
     expect(find("studio-retry")).toBeNull();
     expect(find("studio-switch-model")).toBeNull();
   });
+  it("sends with Ctrl/Cmd+Enter only when the Send button would: never while a reply runs, never twice", async () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ provider: "free", model: FREE_MODEL }));
+    let finish: () => void = () => undefined;
+    const onSend = vi.fn((..._args: unknown[]) => new Promise<void>((resolve) => (finish = resolve)));
+    const press = () =>
+      act(async () => {
+        const box = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message the assistant"]')!;
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+      });
+    await draw({ onSend, running: true });
+    await type("Add a dark mode");
+    await press();
+    expect(onSend).not.toHaveBeenCalled();
+    await draw({ onSend, running: false });
+    await press();
+    await press();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+  });
 });

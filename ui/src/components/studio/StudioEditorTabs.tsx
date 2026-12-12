@@ -50,7 +50,7 @@ export function neighbourTab(tabs: string[], path: string, closing: (tab: string
 }
 
 /** Whether the tree still has the file. Files inside a folder the tree does not list count as there. */
-function treeHasFile(nodes: StudioFileNode[], path: string): boolean {
+export function treeHasFile(nodes: StudioFileNode[], path: string): boolean {
   for (const node of nodes) {
     if (node.type === "file") {
       if (node.path === path) return true;
