@@ -13224,6 +13224,7 @@ export const UI_STRINGS: readonly string[] = [
   "{0} fields: {1}",
   "{0} file",
   "{0} files changed",
+  "{0} files didn't upload. {1}",
   "{0} files listed for agents {1}",
   "{0} files reviewed · {1} omitted",
   "{0} files sent to your agents",

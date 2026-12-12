@@ -13,6 +13,8 @@ import type { ChatSlashCommand } from "@/components/task-chat/slash-commands";
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { clearLegacyChatMessageRequests } from "@/lib/chat-message-request";
 import { agentChatDraft, isDraftChatId } from "@/lib/agent-chat-draft";
+import { documentKeyForImport, fileBaseName, titleizeFilename } from "@/lib/document-keys";
+import { uploadEach } from "@/lib/upload-each";
 import { agentChatDraftKey } from "@/lib/ask-in-chat";
 import { deriveInitials } from "@/components/Identity";
 import { ExecutionBlockerNotice } from "../components/ExecutionBlockerNotice";
@@ -588,31 +590,6 @@ function isMarkdownFile(file: File) {
   );
 }
 
-function fileBaseName(filename: string) {
-  return filename.replace(/\.[^.]+$/, "");
-}
-
-/** Document keys are at most 64 characters; 60 leaves room for a "-2" suffix. */
-const DOCUMENT_KEY_BASE_MAX = 60;
-
-function slugifyDocumentKey(input: string) {
-  const slug = input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, DOCUMENT_KEY_BASE_MAX)
-    .replace(/-+$/g, "");
-  return slug || "document";
-}
-
-function titleizeFilename(input: string) {
-  return input
-    .split(/[-_ ]+/g)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
 
 function mergeOptimisticFeedbackVote(
   previousVotes: FeedbackVote[] | undefined,
@@ -5395,7 +5372,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
   const importMarkdownDocument = useMutation({
     mutationFn: async (file: File) => {
       const baseName = fileBaseName(file.name);
-      const key = slugifyDocumentKey(baseName);
+      const key = documentKeyForImport(baseName, issue?.documentSummaries ?? []);
       const existing =
         (issue?.documentSummaries ?? []).find((doc) => doc.key === key) ?? null;
       const body = await file.text();
@@ -6912,20 +6889,14 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
       href: createIssueDetailPath(ref),
     };
   })();
-  // Every file gets its try: one the server refuses (too large) shows its
-  // reason and doesn't stop the rest. The reason is set by each mutation.
+  // Every file gets its try; the ones that failed are said together once all
+  // have had theirs (each upload's success cleared the message before, so a
+  // later file hid an earlier one's failure).
   const uploadPickedFiles = async (files: File[]) => {
-    for (const file of files) {
-      try {
-        if (isMarkdownFile(file)) {
-          await importMarkdownDocument.mutateAsync(file);
-        } else {
-          await uploadAttachment.mutateAsync(file);
-        }
-      } catch {
-        // Shown through attachmentError.
-      }
-    }
+    const failures = await uploadEach(files, (file) =>
+      isMarkdownFile(file) ? importMarkdownDocument.mutateAsync(file) : uploadAttachment.mutateAsync(file),
+    );
+    if (failures) setAttachmentError(failures);
   };
 
   const handleFilePicked = async (evt: ChangeEvent<HTMLInputElement>) => {
